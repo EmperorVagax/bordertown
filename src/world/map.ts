@@ -1,0 +1,60 @@
+import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0 } from '../config';
+
+export interface Building { x: number; y: number; w: number; h: number; color: string; label: string }
+export interface Tree { x: number; y: number; r: number; rock: boolean }
+export interface World { blocked: Uint8Array; buildings: Building[]; trees: Tree[] }
+
+export function buildWorld(): World {
+  const blocked = new Uint8Array(W * H);
+  const buildings: Building[] = [];
+  const trees: Tree[] = [];
+  let seed = 1337;
+  const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+
+  const setBlocked = (x0: number, y0: number, w: number, h: number) => {
+    for (let y = y0; y < y0 + h; y++)
+      for (let x = x0; x < x0 + w; x++)
+        if (x >= 0 && y >= 0 && x < W && y < H) blocked[y * W + x] = 1;
+  };
+  const addBuilding = (x: number, y: number, w: number, h: number, color: string, label: string) => {
+    buildings.push({ x, y, w, h, color, label });
+    setBlocked(x, y, w, h);
+  };
+
+  // Border wall with a gate gap
+  for (let x = 0; x < W; x++) {
+    if (x >= GATE_X0 && x <= GATE_X1) continue;
+    setBlocked(x, WALL_Y0, 1, 2);
+  }
+  addBuilding(27, 16, 2, 6, '#7a6a52', 'Guard');
+  addBuilding(35, 16, 2, 6, '#7a6a52', 'Guard');
+  addBuilding(22, 26, 5, 4, '#4f6f9a', 'Ranger HQ');
+  addBuilding(36, 26, 5, 4, '#8a6a3a', 'Garage');
+  addBuilding(22, 31, 5, 3, '#9a5a4a', 'Store');
+  addBuilding(36, 31, 5, 3, '#6e8a4a', 'Clinic');
+  for (const [x, y] of [[8, 26], [13, 26], [8, 31], [13, 31], [46, 26], [51, 26], [46, 31], [51, 31]])
+    addBuilding(x, y, 4, 3, ['#a0705a', '#8e8068', '#b08a60', '#7f6f74'][(x + y) % 4], '');
+
+  for (let i = 0; i < 90; i++) {
+    const x = (rnd() * W) | 0, y = (rnd() * 16) | 0;
+    if (x >= 27 && x <= 36) continue;
+    if (blocked[y * W + x]) continue;
+    blocked[y * W + x] = 1;
+    trees.push({ x, y, r: 10 + rnd() * 6, rock: rnd() < 0.35 });
+  }
+  for (let i = 0; i < 25; i++) {
+    const x = (rnd() * W) | 0, y = 36 + ((rnd() * 4) | 0);
+    if (x >= 28 && x <= 35) continue;
+    if (blocked[y * W + x]) continue;
+    blocked[y * W + x] = 1;
+    trees.push({ x, y, r: 10 + rnd() * 6, rock: false });
+  }
+  return { blocked, buildings, trees };
+}
+
+export const world: World = buildWorld();
+
+export const isBlockedCell = (cx: number, cy: number): boolean =>
+  cx < 0 || cy < 0 || cx >= W || cy >= H || world.blocked[cy * W + cx] === 1;
+export const cellOf = (v: number): number => Math.floor(v / TS);
+export const cellCenter = (c: number): number => c * TS + TS / 2;

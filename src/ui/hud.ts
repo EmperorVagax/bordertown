@@ -1,0 +1,73 @@
+import { WORLD_W, WORLD_H } from '../config';
+import type { Unit } from '../sim/units';
+import { TYPES } from '../sim/units';
+import type { View } from '../input/view';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** DOM overlay: action buttons, selection readout, minimap, hints. */
+export class Hud {
+  selectMode = false;
+  onAll = () => {}; onClear = () => {}; onStop = () => {};
+  onMinimap = (_wx: number, _wy: number) => {};
+  private mini = $<HTMLCanvasElement>('mini');
+  private mctx = this.mini.getContext('2d')!;
+  private info = $('selinfo');
+  private modeBtn = $<HTMLButtonElement>('btn-mode');
+  private toastEl = $('toast');
+  private toastTimer = 0;
+  private lastInfo = '';
+
+  constructor(private terrain: HTMLCanvasElement) {
+    this.modeBtn.addEventListener('click', () => this.setSelectMode(!this.selectMode));
+    $('btn-all').addEventListener('click', () => this.onAll());
+    $('btn-clear').addEventListener('click', () => this.onClear());
+    $('btn-stop').addEventListener('click', () => this.onStop());
+    let dragging = false;
+    const move = (e: PointerEvent) => {
+      const r = this.mini.getBoundingClientRect();
+      this.onMinimap(((e.clientX - r.left) / r.width) * WORLD_W, ((e.clientY - r.top) / r.height) * WORLD_H);
+    };
+    this.mini.addEventListener('pointerdown', e => { dragging = true; this.mini.setPointerCapture(e.pointerId); move(e); });
+    this.mini.addEventListener('pointermove', e => { if (dragging) move(e); });
+    const end = () => { dragging = false; };
+    this.mini.addEventListener('pointerup', end);
+    this.mini.addEventListener('pointercancel', end);
+  }
+
+  setSelectMode(on: boolean) {
+    this.selectMode = on;
+    this.modeBtn.classList.toggle('active', on);
+    this.modeBtn.setAttribute('aria-pressed', String(on));
+    this.toast(on ? 'Select mode: tap or drag to add units. Ground taps do nothing.' : 'Move mode: tap ground to move, drag to pan.');
+  }
+
+  toast(msg: string, ms = 3200) {
+    this.toastEl.textContent = msg;
+    this.toastEl.classList.add('show');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), ms);
+  }
+
+  render(units: Unit[], view: View) {
+    const sel = units.filter(u => u.selected);
+    let html: string;
+    if (!sel.length) html = 'No units selected';
+    else {
+      const c: Record<string, number> = {};
+      sel.forEach(u => (c[u.type] = (c[u.type] || 0) + 1));
+      const parts = Object.entries(c).map(([k, n]) => `${n} ${TYPES[k as keyof typeof TYPES].name}${n > 1 ? 's' : ''}`);
+      html = `<b>${sel.length} selected</b><br>${parts.join(', ')}`;
+    }
+    if (html !== this.lastInfo) { this.info.innerHTML = html; this.lastInfo = html; }
+
+    const m = this.mctx, w = this.mini.width, h = this.mini.height, sx = w / WORLD_W, sy = h / WORLD_H;
+    m.drawImage(this.terrain, 0, 0, w, h);
+    for (const u of units) {
+      m.fillStyle = u.selected ? '#7dff6a' : '#e8e8a0';
+      m.fillRect(u.x * sx - 1.5, u.y * sy - 1.5, 3, 3);
+    }
+    m.strokeStyle = '#fff'; m.lineWidth = 1;
+    m.strokeRect(view.x * sx + .5, view.y * sy + .5, (view.vw / view.zoom) * sx, (view.vh / view.zoom) * sy);
+  }
+}
