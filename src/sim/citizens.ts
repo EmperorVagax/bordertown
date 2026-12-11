@@ -15,8 +15,9 @@ const IDLE_MIN = 2, IDLE_MAX = 6; // seconds standing around between strolls
 /** Where the citizens start (cell coordinates): along the town's streets, clear of buildings. */
 export const CITIZEN_SPAWNS: [number, number][] = [[18, 29], [30, 28], [32, 33], [43, 30], [19, 34], [45, 34]];
 
-export const inTown = (x: number, y: number) =>
-  x >= TOWN.x0 * TS && x <= (TOWN.x1 + 1) * TS && y >= TOWN.y0 * TS && y <= (TOWN.y1 + 1) * TS;
+/** Inside the town, at least `margin` px from its edge. */
+export const inTown = (x: number, y: number, margin = 0) =>
+  x >= TOWN.x0 * TS + margin && x <= (TOWN.x1 + 1) * TS - margin && y >= TOWN.y0 * TS + margin && y <= (TOWN.y1 + 1) * TS - margin;
 
 export interface Wander { idle: number } // seconds left before the next stroll
 
@@ -27,7 +28,7 @@ export function pickStroll(x: number, y: number, r: number, rnd: () => number = 
   for (let tries = 0; tries < 8; tries++) {
     const a = rnd() * Math.PI * 2, d = TS + rnd() * (WANDER_RADIUS - TS);
     const tx = x + Math.cos(a) * d, ty = y + Math.sin(a) * d;
-    if (!inTown(tx, ty) || !canStand(tx, ty, r)) continue;
+    if (!inTown(tx, ty, r) || !canStand(tx, ty, r)) continue; // keep clear of the edge: a walk curves a little as it turns
     const path = findPath(x, y, r, tx, ty);
     // the smoothed path is straight lines between its points, and the town is a box, so checking the points is enough
     // (the start is left out: a citizen shoved just outside can still walk back in)

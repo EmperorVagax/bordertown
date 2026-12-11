@@ -59,8 +59,8 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   for (const gx of [GATE_X0 * TS - 6, (GATE_X1 + 1) * TS - 2]) {
     g.fillStyle = '#c4392f'; g.fillRect(gx, WALL_Y0 * TS - 2, 8, TS * 2 + 4);
   }
-  g.fillStyle = '#e8e8e8'; g.fillRect(GATE_X0 * TS + 6, WALL_Y0 * TS - 10, 18, 4);
-  g.fillStyle = '#c4392f'; g.fillRect(GATE_X0 * TS + 12, WALL_Y0 * TS - 10, 6, 4);
+  // rest post on the east side where the road barrier's arm lies when it is down (the arm is drawn live)
+  g.fillStyle = '#222'; g.fillRect((GATE_X1 + 1) * TS - 6, WALL_Y0 * TS + 4, 8, 8);
 
   // checkpoint: stop line across the footpath (a painted plank), with STOP just past it
   g.fillStyle = 'rgba(245,245,240,.92)';

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createUnits, updateUnits, isControllable, type Unit } from '../src/sim/units';
-import { createCheckpoint, updateCheckpoint, checkProgress, queueSpot, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint } from '../src/sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, queueSpot, RETURN_SPOT, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint } from '../src/sim/checkpoint';
 import { canStand } from '../src/sim/pathfinding';
 import { STOP_LINE_Y, TS, WALL_Y0, WALL_Y1, FOOT_X, GATE_X0, BOOTH_X, BOOTH_Y } from '../src/config';
 import { isBlockedCell, cellOf } from '../src/world/map';
@@ -126,5 +126,37 @@ describe('border checkpoint', () => {
     const cp = createCheckpoint(units, {}, seeded());
     run(units, cp, 240);
     expect(cp.served).toBeGreaterThanOrEqual(8);
+  });
+
+  it('closing the booth mid-check sends that traveller back north; the line waits until it opens', () => {
+    const { units, cp } = setup({ spawnEvery: [2, 2], checkTime: [20, 20] });
+    run(units, cp, 25);
+    const p = checkProgress(cp)!;
+    expect(p).not.toBeNull();
+    const waiting = cp.line.length;
+    expect(waiting).toBeGreaterThan(0);
+    expect(toggleCheckpoint(cp)).toEqual({ closed: true, turnedBack: p.id });
+    expect(checkProgress(cp)).toBeNull();
+    let minY = Infinity;
+    run(units, cp, 30, () => {
+      const u = units.find(x => x.id === p.id);
+      if (u) minY = Math.min(minY, u.y);
+      expect(cp.current).toBeNull(); // nobody is called while closed
+    });
+    expect(units.some(u => u.id === p.id)).toBe(false); // walked off the north edge
+    expect(minY).toBeLessThan(RETURN_SPOT.y + 13);
+    expect(cp.turnedBack).toBe(1);
+    expect(cp.served).toBe(0);
+    expect(cp.line.length).toBeGreaterThanOrEqual(waiting); // still waiting
+    expect(toggleCheckpoint(cp)).toEqual({ closed: false, turnedBack: null });
+    run(units, cp, 8);
+    expect(cp.current).not.toBeNull();             // the next one is called forward again
+  });
+
+  it('closing an idle booth turns nobody back', () => {
+    const { cp } = setup();
+    expect(toggleCheckpoint(cp)).toEqual({ closed: true, turnedBack: null });
+    expect(hitBooth(INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 0)).toBe(true);
+    expect(hitBooth(CHECK_SPOT.x + 20, CHECK_SPOT.y, 4)).toBe(false);
   });
 });

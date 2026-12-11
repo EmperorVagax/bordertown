@@ -1,5 +1,5 @@
 import { cellOf, cellCenter, isBlockedCell } from '../world/map';
-import { canStand, findPath, freeCellsNear, type Pt } from './pathfinding';
+import { canStand, findPath, freeCellsNear, type Pt, type Layer } from './pathfinding';
 import { TYPES, type UnitType } from './templates';
 import { CITIZEN_SPAWNS, newWander, updateWander, type Wander } from './citizens';
 
@@ -60,6 +60,8 @@ export function createUnits(rnd: () => number = Math.random): Unit[] {
 export const SOLDIER_SPAWNS: [number, number][] = [[24, 12]];
 
 export const isVehicle = (u: Unit) => TYPES[u.type].seats > 0;
+/** Which cells stop it: vehicles can't use the footpath gap or a closed road barrier. */
+export const layerOf = (u: Unit): Layer => (isVehicle(u) ? 'vehicle' : 'foot');
 /** On the map (not sitting inside a vehicle). */
 export const onMap = (u: Unit) => u.vehicle === null;
 /** The player can select and order it (rangers and vehicles, not townsfolk). */
@@ -75,7 +77,7 @@ export const freeSeats = (v: Unit) => TYPES[v.type].seats - v.crew.length;
 export function orderMove(all: Unit[], wx: number, wy: number): Unit[] {
   const list = all.filter(canMove);
   if (!list.length) return list;
-  const cells = freeCellsNear(wx, wy, list.length);
+  const cells = freeCellsNear(wx, wy, list.length, list.some(isVehicle) ? 'vehicle' : 'foot');
   const pool = cells.slice();
   const sorted = list.slice().sort((a, b) => Math.hypot(a.x - wx, a.y - wy) - Math.hypot(b.x - wx, b.y - wy));
   const exact = list.length === 1 && !isBlockedCell(cellOf(wx), cellOf(wy));
@@ -89,7 +91,7 @@ export function orderMove(all: Unit[], wx: number, wy: number): Unit[] {
     const c = pool.splice(bi, 1)[0];
     const tx = exact ? wx : cellCenter(c[0]);
     const ty = exact ? wy : cellCenter(c[1]);
-    u.path = findPath(u.x, u.y, u.r, tx, ty) ?? [];
+    u.path = findPath(u.x, u.y, u.r, tx, ty, layerOf(u)) ?? [];
     u.stuck = 0; u.bestD = Infinity; u.noProg = 0; u.boarding = null;
     if (isVehicle(u)) { u.unload = false; if (u.path.length && u.engine === 'off') { u.engine = 'starting'; u.engineT = 0; } }
   }
@@ -180,9 +182,9 @@ function rollForward(u: Unit, dt: number) {
   const step = u.speedNow * dt;
   const vx = Math.cos(u.heading) * step, vy = Math.sin(u.heading) * step;
   const ox = u.x, oy = u.y;
-  if (canStand(u.x + vx, u.y + vy, u.r)) { u.x += vx; u.y += vy; }
-  else if (canStand(u.x + vx, u.y, u.r)) u.x += vx;
-  else if (canStand(u.x, u.y + vy, u.r)) u.y += vy;
+  if (canStand(u.x + vx, u.y + vy, u.r, 'vehicle')) { u.x += vx; u.y += vy; }
+  else if (canStand(u.x + vx, u.y, u.r, 'vehicle')) u.x += vx;
+  else if (canStand(u.x, u.y + vy, u.r, 'vehicle')) u.y += vy;
   const moved = Math.hypot(u.x - ox, u.y - oy);
   if (moved < step * 0.2) u.speedNow *= 0.5; // scraping a wall bleeds speed
   return { moved, step };
@@ -209,7 +211,7 @@ function drive(u: Unit, dt: number) {
   const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
   if (!isLast && d <= 12) { nextWaypoint(u); return; }
   if (isLast && d <= Math.max(u.speedNow * dt, 0.75)) {
-    if (canStand(wp.x, wp.y, u.r)) { u.x = wp.x; u.y = wp.y; }
+    if (canStand(wp.x, wp.y, u.r, 'vehicle')) { u.x = wp.x; u.y = wp.y; }
     u.speedNow = 0;
     nextWaypoint(u);
     return;
@@ -325,8 +327,21 @@ export function updateUnits(units: Unit[], dt: number): void {
       const wb = 2 - wa;
       const ax = a.x - nx * push * wa, ay = a.y - ny * push * wa;
       const bx = b.x + nx * push * wb, by = b.y + ny * push * wb;
-      if (canStand(ax, ay, a.r)) { a.x = ax; a.y = ay; }
-      if (canStand(bx, by, b.r)) { b.x = bx; b.y = by; }
+      if (canStand(ax, ay, a.r, layerOf(a))) { a.x = ax; a.y = ay; }
+      if (canStand(bx, by, b.r, layerOf(b))) { b.x = bx; b.y = by; }
     }
+  }
+}
+
+/**
+ * The way changed (a barrier went up or down): vehicles on the move plan again to where they were
+ * heading, and stop if they can't get there any more.
+ */
+export function replanVehicles(units: Unit[]): void {
+  for (const v of units) {
+    if (!isVehicle(v) || !onMap(v) || !v.path.length) continue;
+    const goal = v.path[v.path.length - 1];
+    v.path = findPath(v.x, v.y, v.r, goal.x, goal.y, 'vehicle') ?? [];
+    v.stuck = 0; v.bestD = Infinity; v.noProg = 0;
   }
 }

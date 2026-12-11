@@ -23,6 +23,7 @@
     color:#e8efe0;font:600 13px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:manipulation}
   #bar button .ic, #ctxbar button .ic{font-size:20px;line-height:1}
   #bar button:active, #ctxbar button:active{background:rgba(90,130,60,.95)}
+  #bar button.closed{background:rgba(120,30,25,.92);border-color:#ff8a7a}
   #bar button.active{background:#7dff6a;color:#10200a;border-color:#fff}
   #mini{right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));width:192px;height:120px;touch-action:none;cursor:pointer;background:#000;padding:0}
   #toast{left:50%;top:calc(12px + var(--sat));transform:translateX(-50%);max-width:min(560px,70vw);padding:8px 14px;font-size:13px;text-align:center;
@@ -46,6 +47,7 @@
   <button id="btn-all"><span class="ic">★</span>All</button>
   <button id="btn-clear"><span class="ic">✕</span>Clear</button>
   <button id="btn-stop"><span class="ic">■</span>Stop</button>
+  <button id="btn-gate" aria-pressed="false" title="Lower the road barrier: stops vehicles (G)"><span class="ic">⊣</span>Close</button>
 </div>
 <div class="panel" id="ctxbar" hidden>
   <button id="btn-exit" hidden title="Crew gets out (E)"><span class="ic">⇩</span>Get out</button>
