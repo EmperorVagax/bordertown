@@ -13,9 +13,17 @@ const DT = 1 / 60;
 const lcg = (seed: number) => () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 const always = (v: number) => () => v;
 
-function setup() {
+/**
+ * A fresh world. Most tests here are about the rifle and orders, so armed units are switched to the
+ * old defaults (lethal, defensive); pass `defaults` to keep the game's own (non-lethal, aggressive).
+ */
+function setup(defaults = false) {
   const units = createUnits(lcg(7));
   const combat = createCombat(units);
+  if (!defaults) {
+    const armed = units.filter(u => combat.arms.has(u.id));
+    setForce(combat, armed, 'lethal'); setStance(combat, armed, 'defensive');
+  }
   const ranger = units.find(u => u.type === 'ranger')!;
   const soldier = units.find(u => u.type === 'soldier')!;
   return { units, combat, ranger, soldier };
@@ -348,11 +356,13 @@ import { setStance, stanceOf, notifyAttacked } from '../src/combat/combat';
 import { STANCES, STANCE_IDS, DEFAULT_STANCE } from '../src/combat/stances';
 
 describe('stances', () => {
-  it('every stance is complete; rangers start defensive', () => {
+  it('every stance is complete; rangers start aggressive with batons', () => {
     for (const id of STANCE_IDS) { const s = STANCES[id]; expect(s.label).toBeTruthy(); expect(typeof s.pickTarget).toBe('function'); }
-    const { combat, ranger, soldier } = setup();
-    expect(DEFAULT_STANCE).toBe('defensive');
-    expect(stanceOf(combat, [ranger])).toBe('defensive');
+    const { combat, ranger, soldier } = setup(true);
+    expect(DEFAULT_STANCE).toBe('aggressive');
+    expect(stanceOf(combat, [ranger])).toBe('aggressive');
+    expect(forceOf(combat, [ranger])).toBe('nonLethal');
+    expect(combat.arms.get(ranger.id)!.weapon).toBe('baton');
     expect(stanceOf(combat, [soldier])).toBeNull();
   });
 

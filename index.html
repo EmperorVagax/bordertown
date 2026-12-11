@@ -82,6 +82,18 @@
   @media (max-width:560px){ #mini{width:140px;height:88px} #bar button, #ctxbar button{min-width:52px;min-height:52px;padding:4px 8px} #ctxbar{bottom:calc(88px + var(--sab))} }
   /* portrait phones: the button bar needs the full width, so the minimap sits above it on the right */
   @media (max-width:480px){ #mini{bottom:calc(88px + var(--sab))} #ctxbar{bottom:calc(186px + var(--sab))} #toast{top:calc(78px + var(--sat));max-width:calc(100vw - 20px)} }
+  /* debug menu: a small tab on the left edge, kept apart from the game HUD */
+  #debug-tab{position:fixed;left:var(--sal);top:50%;transform:translateY(-50%);width:26px;height:56px;padding:0;border:1px solid rgba(255,140,200,.45);border-left:0;
+    border-radius:0 8px 8px 0;background:rgba(40,14,32,.55);color:rgba(255,190,230,.8);font:700 9px system-ui,sans-serif;writing-mode:vertical-rl;letter-spacing:.1em;touch-action:manipulation;z-index:6}
+  #debug-tab.on{background:rgba(160,40,120,.9);color:#fff}
+  #debug-menu{left:calc(32px + var(--sal));top:50%;transform:translateY(-50%);padding:8px 10px 10px;z-index:6;border-color:rgba(255,140,200,.45);background:rgba(30,12,26,.92)}
+  #debug-menu[hidden]{display:none}
+  #debug-menu .cap{font:600 10px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,200,235,.7);margin:6px 0 4px}
+  #debug-menu .cap:first-child{margin-top:0}
+  #debug-menu .row{display:flex;gap:6px;flex-wrap:wrap}
+  #debug-menu button{min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,140,200,.45);background:rgba(80,30,64,.95);color:#fde8f5;
+    font:600 13px system-ui,sans-serif;touch-action:manipulation}
+  #debug-menu button:active{background:rgba(160,40,120,.95)}
 </style>
 </head>
 <body>

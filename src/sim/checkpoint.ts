@@ -10,8 +10,9 @@ import { findPath, type Pt } from './pathfinding';
 import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
 import { generateIdentity, DEFAULT_PAPERS, GAME_DATE, type Identity, type PapersOptions, type GameDate } from './papers';
 import { inspect } from './inspection';
+import { TRAVELLER_BEHAVIORS, FLEE, type TravellerBehaviorId, type TravellerBehavior } from './travellerBehaviors';
 
-export type Stage = 'queue' | 'called' | 'checking' | 'leaving' | 'turnedBack' | 'gone';
+export type Stage = 'queue' | 'called' | 'checking' | 'leaving' | 'turnedBack' | 'fleeing' | 'caught' | 'gone';
 
 export interface Traveller {
   id: number;
@@ -25,10 +26,14 @@ export interface Traveller {
   seen: number;      // 0..1 how much of their papers the inspector has gone through (revealed to the player)
   outcome: Outcome | null;
   reasons: string[]; // why they were denied
+  behavior: TravellerBehaviorId; // how they act (see travellerBehaviors.ts)
 }
 
-/** How their crossing ended: let in, refused (papers), or sent back because the booth closed on them. */
-export type Outcome = 'admitted' | 'denied' | 'sentBack';
+/**
+ * How their crossing ended: let in, refused (papers), sent back because the booth closed on them,
+ * or refused and ran for it: got away (`escaped`) or was stopped (`caught`).
+ */
+export type Outcome = 'admitted' | 'denied' | 'sentBack' | 'escaped' | 'caught';
 export interface CheckResult { id: number; admit: boolean; reasons: string[] }
 
 export interface CheckpointOptions {
@@ -53,6 +58,8 @@ export interface Checkpoint {
   served: number;          // travellers cleared so far
   turnedBack: number;      // travellers sent back north (booth closed on them)
   denied: number;          // travellers refused entry by the inspector
+  escaped: number;         // refused travellers who ran for it and made it across
+  caught: number;          // refused travellers who ran for it and were stopped
   closed: boolean;         // booth closed: nobody is called forward; the line waits
   gateK: number;           // footpath gate at the stop line: 0 down (closed) .. 1 up; follows `closed`
   opts: CheckpointOptions;
@@ -89,7 +96,7 @@ export function createCheckpoint(units: Unit[], opts: Partial<CheckpointOptions>
   const insp = makeUnit(nextId(units), 'inspector', INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 'inspector');
   insp.heading = 0; // faces the lane
   units.push(insp);
-  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, denied: 0, closed: false, gateK: 1, opts: o, rnd };
+  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, denied: 0, escaped: 0, caught: 0, closed: false, gateK: 1, opts: o, rnd };
 }
 
 /** Send `u` to `p` (re-plans only when the target changes, or when it got pushed off and stopped). */
@@ -127,17 +134,9 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
   // arrivals: one at a time from the north edge, while there is room in the line
   cp.spawnT -= dt;
   if (cp.spawnT <= 0) {
-    const spawnFree = units.every(u => Math.hypot(u.x - SPAWN_SPOT.x, u.y - SPAWN_SPOT.y) > u.r * 2 + 12);
-    if (cp.line.length < cp.opts.maxQueue && spawnFree) {
-      const type = TRAVELLER_TYPES[Math.floor(cp.rnd() * TRAVELLER_TYPES.length) % TRAVELLER_TYPES.length];
-      const u = makeUnit(nextId(units), type, SPAWN_SPOT.x, SPAWN_SPOT.y, 'traveller');
-      u.heading = Math.PI / 2;
-      units.push(u); byId.set(u.id, u);
-      cp.travellers.set(u.id, { id: u.id, stage: 'queue', checkTime: between(cp.rnd, cp.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0,
-        identity: generateIdentity(cp.rnd, cp.opts.today, cp.opts.papers), seen: 0, outcome: null, reasons: [] });
-      cp.line.push(u.id);
-      cp.spawnT = gap(cp.rnd, cp.opts.spawnEvery);
-    } else cp.spawnT = 0.5; // line full or someone in the way: look again shortly
+    const u = spawnTraveller(cp, units);
+    if (u) { byId.set(u.id, u); cp.spawnT = gap(cp.rnd, cp.opts.spawnEvery); }
+    else cp.spawnT = 0.5; // line full or someone in the way: look again shortly
   }
 
   // the line: everyone shuffles up to their spot
@@ -171,6 +170,10 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
         const v = inspect(tr.identity, cp.opts.today);
         tr.checkT = tr.checkTime; tr.seen = 1; tr.reasons = v.reasons; tr.tries = 0;
         if (v.admit) { tr.stage = 'leaving'; tr.outcome = 'admitted'; cp.served++; }
+        else if (TRAVELLER_BEHAVIORS[tr.behavior].onDenied === 'flee') { // runs for it, south across the border
+          tr.stage = 'fleeing'; tr.outcome = 'denied'; cp.denied++; tr.target = null;
+          u.faction = 'fugitive'; u.speedMul = FLEE.speedMul;
+        }
         else { tr.stage = 'turnedBack'; tr.outcome = 'denied'; cp.denied++; } // back to their own country
         cp.current = null;
         results.push({ id: u.id, admit: v.admit, reasons: v.reasons });
@@ -181,6 +184,23 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
   // cleared: on through the gate and down the path; gone once they reach the south edge.
   // turned back: back north to their own country; gone at the north edge.
   for (const tr of cp.travellers.values()) {
+    if (tr.stage === 'fleeing') {
+      const u = byId.get(tr.id);
+      if (!u) continue;
+      if (u.down || u.hp <= 0) {                        // stopped: knocked down (or worse); they stay where they fell
+        tr.stage = 'caught'; tr.outcome = 'caught'; cp.caught++; u.speedMul = 1; u.path = [];
+        continue;
+      }
+      walkTo(u, tr, EXIT_SPOT, dt);
+      if (Math.hypot(u.x - EXIT_SPOT.x, u.y - EXIT_SPOT.y) <= 12) {
+        tr.outcome = 'escaped'; cp.escaped++;
+        cp.travellers.delete(tr.id); tr.stage = 'gone'; cp.gone.set(tr.id, tr);
+        if (cp.gone.size > GONE_KEPT) cp.gone.delete(cp.gone.keys().next().value!);
+        const i = units.indexOf(u);
+        if (i >= 0) units.splice(i, 1);
+      }
+      continue;
+    }
     if (tr.stage !== 'leaving' && tr.stage !== 'turnedBack') continue;
     const u = byId.get(tr.id)!;
     const dest = tr.stage === 'leaving' ? EXIT_SPOT : RETURN_SPOT;
@@ -196,6 +216,26 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
     }
   }
   return results;
+}
+
+/**
+ * A new traveller at the north edge, joining the back of the line. `behavior` picks how they act
+ * (see travellerBehaviors.ts). Returns the unit, or null when the line is full or someone stands
+ * on the arrival spot.
+ */
+export function spawnTraveller(cp: Checkpoint, units: Unit[], behavior: TravellerBehaviorId = 'normal'): Unit | null {
+  const spawnFree = units.every(u => Math.hypot(u.x - SPAWN_SPOT.x, u.y - SPAWN_SPOT.y) > u.r * 2 + 12);
+  if (cp.line.length >= cp.opts.maxQueue || !spawnFree) return null;
+  const type = TRAVELLER_TYPES[Math.floor(cp.rnd() * TRAVELLER_TYPES.length) % TRAVELLER_TYPES.length];
+  const u = makeUnit(nextId(units), type, SPAWN_SPOT.x, SPAWN_SPOT.y, 'traveller');
+  u.heading = Math.PI / 2;
+  units.push(u);
+  const b: TravellerBehavior = TRAVELLER_BEHAVIORS[behavior];
+  const papers = { ...cp.opts.papers, ...b.papers };
+  cp.travellers.set(u.id, { id: u.id, stage: 'queue', checkTime: between(cp.rnd, cp.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0,
+    identity: generateIdentity(cp.rnd, cp.opts.today, papers), seen: 0, outcome: null, reasons: [], behavior });
+  cp.line.push(u.id);
+  return u;
 }
 
 /**

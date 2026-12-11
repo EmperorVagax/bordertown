@@ -52,6 +52,6 @@ export const STANCES = {
 
 export type StanceId = keyof typeof STANCES;
 export const STANCE_IDS = Object.keys(STANCES) as StanceId[];
-export const DEFAULT_STANCE: StanceId = 'defensive';
+export const DEFAULT_STANCE: StanceId = 'aggressive';
 /** Seconds between looks around for an idle unit (keeps the line-of-fire checks cheap). */
 export const SCAN_EVERY = 0.25;

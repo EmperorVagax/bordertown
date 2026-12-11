@@ -36,6 +36,7 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 | Pan | one-finger drag | WASD / arrows / middle-drag |
 | Zoom | pinch | wheel |
 | Other | All / Clear / Stop buttons, minimap | Ctrl+A, Esc, X (stop), minimap |
+| Debug menu | small **DBG** tab on the left edge | DBG tab / ` (backquote) |
 
 ## Units
 `src/sim/templates.ts` defines what a unit *is*. `personTemplate({...})` is the reusable human: slow
@@ -61,6 +62,12 @@ on through the wall and down the path into town. When all six waiting spots are 
 arrives until the line moves. Travellers and the inspector are run by the game and can't be selected.
 Logic lives in `src/sim/checkpoint.ts`, layout in `src/config.ts`.
 
+**Fleeing migrants**: how a traveller acts is data in `src/sim/travellerBehaviors.ts`. A *fleeing
+migrant* queues and is checked like anyone else, but always carries an expired passport. Denied, they
+don't turn back: they sprint south for the border (`FLEE.speedMul`) and count as a **fugitive**, an
+enemy of rangers and guards, so aggressive units chase them. Knocked down, they are *caught*; if they
+reach the south edge they *escaped*.
+
 ## Combat
 First test: a Union soldier stands still across the border, north of the wall. Select rangers and
 tap (right-click) him: each ranger walks the short way until he is in range, unslings the rifle
@@ -80,13 +87,16 @@ rangers, carry a pistol (shorter range, less damage and accuracy than the rifle)
 **Non-lethal force**: rangers and guards can switch to their baton (rangers use the same baton for
 now). They walk right up, wind up and swing (75% to hit). A hit fills the target's **blue resistance
 bar**; when it is full the target drops, knocked down but alive, and nobody can attack them any more.
+With a target on the move they **sprint** to catch up (faster than any runner), then swing. A baton
+hit that doesn't drop the target **staggers** them for a moment: slower, easier to hit, and each hit
+fills the blue bar faster. Rangers and guards start **non-lethal** and **aggressive**.
 
 Selecting rangers or guards shows the **soldier toolbar**:
 - **Weapon**: out (raised while walking, a little slower, ready at once) or stowed.
 - **Force**: lethal (gun) or non-lethal (baton).
-- **Stance**: *Defensive* (default) only fires when ordered, or back at someone shooting at him
-  (the return-fire hook is in place; nothing shoots at rangers yet). *Aggressive* opens fire by
-  itself on any enemy in range and in view while it has no orders; it does not chase.
+- **Stance**: *Aggressive* (default) engages any enemy in range and in view by itself while it has
+  no orders (with batons it runs them down). *Defensive* only attacks when ordered, or back at someone
+  attacking him.
 
 Built to be extended, each piece in its own file under `src/combat/`:
 - `weapons.ts` weapon data (`range`, `readyTime`, `aimTime`, `cooldown`, `accuracy`, `damage`,
@@ -98,6 +108,8 @@ Built to be extended, each piece in its own file under `src/combat/`:
 - `stances.ts` stance definitions (`pickTarget`, `retaliate`); the toolbar builds its buttons from
   this list, so a new stance is one entry.
 - `lineOfFire.ts` what blocks a shot (`COVER`: trees, rocks, buildings, vehicles) and the ray test.
+- `tactics.ts` melee pursuit (`PURSUIT`: sprint speed, when to draw and give up) and `STAGGER`
+  (duration, slow, hit and subdual bonus).
 - `combat.ts` attack orders and the walk, ready, aim, fire cycle; `hitChance()` is the hook for
   range, cover or skill modifiers. Returns shot events; no rendering.
 - `effects.ts` blood splats and effect tuning (colours, sizes, lifetimes) as plain data.
@@ -137,6 +149,11 @@ npm run dev        # dev server
 npm run build      # type-check + production build into dist/
 npm test           # unit tests (pathfinding, unit movement, combat)
 ```
+
+## Debug menu
+For testing, a small **DBG** tab on the left edge (or the ` key) opens a menu: add or take $100 (through
+`transact`, reason `adjustment`), spawn a migrant, spawn a fleeing migrant. The buttons come from
+`DEBUG_ACTIONS` in `src/debug/actions.ts`; a new debug action is one entry.
 
 ## Layout
 - `src/sim/` pathfinding (A*), unit orders and movement
