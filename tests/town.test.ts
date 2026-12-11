@@ -64,3 +64,12 @@ describe('garages and jeeps', () => {
     expect(units.some(u => u.type === 'jeep')).toBe(false);
   });
 });
+
+describe('ruins and the prison', () => {
+  it('no ruin overlaps another building', () => {
+    const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+      a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    for (const r of world.buildings.filter(b => b.kind === 'ruin'))
+      for (const o of world.buildings) if (o !== r) expect(overlap(r, o)).toBe(false);
+  });
+});

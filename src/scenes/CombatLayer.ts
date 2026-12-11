@@ -98,8 +98,9 @@ export class CombatLayer {
       // hitT > 0: red flash (wound); < 0: blue flash (non-lethal hit)
       const h0 = this.hitT.get(u.id) ?? 0, blue = h0 < 0, ht = Math.abs(h0) - dt;
       if (ht > 0) this.hitT.set(u.id, blue ? -ht : ht); else this.hitT.delete(u.id);
-      // the dead and the knocked out lie flat (their own sprite); prisoners in cuffs are back on their feet
-      const lying = !isAlive(u) || (isDown(this.combat, u) && !u.captive);
+      // the dead and the knocked out lie flat (their own sprite); prisoners in cuffs are back on their feet,
+      // and lie down again on their bunk to sleep
+      const lying = !isAlive(u) || (isDown(this.combat, u) && !u.captive) || u.pose === 'lie';
       const key = lying && this.scene.textures.exists(`${u.type}-lying`) ? `${u.type}-lying` : u.type;
       if (s.texture.key !== key) s.setTexture(key);
       if (!isAlive(u)) { s.setTint(0x8a8a8a).setRotation(u.heading + 0.5).setDepth(1.6); continue; }

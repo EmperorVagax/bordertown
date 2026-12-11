@@ -26,6 +26,7 @@ export interface IdleUnit {
   harm: number;          // damage + subdual taken, last tick (any new hit cancels)
   run: IdleRun | null;   // the animation playing now
   scripted?: boolean;    // started on purpose by another system (playIdle), not by the random schedule
+  managed?: boolean;     // run and timed entirely by another system (holdIdle): the scheduler leaves it alone
 }
 
 export interface Idle { units: Map<number, IdleUnit> }
@@ -63,6 +64,7 @@ export function pickAnim(u: Unit, rnd: () => number, list: readonly IdleAnimDef[
 export function updateIdle(idle: Idle, units: Unit[], combat: Combat | undefined, dt: number, rnd: () => number = Math.random) {
   const live = new Set<number>();
   for (const u of units) {
+    if (idle.units.get(u.id)?.managed) { live.add(u.id); continue; } // someone else's (a prisoner's life)
     const scripted = !!idle.units.get(u.id)?.scripted;
     if (!IDLE_TYPES.includes(u.type) && !scripted) continue;
     live.add(u.id);
@@ -100,6 +102,21 @@ export function playIdle(idle: Idle, u: Unit, animId: string, rnd: () => number 
   idle.units.set(u.id, { wait: prev?.wait ?? between(GAP, rnd), calm: prev?.calm ?? 0, harm: Math.max(prev?.harm ?? 0, harmOf(u)), run, scripted: true });
   return run;
 }
+
+/**
+ * Hand `u`'s idle animation to another system: it plays `animId` now and only that system advances it
+ * (`run.t`) and ends it (`dropIdle`). The scheduler never cancels it, so it plays whatever state the
+ * unit is in (a prisoner still counts as knocked out, so isCalm would not let one smoke).
+ */
+export function holdIdle(idle: Idle, u: Unit, animId: string, rnd: () => number = Math.random, list: readonly IdleAnimDef[] = IDLE_ANIMS): IdleRun | null {
+  const def = list.find(d => d.id === animId);
+  if (!def) return null;
+  const run: IdleRun = { def, t: 0, dur: between(def.duration, rnd), seed: rnd() };
+  idle.units.set(u.id, { wait: 0, calm: 0, harm: harmOf(u), run, managed: true });
+  return run;
+}
+/** Stop a held animation (holdIdle); the unit goes back to the normal schedule, if it has one. */
+export function dropIdle(idle: Idle, id: number) { if (idle.units.get(id)?.managed) idle.units.delete(id); }
 
 /** The animation a unit is playing, or null. */
 export const idleRun = (idle: Idle, id: number): IdleRun | null => idle.units.get(id)?.run ?? null;
