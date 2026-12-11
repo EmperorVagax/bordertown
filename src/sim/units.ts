@@ -6,7 +6,7 @@ import { CITIZEN_SPAWNS, newWander, updateWander, type Wander } from './citizens
 export { TYPES, TRAVELLER_TYPES, type UnitType } from './templates';
 
 /** What a unit is doing in the world: the player's own, townsfolk, or people at the border checkpoint. */
-export type Role = 'player' | 'citizen' | 'traveller' | 'inspector';
+export type Role = 'player' | 'citizen' | 'traveller' | 'inspector' | 'enemy';
 
 export interface Unit {
   id: number; type: UnitType; role: Role; r: number; speed: number; hp: number; maxHp: number;
@@ -52,8 +52,12 @@ export function createUnits(rnd: () => number = Math.random): Unit[] {
   spawn('jeep', 38, 24);
   spawn('jeep', 40, 24);
   for (const [cx, cy] of CITIZEN_SPAWNS) spawn('citizen', cx, cy, 'citizen');
+  for (const [cx, cy] of SOLDIER_SPAWNS) units.push({ ...makeUnit(id++, 'soldier', cellCenter(cx), cellCenter(cy), 'enemy', rnd), heading: Math.PI / 2 });
   return units;
 }
+
+/** Combat test: one Union soldier standing still across the border (west of the checkpoint), facing the town. */
+export const SOLDIER_SPAWNS: [number, number][] = [[24, 12]];
 
 export const isVehicle = (u: Unit) => TYPES[u.type].seats > 0;
 /** On the map (not sitting inside a vehicle). */
@@ -296,6 +300,7 @@ export function updateUnits(units: Unit[], dt: number): void {
       if (v) { u.x = v.x; u.y = v.y; u.heading = v.heading; }
       continue;
     }
+    if (u.hp <= 0) { u.path = []; u.speedNow = 0; u.wander = null; continue; } // the dead stay where they fell
     if (isVehicle(u)) {
       drive(u, dt);
       if (u.unload && u.speedNow < 1) unloadNow(u, byId);

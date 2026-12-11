@@ -40,7 +40,7 @@ describe('wandering citizens', () => {
     cs.forEach(c => expect(isControllable(c)).toBe(false));
     expect(orderMove(cs, cellCenter(30), cellCenter(24))).toEqual([]);
     expect(orderBoard(cs, units.find(u => u.type === 'jeep')!)).toBe(0);
-    units.filter(u => u.type !== 'citizen').forEach(u => expect(isControllable(u)).toBe(true));
+    units.filter(u => u.type !== 'citizen' && u.type !== 'soldier').forEach(u => expect(isControllable(u)).toBe(true));
   });
 
   it('a stroll target is a short walkable path that stays in town', () => {

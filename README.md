@@ -29,6 +29,7 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 | Move | tap the ground | right-click |
 | Get in a vehicle | select rangers, tap the jeep | select rangers, right-click the jeep |
 | Get out | **Get out** button | **Get out** button / E |
+| Attack | select rangers, tap an enemy | select rangers, right-click an enemy |
 | Pan | one-finger drag | WASD / arrows / middle-drag |
 | Zoom | pinch | wheel |
 | Other | All / Clear / Stop buttons, minimap | Ctrl+A, Esc, X (stop), minimap |
@@ -57,12 +58,34 @@ on through the wall and down the path into town. When all six waiting spots are 
 arrives until the line moves. Travellers and the inspector are run by the game and can't be selected.
 Logic lives in `src/sim/checkpoint.ts`, layout in `src/config.ts`.
 
+## Combat
+First test: a Union soldier stands still across the border, north of the wall. Select rangers and
+tap (right-click) him: each ranger walks the short way until he is in range, unslings the rifle
+from his back and raises it, then aims. The aim cone in front of the muzzle narrows, and when it
+has closed the shot goes off (60% to hit). A hit takes health (bar over the target, floating
+number, red flash) and leaves blood on the ground; a miss kicks up dust beside him. The rangers
+keep firing until the target is down or they get another order, then sling their rifles again.
+
+Built to be extended, each piece in its own file under `src/combat/`:
+- `weapons.ts` weapon data (`range`, `readyTime`, `aimTime`, `cooldown`, `accuracy`, `damage`,
+  `damageSpread`, `coneAngle`, look) and `LOADOUTS` (which unit type carries what). A new weapon is
+  one entry.
+- `health.ts` damage and death on anything with `hp` / `maxHp`: the place for armour or bleeding.
+- `factions.ts` who is hostile to whom (attack orders only work on enemies).
+- `combat.ts` attack orders and the walk, ready, aim, fire cycle; `hitChance()` is the hook for
+  range, cover or skill modifiers. Returns shot events; no rendering.
+- `effects.ts` blood splats and effect tuning (colours, sizes, lifetimes) as plain data.
+- `src/scenes/CombatLayer.ts` draws it all (weapon sprites, cone, tracers, blood, health bars).
+
+For now line of sight is ignored (the wall is low enough to shoot over) and the target does not
+fire back.
+
 ## Develop
 ```bash
 npm install
 npm run dev        # dev server
 npm run build      # type-check + production build into dist/
-npm test           # unit tests (pathfinding, unit movement)
+npm test           # unit tests (pathfinding, unit movement, combat)
 ```
 
 ## Layout

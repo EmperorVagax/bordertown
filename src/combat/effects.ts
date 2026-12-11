@@ -1,0 +1,36 @@
+/**
+ * Combat effects as plain data (no rendering): blood decals, tracer / impact settings.
+ * The renderer (scenes/CombatLayer.ts) turns these into pixels; tweak the look here.
+ */
+import type { Pt } from '../sim/pathfinding';
+
+export interface Blob { x: number; y: number; r: number; alpha: number; color: number }
+
+export const FX = {
+  blood: { color: 0x7a0f0f, dark: 0x4a0808, pool: 6.5, drops: [4, 8] as [number, number], spray: 24 },
+  aimCone: { color: 0xfff3c4, length: 70 }, // world px in front of the muzzle
+  tracer: { color: 0xffe9a8, life: 0.12, width: 1.4 },
+  muzzleFlash: { color: 0xfff1b0, life: 0.07, r: 3.5 },
+  impactDust: { color: 0xcdbb92, count: 6, life: 0.5 },
+  hitFlash: 0.16,          // s the target's sprite blinks red on a hit
+  floatText: { life: 0.9, rise: 16 },
+  maxDecals: 600,          // oldest blood blobs are dropped past this
+} as const;
+
+/**
+ * A splat of blood on the ground where a hit landed: a pool under the target and droplets
+ * thrown away from the shooter (`dir` = direction the bullet travelled).
+ */
+export function bloodSplat(at: Pt, dir: number, rnd: () => number = Math.random, severity = 1): Blob[] {
+  const b = FX.blood;
+  const out: Blob[] = [];
+  const k = Math.max(0.4, Math.min(2, severity));
+  out.push({ x: at.x + (rnd() - 0.5) * 3, y: at.y + (rnd() - 0.5) * 3, r: b.pool * k * (0.8 + rnd() * 0.4), alpha: 0.85, color: b.dark });
+  out.push({ x: at.x + Math.cos(dir) * 2, y: at.y + Math.sin(dir) * 2, r: b.pool * k * 0.7, alpha: 0.9, color: b.color });
+  const n = b.drops[0] + Math.floor(rnd() * (b.drops[1] - b.drops[0] + 1));
+  for (let i = 0; i < n; i++) {
+    const a = dir + (rnd() - 0.5) * 1.1, d = 4 + rnd() * b.spray * k;
+    out.push({ x: at.x + Math.cos(a) * d, y: at.y + Math.sin(a) * d, r: 0.6 + rnd() * 1.6 * k, alpha: 0.7 + rnd() * 0.3, color: rnd() < 0.5 ? b.color : b.dark });
+  }
+  return out;
+}
