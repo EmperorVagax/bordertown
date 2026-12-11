@@ -93,7 +93,9 @@ The dead and the knocked out lie flat on their back (their own lying-down sprite
 have little stars circling over their head until they are cuffed (`FX.dizzy`).
 With a target on the move they **sprint** to catch up (faster than any runner), then swing. A baton
 hit that doesn't drop the target **staggers** them for a moment: slower, easier to hit, and each hit
-fills the blue bar faster. A bullet that doesn't kill staggers too, for a shorter moment. The
+fills the blue bar faster. **Guns hit more often up close** and less far off (`RANGE_ACCURACY`: a
+bonus by distance as a share of range; the weapon's own accuracy applies at half range). A bullet
+that doesn't kill staggers too, for a shorter moment. The
 **wounded move slower**: speed falls with lost health, down to 40% near death (`WOUND`). With guns,
 rangers and guards that have engaged someone **keep after them** at a normal run (never a sprint) to
 stay in range and in sight, and only let go past `PURSUIT.lethalGiveUpAt`. When a fight a unit
@@ -156,14 +158,19 @@ anything yet. Passport fields live in `src/sim/papers.ts`, item kinds in `ITEM_K
 Migrants can also arrive by car. For now a car only comes from the debug menu (**Spawn → Vehicle**).
 - The car drives south down the west lane with the same driving as the jeep (engine catches, slow
   pull-away, gentle braking) and stops in the yellow **stopping zone** just north of the barrier.
-  Further cars queue behind it (up to 3).
+  Further cars queue behind it (up to 3). Migrants' cars show no seat dots (those are for your own vehicles).
+- The officer and the customs guard have their own **hut** on the east verge, open-topped like the
+  booth so you can see them sitting inside. When a car is about halfway down the approach they come
+  out through the door and stand ready on the verge; the check starts once the car has stopped. When
+  no car is around they go back in and sit down.
 - A road **officer** (blue) walks from the east verge to the driver's window and reads the driver's
   passport: same papers, same progress bar and the same reveal in the info panel as on foot. Tap the
   car to open the driver's panel.
-- A **customs guard** (green) then walks once round the car with an under-car mirror. The ring he
-  draws round the car fills in as he goes: that loop is the search progress.
-- When he is back at the driver's door the car is cleared. If the barrier is down it goes up for the
-  car and comes down again once it is through; the car drives into town and off the map.
+- A **customs guard** (green) then walks once round the car with an under-car mirror. His walk
+  round the car is the search; a small bar over the car shows how far he has got.
+- When he is back at the driver's door the car is cleared. If the barrier is up it drives into town
+  and off the map. Only you open or close the barrier: while it is down, a cleared car waits in the
+  stopping zone and the cars behind it queue, until you open it.
 - No car is refused yet: drivers carry valid papers, and `decideCar` in `src/sim/traffic.ts` is the
   hook for turning cars back later. Logic: `src/sim/traffic.ts` (no Phaser), tests in
   `tests/traffic.test.ts`.
@@ -187,12 +194,16 @@ them to the prison, through the corridor and into a free cell. The door slides s
 stays there. The escort then walks back out and takes orders again; while escorting, they can't
 be selected and don't fight. If **all cells are full**, nobody is taken in: they are left where they fell.
 
-Knocked-out **migrants** are not taken in on their own: tap one and a **radial menu** opens with
-**Deport** (a guard drags them north of the wall and lets go; they walk home) and **Detain** (cuffed
-and taken to a cell; greyed out when the prison is full). Tap an occupied **cell** to see who is inside
-(the info panel) and get **Deport**: a guard fetches them out of the cell, takes them north of the wall
-and lets go. After any job the guard walks back to their post. Enemy soldiers are still taken in
-straight away (`DETENTION.auto`).
+Tap someone knocked out (or being led off, until they are inside) and a **radial menu** opens with
+**Deport** (the guard takes them out through the staff gate and lets go just north of it; they walk
+home) and **Detain** (cuffed and taken to a cell; greyed out when the prison is full). Tap an occupied
+**cell** to see who is inside (the info panel) and get **Deport**: a guard fetches them out of the cell
+and takes them out the same way. After any job the guard walks back to their post. Without an order,
+everyone knocked out is taken to a cell while one is free (`DETENTION.auto`).
+
+**Staff gate**: west of the crossing a dirt track runs from the town road to a metal gate in the wall.
+Only rangers and guards can use it (the map's `staff` layer; everyone else is routed round by the
+crossing); it swings open as they come near (`src/world/staffGate.ts`).
 
 - `src/prison/prison.ts` the building (`PRISON_LAYOUT`: footprint, entrance, number of cells), the
   cells and doors, timings (`PRISON`).

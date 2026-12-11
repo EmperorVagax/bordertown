@@ -23,7 +23,8 @@ import { DebugMenu } from '../debug/debugMenu';
 import { createPrison, cellDoorLine, cellAt, cellOf } from '../prison/prison';
 import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '../prison/actions';
 import { RadialMenu } from '../ui/radialMenu';
-import { createDetention, updateDetention, jobFor } from '../prison/detention';
+import { createStaffGate, updateStaffGate, STAFF_GATE } from '../world/staffGate';
+import { createDetention, updateDetention, jobFor, redirectable } from '../prison/detention';
 import { MoneyLayer } from './MoneyLayer';
 import { createIdle, updateIdle, idleTurn } from '../idle/idle';
 import { IdleLayer } from '../idle/IdleLayer';
@@ -65,6 +66,7 @@ export class GameScene extends Phaser.Scene {
   private combatLayer!: CombatLayer;
   economy = createEconomy();
   detention = createDetention(createPrison());
+  staffGate = createStaffGate();
   private knockedOutBy = new Map<number, number>(); // prisoner id -> who knocked them out (they take them in)
   private moneyLayer!: MoneyLayer;
   idle = createIdle();
@@ -170,8 +172,14 @@ export class GameScene extends Phaser.Scene {
     if (u?.captive === 'jailed') { const c = cellOf(this.detention.prison, id); if (c) { this.openCell(c.index); return; } }
     this.inspecting = this.inspecting === id ? null : id;
     // someone knocked out on the ground: what to do with them
-    if (this.inspecting !== null && u && u.down && !u.captive && !jobFor(this.detention, id)) this.openRadial(u, DOWNED_ACTIONS);
+    if (this.inspecting !== null && u && this.onTheGround(u)) this.openRadial(u, DOWNED_ACTIONS);
     else this.radial.close();
+  }
+
+  /** Knocked out (or being led off in cuffs) and not yet inside the prison: the player can still choose. */
+  private onTheGround(u: Unit): boolean {
+    const j = jobFor(this.detention, u.id);
+    return !!u.down && u.captive !== 'jailed' && (!j || redirectable(j));
   }
 
   /** Tap a prison cell: who is inside, and what can be done with them. */
@@ -219,8 +227,8 @@ export class GameScene extends Phaser.Scene {
     if (!rf || !this.radial.open) return;
     const u = this.units.find(x => x.id === rf.id);
     const opts = u ? actionsFor(rf.list, this.captiveCtx(), u) : [];
-    const stillThere = u && (rf.list === CELL_ACTIONS ? u.captive === 'jailed' : u.down && !u.captive);
-    if (!u || !stillThere || !opts.length || jobFor(this.detention, u.id)) { this.radial.close(); return; }
+    const stillThere = u && (rf.list === CELL_ACTIONS ? u.captive === 'jailed' && !jobFor(this.detention, u.id) : this.onTheGround(u));
+    if (!u || !stillThere || !opts.length) { this.radial.close(); return; }
     const sig = opts.map(o => `${o.action.id}:${o.blocked ?? ''}`).join('|');
     if (sig !== rf.sig) { this.openRadial(u, rf.list); return; }
     const s = this.view.toScreen(u.x, u.y);
@@ -301,6 +309,19 @@ export class GameScene extends Phaser.Scene {
     this.drawBoom(a, PIVOT.x, PIVOT.y, ARM_LEN, this.barrier.k, this.barrier.blocking);
   }
 
+  /** The staff gate: two posts and a barred metal leaf that swings open (inward, to the south) for staff. */
+  private drawStaffGate(b: Phaser.GameObjects.Graphics) {
+    const G = STAFF_GATE, k = this.staffGate.k;
+    const px0 = G.x + 2, px1 = G.x + G.w - 2, y = G.y + TS * 0.9;
+    b.fillStyle(0x2c2f31, 1).fillRect(px0 - 3, G.y - 2, 5, G.h + 4).fillRect(px1 - 2, G.y - 2, 5, G.h + 4); // posts
+    const len = px1 - px0 - 2, a = k * 1.45;                    // hinged on the west post, swings south
+    const ex = px0 + Math.cos(a) * len, ey = y + Math.sin(a) * len;
+    b.lineStyle(3, 0x3d4246, 1).lineBetween(px0, y, ex, ey);
+    b.lineStyle(1.4, 0x9aa1a6, 1);
+    for (let i = 1; i < 6; i++) { const t = i / 6, x = px0 + (ex - px0) * t, yy = y + (ey - y) * t; b.lineBetween(x, yy - 5, x, yy + 5); }
+    b.fillStyle(this.staffGate.open ? 0x5aff4a : 0xffb02a, 1).fillCircle(px1 + 0.5, G.y + 4, 2); // little lamp: amber shut, green open
+  }
+
   /** Barred cell doors (slid aside while open) and cuffs on anyone taken prisoner. */
   private drawPrison(a: Phaser.GameObjects.Graphics) {
     for (const c of this.detention.prison.cells) {
@@ -346,7 +367,7 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * The road checkpoint: the officer's passport and bar at the driver's window, and the customs guard's
-   * under-car mirror with the loop he has walked so far (the loop is the search progress).
+   * under-car mirror (his walk round the car is the search; the bar over the car shows how far he is).
    */
   private drawTraffic(a: Phaser.GameObjects.Graphics, css: number) {
     const t = this.traffic, by = (id: number) => this.units.find(u => u.id === id);
@@ -364,17 +385,6 @@ export class GameScene extends Phaser.Scene {
         this.bar(a, car.x, car.y - 30, c.driver.seen, css);
       }
       if (c.phase === 'search' && c.loop.length) {
-        // the full loop faintly, the walked part bright: a ring that closes as the search finishes
-        const pts = c.loop, total = pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - pts[i].x, p.y - pts[i].y), 0);
-        a.lineStyle(1.6 * css, 0x9fc4ff, 0.28);
-        for (let i = 1; i < pts.length; i++) a.lineBetween(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y);
-        let left = c.search * total;
-        a.lineStyle(2.6 * css, 0x7dff6a, 0.9);
-        for (let i = 1; i < pts.length && left > 0; i++) {
-          const p0 = pts[i - 1], p1 = pts[i], len = Math.hypot(p1.x - p0.x, p1.y - p0.y), k = Math.min(1, left / len);
-          a.lineBetween(p0.x, p0.y, p0.x + (p1.x - p0.x) * k, p0.y + (p1.y - p0.y) * k);
-          left -= len;
-        }
         const gd = by(t.guardId);
         if (gd) { // pole from the guard's hands to a round mirror pushed under the car's edge
           const dx = car.x - gd.x, dy = car.y - gd.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
@@ -585,10 +595,9 @@ export class GameScene extends Phaser.Scene {
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
     this.onCleanupEvents(updateCleanup(this.cleanup, this.units, this.blood, dt, { idle: this.idle }));
     if (!this.controls.placing) this.hud.setCleanup(this.cleanup.jobs.length ? 'out' : 'ready');
-    const wasOpen = this.barrier.open;
     updateTraffic(this.traffic, this.units, this.barrier, dt);
-    if (this.barrier.open !== wasOpen) this.hud.setGate(!this.barrier.open); // raised or lowered for a car
     updateUnits(this.units, dt);
+    updateStaffGate(this.staffGate, this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);
     this.syncSprites();
     this.spawnDust();
@@ -644,6 +653,7 @@ export class GameScene extends Phaser.Scene {
     this.drawBarrier(a);
     this.drawBoothState(a);
     this.drawPrison(a);
+    this.drawStaffGate(this.below);
     const looked = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
     if (looked) a.lineStyle(2 * css, 0x9fc4ff, 0.95).strokeEllipse(looked.x, looked.y, (looked.r + 6) * 2, (looked.r + 6) * 1.7);
     for (const u of this.units) if (u.selected) {
@@ -651,7 +661,7 @@ export class GameScene extends Phaser.Scene {
       a.fillStyle(0x7dff6a, 1).fillRect(u.x - 12, u.y - u.r - 12, 24 * u.hp / u.maxHp, 4);
     }
     // seat pips under every vehicle: filled = someone inside (first one drives)
-    for (const u of this.units) if (isVehicle(u) && onMap(u)) {
+    for (const u of this.units) if (isVehicle(u) && onMap(u) && u.role !== 'motorist') { // not on migrants' cars
       const n = TYPES[u.type].seats, w = 4.5, gap = 2, x0 = u.x - (n * w + (n - 1) * gap) / 2, y = u.y + u.r + 8;
       a.fillStyle(0x000000, 0.55).fillRect(x0 - 1.5, y - 1.5, n * w + (n - 1) * gap + 3, w + 3);
       for (let i = 0; i < n; i++) {

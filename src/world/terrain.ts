@@ -1,4 +1,4 @@
-import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
+import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y, STAFF_X, STAFF_PATH_Y0, STAFF_PATH_Y1, HUT_X, HUT_Y, HUT_W, HUT_H } from '../config';
 import { world } from './map';
 import { PRISON_LAYOUT } from '../prison/prison';
 import { VAN } from '../cleanup/van';
@@ -33,6 +33,18 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
       g.fillRect(x0 + 3 + rnd() * (w - 8), y + rnd() * 4, 2 + rnd() * 3, 2);
     }
   }
+  // staff-only dirt track west of the crossing, to the metal gate (narrower and fainter than the footpath)
+  {
+    let s2 = 4242;
+    const r2 = () => (s2 = (Math.imul(s2, 1664525) + 1013904223) >>> 0) / 4294967296;
+    const x0 = STAFF_X * TS + 7, w = TS - 14, y0 = STAFF_PATH_Y0 * TS, y1 = STAFF_PATH_Y1 * TS;
+    g.fillStyle = '#7a6849'; g.fillRect(x0 - 2, y0, w + 4, y1 - y0);
+    g.fillStyle = '#937d5a'; g.fillRect(x0, y0, w, y1 - y0);
+    for (let y = y0; y < y1; y += 6) {
+      g.fillStyle = 'rgba(70,58,38,.3)'; g.fillRect(x0 - 3 + r2() * 3, y, 2 + r2() * 2, 3 + r2() * 4);
+      g.fillRect(x0 + w - r2() * 3, y + 2, 2 + r2() * 2, 3 + r2() * 4);
+    }
+  }
   // roads
   g.fillStyle = '#4a4a46';
   g.fillRect(GATE_X0 * TS - 4, 0, (GATE_X1 - GATE_X0 + 1) * TS + 8, WORLD_H);
@@ -51,7 +63,7 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   g.fillStyle = 'rgba(200,60,50,.18)';
   g.fillRect(0, (WALL_Y0 - 1) * TS, WORLD_W, 4 * TS);
   for (let x = 0; x < W; x++) {
-    if ((x >= GATE_X0 && x <= GATE_X1) || x === FOOT_X) continue;
+    if ((x >= GATE_X0 && x <= GATE_X1) || x === FOOT_X || x === STAFF_X) continue;
     const px = x * TS, py = WALL_Y0 * TS;
     g.fillStyle = '#3a3b3c'; g.fillRect(px, py + 4, TS, TS * 2 - 4);
     g.fillStyle = '#8f9396'; g.fillRect(px, py, TS, TS * 2 - 6);
@@ -111,10 +123,27 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
     g.fillRect(px + t, midY - 8, 3, 16);                                                  // chair back
     g.fillStyle = '#c4392f'; g.fillRect(px + t, py + t, w - 2 * t, 3);                    // red trim along the top wall
   }
+  // the road staff's hut, also without a roof: floor, walls with a door onto the verge and a window
+  // onto the road, a desk and two chairs (the officer and the customs guard sit on them while idle)
+  {
+    const px = HUT_X * TS, py = HUT_Y * TS, w = HUT_W * TS, h = HUT_H * TS, t = 4, door = 22;
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(px + 4, py + 5, w, h);
+    g.fillStyle = '#b9b2a2'; g.fillRect(px, py, w, h);                                      // floor
+    g.strokeStyle = 'rgba(0,0,0,.08)'; g.lineWidth = 1;
+    for (let y = py + 6; y < py + h; y += 6) { g.beginPath(); g.moveTo(px + t, y); g.lineTo(px + w - t, y); g.stroke(); }
+    g.fillStyle = '#5a4632'; g.fillRect(px + w - t - 9, py + 10, 9, h - 20);              // desk along the east wall
+    g.fillStyle = '#efe6cf'; g.fillRect(px + w - t - 7, py + 20, 5, 6); g.fillRect(px + w - t - 7, py + 40, 5, 6); // papers
+    g.fillStyle = '#2d3a4f';                                                                // two chairs
+    for (const cy of [py + 16, py + 48]) { g.beginPath(); g.arc(px + 36, cy, 7, 0, 7); g.fill(); g.fillRect(px + 25, cy - 8, 3, 16); }
+    g.fillStyle = '#e4e7ea';                                                                // walls
+    g.fillRect(px, py, w, t); g.fillRect(px, py + h - t, w, t); g.fillRect(px + w - t, py, t, h);
+    g.fillRect(px, py, t, h / 2 - door / 2); g.fillRect(px, py + h / 2 + door / 2, t, h / 2 - door / 2); // west wall, door gap
+    g.fillStyle = '#7fb3cf'; g.fillRect(px + 1, py + 8, t - 2, h / 2 - door / 2 - 12);       // window onto the road
+    g.fillStyle = '#c4392f'; g.fillRect(px + t, py + t, w - 2 * t, 3);                      // red trim along the top wall
+  }
   drawPrison(g);
-  g.fillStyle = 'rgba(255,255,255,.75)'; g.font = 'bold 13px system-ui,sans-serif';
+  g.font = 'bold 13px system-ui,sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  g.fillText('BORDER CROSSING', 32 * TS, WALL_Y0 * TS - 22);
   g.fillStyle = 'rgba(255,255,255,.35)';
   g.fillText('NEIGHBOURING LAND', 12 * TS, 6 * TS);
   g.fillText('OUR COUNTRY', 12 * TS, (WALL_Y1 + 3) * TS);

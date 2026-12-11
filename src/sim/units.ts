@@ -73,7 +73,8 @@ export const GUARD_SPAWNS: [number, number][] = [[27, 21], [28, 21]];
 
 export const isVehicle = (u: Unit) => TYPES[u.type].seats > 0;
 /** Which cells stop it: vehicles can't use the footpath gap or a closed road barrier. */
-export const layerOf = (u: Unit): Layer => (isVehicle(u) ? 'vehicle' : 'foot');
+/** How a unit moves through the map: vehicles by road, rangers and guards (staff) also through the staff gate. */
+export const layerOf = (u: Unit): Layer => (isVehicle(u) ? 'vehicle' : u.role === 'player' ? 'staff' : 'foot');
 /** On the map (not sitting inside a vehicle). */
 export const onMap = (u: Unit) => u.vehicle === null;
 /** The player can select and order it (rangers and vehicles, not townsfolk). */
@@ -123,7 +124,7 @@ export function orderBoard(list: Unit[], v: Unit): number {
   const n = Math.min(people.length, freeSeats(v));
   people.slice(0, n).forEach(p => {
     p.boarding = v.id; p.boardTries = 0;
-    p.path = findPath(p.x, p.y, p.r, v.x, v.y) ?? [];
+    p.path = findPath(p.x, p.y, p.r, v.x, v.y, layerOf(p)) ?? [];
     p.stuck = 0; p.bestD = Infinity; p.noProg = 0;
   });
   return n;
@@ -261,7 +262,7 @@ function moveWalk(u: Unit, dt: number) {
   const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
   if (!isLast && d <= 8) { nextWaypoint(u); return; }          // passing a waypoint: just aim at the next one
   if (isLast && d <= Math.max(u.speedNow * dt, 1)) {           // arriving: settle exactly, never a visible jump
-    if (canStand(wp.x, wp.y, u.r)) { u.x = wp.x; u.y = wp.y; }
+    if (canStand(wp.x, wp.y, u.r, layerOf(u))) { u.x = wp.x; u.y = wp.y; }
     nextWaypoint(u);
     return;
   }
@@ -279,9 +280,10 @@ function moveWalk(u: Unit, dt: number) {
   const step = u.speedNow * gaitMul * dt;
   const vx = Math.cos(u.heading) * step, vy = Math.sin(u.heading) * step;
   const ox = u.x, oy = u.y;
-  if (canStand(u.x + vx, u.y + vy, u.r)) { u.x += vx; u.y += vy; }
-  else if (canStand(u.x + vx, u.y, u.r)) u.x += vx;
-  else if (canStand(u.x, u.y + vy, u.r)) u.y += vy;
+  const layer = layerOf(u);
+  if (canStand(u.x + vx, u.y + vy, u.r, layer)) { u.x += vx; u.y += vy; }
+  else if (canStand(u.x + vx, u.y, u.r, layer)) u.x += vx;
+  else if (canStand(u.x, u.y + vy, u.r, layer)) u.y += vy;
   const moved = Math.hypot(u.x - ox, u.y - oy);
   const before = Math.floor(u.gaitPhase / Math.PI);
   u.gaitPhase += (moved / t.stride) * Math.PI;
@@ -300,7 +302,7 @@ function updateBoarding(p: Unit, byId: Map<number, Unit>) {
   if (Math.hypot(v.x - p.x, v.y - p.y) <= p.r + v.r + BOARD_REACH && v.speedNow < 5) { board(p, v); return; }
   if (!p.path.length) {
     if (++p.boardTries > 3) { p.boarding = null; return; }
-    p.path = findPath(p.x, p.y, p.r, v.x, v.y) ?? [];
+    p.path = findPath(p.x, p.y, p.r, v.x, v.y, layerOf(p)) ?? [];
     p.bestD = Infinity; p.noProg = 0;
   }
 }

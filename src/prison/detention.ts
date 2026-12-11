@@ -1,10 +1,10 @@
 import type { Unit } from '../sim/units';
-import { onMap } from '../sim/units';
+import { onMap, layerOf } from '../sim/units';
 import { findPath, canStand, type Pt } from '../sim/pathfinding';
 import { HOSTILE, unitFaction } from '../combat/factions';
 import { canFight, type Combat } from '../combat/combat';
 import { isAlive } from '../combat/health';
-import { TS, FOOT_X, WALL_Y0 } from '../config';
+import { TS, STAFF_X, WALL_Y0 } from '../config';
 import { PRISON, freeCell, cellOf, doorOutside, doorInside, cellFront, cellSpot, updateDoors, type Prison, type Cell } from './prison';
 
 /**
@@ -28,8 +28,9 @@ import { PRISON, freeCell, cellOf, doorOutside, doorInside, cellFront, cellSpot,
  * Escorts are busy (`busy = 'escort'`): they can't be selected and don't fight until they are done.
  * They remember where they stood (the combat post), so they walk back there afterwards.
  *
- * Who is taken in on their own: DETENTION.auto. Migrants are left on the ground for the player to
- * decide (deport or detain, from the radial menu); enemy soldiers are taken in straight away.
+ * Who is taken in on their own: DETENTION.auto (everyone, while a cell is free). A migrant on the way
+ * to a cell can still be deported instead (the radial menu), until they are inside the building. With
+ * the prison full they stay on the ground until the player picks Deport or a cell frees up.
  */
 export type JobKind = 'detain' | 'deport';
 export type JobStage = 'toPrisoner' | 'cuffing' | 'toPrison' | 'inside' | 'locking' | 'leaving' | 'fetch' | 'out' | 'toDrop';
@@ -39,8 +40,9 @@ export interface Detention { prison: Prison; jobs: Job[]; jailed: number; deport
 export const createDetention = (prison: Prison): Detention => ({ prison, jobs: [], jailed: 0, deported: 0 });
 
 export const DETENTION = {
-  /** Taken to prison without an order: enemy soldiers yes, migrants no (they wait for the player). */
-  auto: (u: Unit) => u.role !== 'traveller',
+  /** Taken to prison without an order (while there is a free cell). The radial menu can still send a
+   *  migrant north instead (Deport) until they are inside the prison. */
+  auto: (_u: Unit) => true,
   /** Prefer guards for jobs the player orders (they are the ones who handle people at the border). */
   preferType: 'guard' as Unit['type'],
 };
@@ -49,13 +51,13 @@ const REPATH = 0.5;      // s between path updates while walking to the prisoner
 const REACH = 6;         // px of gap at which the escort can cuff
 const ARRIVE = 3;        // px: close enough to a scripted waypoint
 
-/** Where deported people are let go: open ground just north of the wall, west of the footpath. */
+/** Where deported people are let go: just north of the staff gate, so guards take them out that way. */
 export const DEPORT_SPOT: Pt = (() => {
   for (let r = 0; r < 6; r++) for (let dx = -r; dx <= r; dx++) for (const dy of [-r, r]) {
-    const x = (FOOT_X - 4 + dx) * TS + TS / 2, y = (WALL_Y0 - 2 + dy) * TS + TS / 2;
+    const x = (STAFF_X + dx) * TS + TS / 2, y = (WALL_Y0 - 2 + dy) * TS + TS / 2;
     if (y < WALL_Y0 * TS && canStand(x, y, 10)) return { x, y };
   }
-  return { x: (FOOT_X - 4) * TS + TS / 2, y: (WALL_Y0 - 2) * TS + TS / 2 };
+  return { x: STAFF_X * TS + TS / 2, y: (WALL_Y0 - 2) * TS + TS / 2 };
 })();
 
 /** Knocked out (non-lethal), alive, an enemy of the wardens, and not yet in a cell. */
@@ -107,7 +109,8 @@ export function assignJobs(d: Detention, c: Combat, units: Unit[], preferred: Ma
 /** Why `p` can't be taken to prison now, or null if they can. */
 export function detainBlocked(d: Detention, c: Combat, units: Unit[], p: Unit): string | null {
   if (!isDetainable(c, p)) return 'They are not down';
-  if (jobFor(d, p.id)) return 'Someone is already on it';
+  const j = jobFor(d, p.id);
+  if (j) return j.kind === 'detain' ? 'Already on the way to a cell' : 'Already being deported';
   if (!freeCell(d.prison)) return 'The prison is full';
   if (!units.some(u => canEscort(c, u))) return 'No free guard or ranger';
   return null;
@@ -121,10 +124,15 @@ export function orderDetain(d: Detention, c: Combat, units: Unit[], p: Unit): st
 }
 
 /** Why `p` can't be deported now, or null if they can: knocked out on the ground, or in a cell. */
+/** A job taking them to a cell that has not reached the building yet: it can turn into a deport. */
+export const redirectable = (j: Job | undefined) => !!j && j.kind === 'detain' && (j.stage === 'toPrisoner' || j.stage === 'cuffing' || j.stage === 'toPrison');
+
 export function deportBlocked(d: Detention, c: Combat, units: Unit[], p: Unit): string | null {
   const inCell = p.captive === 'jailed' && !!cellOf(d.prison, p.id);
+  const j = jobFor(d, p.id);
+  if (j && !redirectable(j)) return j.kind === 'deport' ? 'Already being deported' : 'Already being locked up';
+  if (j) return null; // on the way to a cell: the same guard takes them north instead
   if (!inCell && !isDetainable(c, p)) return 'They are not down';
-  if (jobFor(d, p.id)) return 'Someone is already on it';
   if (!units.some(u => canEscort(c, u))) return 'No free guard or ranger';
   return null;
 }
@@ -132,6 +140,14 @@ export function deportBlocked(d: Detention, c: Combat, units: Unit[], p: Unit): 
 export function orderDeport(d: Detention, c: Combat, units: Unit[], p: Unit): string | null {
   const why = deportBlocked(d, c, units, p);
   if (why) return why;
+  const j = jobFor(d, p.id);
+  if (j) { // redirect: drop the cell, head for the staff gate instead
+    const cell = d.prison.cells[j.cell];
+    if (cell && cell.reserved === p.id) cell.reserved = null;
+    j.kind = 'deport'; j.cell = -1;
+    if (j.stage === 'toPrison') { j.stage = 'toDrop'; const e = units.find(u => u.id === j.escort); if (e) e.path = []; }
+    return null;
+  }
   const cell = p.captive === 'jailed' ? cellOf(d.prison, p.id) : undefined;
   startJob(d, c, 'deport', p, pickEscort(c, units, p)!, cell, cell ? 'toPrison' : p.captive === 'cuffed' ? 'toDrop' : 'toPrisoner');
   return null;
@@ -164,7 +180,7 @@ function follow(p: Unit, e: Unit, dt: number) {
 /** Path the escort to `to` (pathfinding, outside); true once there. */
 function pathTo(e: Unit, to: Pt): boolean {
   if (Math.hypot(e.x - to.x, e.y - to.y) <= 10) { e.path = []; return true; }
-  if (!e.path.length) { e.path = findPath(e.x, e.y, e.r, to.x, to.y) ?? []; e.bestD = Infinity; e.noProg = 0; }
+  if (!e.path.length) { e.path = findPath(e.x, e.y, e.r, to.x, to.y, layerOf(e)) ?? []; e.bestD = Infinity; e.noProg = 0; }
   return false;
 }
 
@@ -209,7 +225,7 @@ export function updateDetention(d: Detention, c: Combat, units: Unit[], dt: numb
         const gap = Math.hypot(p.x - e.x, p.y - e.y) - e.r - p.r;
         if (gap <= REACH) { e.path = []; e.heading = Math.atan2(p.y - e.y, p.x - e.x); j.stage = 'cuffing'; j.t = PRISON.cuffTime; break; }
         j.repath -= dt;
-        if (j.repath <= 0 || !e.path.length) { e.path = findPath(e.x, e.y, e.r, p.x, p.y) ?? []; e.bestD = Infinity; e.noProg = 0; j.repath = REPATH; }
+        if (j.repath <= 0 || !e.path.length) { e.path = findPath(e.x, e.y, e.r, p.x, p.y, layerOf(e)) ?? []; e.bestD = Infinity; e.noProg = 0; j.repath = REPATH; }
         break;
       }
       case 'cuffing':

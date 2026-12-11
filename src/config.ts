@@ -14,6 +14,11 @@ export const WALL_Y1 = 17;
 // a dirt footpath just west of it, which goes through its own gap in the wall. They wait behind the stop
 // line on the path, then step up to the booth window one at a time. The inspector sits inside the booth.
 export const FOOT_X = GATE_X0 - 1;          // the footpath column, right beside the road
+// Staff-only path, west of the crossing: a dirt track from the town road to a metal gate in the wall that
+// only rangers and guards use. Deported people are let go just north of it.
+export const STAFF_X = 24;
+export const STAFF_PATH_Y0 = WALL_Y0 - 3;     // the track runs from here (north of the wall) ...
+export const STAFF_PATH_Y1 = 23;              // ... down to the town road
 export const BOOTH_X = FOOT_X - 1;          // the inspector's booth, west of the path
 export const BOOTH_Y = WALL_Y0 - 4;         // two cells tall: BOOTH_Y, BOOTH_Y + 1 (window faces the path)
 export const CHECK_Y = BOOTH_Y + 1;         // row where the traveller stands at the window (inspector seated beside them)
@@ -28,3 +33,6 @@ export const BARRIER_Y = WALL_Y0;           // the row of gate cells it closes t
 export const CAR_LANE_X = (GATE_X0 + 1) * TS;          // centre of the southbound lane
 export const CAR_STOP_Y = (BARRIER_Y - 1) * TS;        // car centre when parked in the stopping zone
 export const ROAD_POST_X = GATE_X1 + 1;                // east verge column where the officer and customs guard wait
+// the road staff's hut on the east verge, north of the guard house: 2x2 cells, open-topped like the booth,
+// door in the west wall onto the verge. Closed to vehicles; people walk in through the door.
+export const HUT_X = ROAD_POST_X + 1, HUT_Y = BARRIER_Y - 5, HUT_W = 2, HUT_H = 2;
