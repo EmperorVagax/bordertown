@@ -38,6 +38,7 @@ export interface Unit {
   scripted?: boolean;      // moved by a script (inside the prison), not by paths; left out of crowd pushing
   pose?: 'sit' | 'lie';    // drawn sitting (a little lower) or lying down, e.g. a prisoner on their bunk
   face?: number;           // heading to turn to once it arrives (set by a facing drag); cleared when reached
+  lift?: number;           // px raised above the ground (a climber on the wall); drawn higher, same ground position
   faction?: Faction;       // overrides the type's side (e.g. a traveller who makes a run for it)
   waitingFor?: number | null; // vehicles: id of the car or person ahead it has stopped for
   waitT?: number;          // vehicles: s it has waited for that one

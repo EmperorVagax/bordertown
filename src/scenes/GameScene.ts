@@ -22,6 +22,8 @@ import { createEconomy, onTransaction, tickEconomy, transact, formatMoney } from
 import { travellerAdmitted, carAdmitted } from '../economy/income';
 import { Music } from '../audio/music';
 import { Sfx } from '../audio/sfx';
+import { createClimbers, updateClimbers, type Climbers } from '../sim/climbers';
+import { ClimbLayer } from '../climb/ClimbLayer';
 import { DebugMenu } from '../debug/debugMenu';
 import { createPrison, cellDoorLine, cellAt, cellOf, cellRect, inPrison } from '../prison/prison';
 import { buildCell, buildBlocked, CELL_COST } from '../prison/build';
@@ -56,6 +58,8 @@ export class GameScene extends Phaser.Scene {
   checkpoint: Checkpoint = createCheckpoint(this.units);
   barrier: Barrier = createBarrier(false, false); // automatic boom: down, lifts by itself for whatever is let through
   roadGate: RoadGate = createRoadGate(true);      // the player's sliding gate across the road, starts open
+  climbers: Climbers = createClimbers();          // wall climbers (debug events only)
+  private climbLayer!: ClimbLayer;
   traffic: Traffic = createTraffic(this.units); // cars at the road checkpoint (debug spawns only for now)
   private inspecting: number | null = null; // traveller shown in the info panel
   private radial!: RadialMenu;
@@ -161,6 +165,7 @@ export class GameScene extends Phaser.Scene {
     this.idleLayer = new IdleLayer(this, this.idle);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id), this.blood);
     this.cleanupLayer = new CleanupLayer(this, this.cleanup);
+    this.climbLayer = new ClimbLayer(this, this.climbers);
     this.hud.onCleanup = () => this.toggleCleanupPlacing();
     this.controls.onCancelPlacing = () => this.stopCleanupPlacing('Cleanup crew not called.');
     this.hud.setCleanup('ready');
@@ -176,7 +181,7 @@ export class GameScene extends Phaser.Scene {
       ? 'Tap a ranger, then tap the ground to move or an enemy to attack. Tap a ruin to build a garage. Drag to pan, pinch to zoom.'
       : 'Click/drag to select, right-click to move (on a jeep: get in, on an enemy: attack), E to get out. Click a ruin to build a garage.', 5500);
 
-    new DebugMenu(() => ({ economy: this.economy, checkpoint: this.checkpoint, traffic: this.traffic, units: this.units }), m => this.hud.toast(m));
+    new DebugMenu(() => ({ economy: this.economy, checkpoint: this.checkpoint, traffic: this.traffic, units: this.units, climbers: this.climbers }), m => this.hud.toast(m));
 
     const self = this;
     // handle for automated tests / debugging
@@ -727,6 +732,7 @@ export class GameScene extends Phaser.Scene {
       const u = this.units.find(x => x.id === r.id);
       if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); // denied: red cross, no announcement
     }
+    updateClimbers(this.climbers, this.checkpoint, this.units, dt);
     const shots = updateCombat(this.combat, this.units, dt);
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
@@ -745,6 +751,7 @@ export class GameScene extends Phaser.Scene {
     updateStaffGate(this.staffGate, this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);
     this.syncSprites();
+    this.climbLayer.update(this.units, dt);
     this.spawnDust();
     this.spawnSmoke(dt);
     const v = this.view, cam = this.cameras.main;
@@ -761,7 +768,7 @@ export class GameScene extends Phaser.Scene {
       const tpl = TYPES[u.type];
       const sway = tpl.gait ? Math.sin(u.gaitPhase) * 0.1 * Math.min(1, u.speedNow / u.speed) : 0; // body rocks with each step
       s.setScale((u.pose === 'sit' ? 0.86 : u.pose === 'lie' ? 0.9 : 1) / SPRITE_SCALE); // sitting on / asleep on a bunk
-      s.setPosition(u.x, u.y).setRotation(u.heading + sway + idleTurn(this.idle, u.id) + sweepSwing(this.cleanup, u.id)).setDepth(2 + u.y / 10000);
+      s.setPosition(u.x, u.y - (u.lift ?? 0)).setRotation(u.heading + sway + idleTurn(this.idle, u.id) + sweepSwing(this.cleanup, u.id)).setDepth(2 + u.y / 10000);
       b.fillStyle(0x000000, 0.28).fillEllipse(u.x + 2, u.y + 3, (u.r + 1) * 2, u.r * 1.7);
       // yours: a faint grey ring on the ground, always there (the green one replaces it when selected)
       if (!u.selected && tpl.controllable && u.hp > 0) b.lineStyle(1.4 * css, 0xd8d8d8, 0.22).strokeEllipse(u.x, u.y, (u.r + 5) * 2, (u.r + 5) * 1.7);
