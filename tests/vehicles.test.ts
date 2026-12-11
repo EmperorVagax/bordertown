@@ -48,10 +48,13 @@ describe('vehicle crew', () => {
   it('only as many people board as there are seats', () => {
     const units = createUnits();
     const rangers = units.filter(u => u.type === 'ranger'), j = units.find(u => u.type === 'jeep')!;
-    expect(orderBoard(rangers, j)).toBe(TYPES.jeep.seats);
+    j.crew = [901, 902];                                  // two seats already taken
+    const free = TYPES.jeep.seats - 2;
+    expect(rangers.length).toBeGreaterThan(free);
+    expect(orderBoard(rangers, j)).toBe(free);
     run(units, 20);
     expect(j.crew.length).toBe(TYPES.jeep.seats);
-    expect(rangers.filter(r => r.vehicle === null).length).toBe(rangers.length - TYPES.jeep.seats);
+    expect(rangers.filter(r => r.vehicle === null).length).toBe(rangers.length - free);
     expect(orderBoard(rangers.filter(r => r.vehicle === null), j)).toBe(0); // full
   });
 
@@ -163,5 +166,18 @@ describe('vehicle driving', () => {
     run(units, 40, () => expect(canStand(j.x, j.y, j.r)).toBe(true));
     expect(j.y).toBeLessThan(WALL_Y0 * 32);
     expect(j.path).toEqual([]);
+  });
+});
+
+describe('vehicle turning', () => {
+  it('swings round a right angle briskly once rolling', () => {
+    const { units, j } = crewedJeep();                 // parked facing north on the east-west road
+    const west = Math.PI;
+    orderMove([j], cellCenter(10), cellCenter(24));
+    let t = 0;
+    while (j.engine !== 'running') { updateUnits(units, DT); t += DT; }
+    let turnT = 0;
+    while (Math.abs(Math.atan2(Math.sin(j.heading - west), Math.cos(j.heading - west))) > 0.1 && turnT < 5) { updateUnits(units, DT); turnT += DT; }
+    expect(turnT).toBeLessThan(0.75); // was ~0.9 s before the faster steering
   });
 });

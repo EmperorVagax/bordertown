@@ -72,7 +72,7 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   g.fillText('BORDER CROSSING', 32 * TS, WALL_Y0 * TS - 22);
   g.fillStyle = 'rgba(255,255,255,.35)';
   g.fillText('NEIGHBOURING LAND', 12 * TS, 6 * TS);
-  g.fillText('OUR COUNTRY', 12 * TS, 22 * TS);
+  g.fillText('OUR COUNTRY', 12 * TS, (WALL_Y1 + 3) * TS);
   return c;
 }
 

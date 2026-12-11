@@ -34,7 +34,7 @@ export function createUnits(): Unit[] {
       speedNow: 0, gaitPhase: 0, stepSide: 1, stepped: false, bestD: Infinity, noProg: 0,
       vehicle: null, boarding: null, boardTries: 0, crew: [], engine: 'off', engineT: 0, started: false, unload: false });
   };
-  for (let i = 0; i < 6; i++) spawn('ranger', 24 + i, 24);
+  for (let i = 0; i < 4; i++) spawn('ranger', 25 + i, 24);
   spawn('jeep', 38, 24);
   spawn('jeep', 40, 24);
   return units;
@@ -195,7 +195,7 @@ function drive(u: Unit, dt: number) {
   }
   // steering: a car cannot turn on the spot; it turns faster the more it rolls
   const roll = Math.min(1, u.speedNow / 45);
-  const rate = t.turnRate * (0.35 + 0.65 * roll);
+  const rate = t.turnRate * (0.45 + 0.55 * roll);
   const want = wrap(Math.atan2(dy, dx) - u.heading);
   u.heading = wrap(u.heading + clamp(want, -rate * dt, rate * dt));
   const facing = Math.max(0, Math.cos(wrap(Math.atan2(dy, dx) - u.heading)));
