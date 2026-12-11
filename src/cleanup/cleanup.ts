@@ -22,15 +22,17 @@
  * only gap a vehicle fits through (the staff gate and the footpath gap are one cell wide, for people):
  * it drives up to the gate in the east lane (the cars waiting for inspection use the west lane), and
  * if the barrier is down it raises it, waits for it to go up, drives through and lowers it again
- * behind itself, the way the road checkpoint lets a cleared car through.
+ * behind itself (the game's automatic boom comes down by itself). If the player has shut the sliding
+ * gate north of the checkpoint, the staff open it for their van and shut it again behind it.
  *
  * It is a service: `callCleanup` says whether the crew can come, and `updateCleanup` reports what
  * happened as events, so prices or other reactions (an economy charge per call, per body) hook in
  * from outside without this file knowing about money.
  * Pure logic, no Phaser. Call `updateCleanup` before `updateUnits` each frame.
  */
-import { TS, WALL_Y0, WALL_Y1, GATE_X1 } from '../config';
+import { TS, WALL_Y0, WALL_Y1, GATE_X1, SLIDE_Y } from '../config';
 import { toggleBarrier, type Barrier } from '../sim/barrier';
+import { toggleRoadGate, type RoadGate } from '../sim/roadGate';
 import { cellCenter } from '../world/map';
 import { VAN } from './van';
 import { canStand, findPath, freeCellsNear, type Pt } from '../sim/pathfinding';
@@ -63,7 +65,7 @@ export const VAN_SPAWN: Pt = { x: cellCenter(0), y: cellCenter(24) };
 /** Where the van waits for the road gate, either side of the wall: in the east lane, three rows out. */
 export const GATE_LANE_X = GATE_X1 * TS;
 export const GATE_SOUTH: Pt = { x: GATE_LANE_X, y: cellCenter(WALL_Y1 + 3) };
-export const GATE_NORTH: Pt = { x: GATE_LANE_X, y: cellCenter(WALL_Y0 - 3) };
+export const GATE_NORTH: Pt = { x: GATE_LANE_X, y: cellCenter(SLIDE_Y - 2) }; // north of the sliding gate too
 /** North of the border wall (the other country's side). */
 export const northOfWall = (p: Pt) => p.y < WALL_Y0 * TS;
 
@@ -111,6 +113,7 @@ export interface CrewJob {
   replan: number;          // s until the van may plan its drive again
   legs: Leg[];             // the rest of the current drive
   reclose: { north: boolean } | null; // the van raised the barrier: lower it again once it is through to this side
+  reshut: { north: boolean } | null;  // the van opened the sliding gate: shut it again once it is through
   t: number;               // s in the current phase
 }
 
@@ -126,7 +129,8 @@ export interface CleanupEvent { jobId: number; kind: CleanupEventKind; bodies?: 
 
 export interface CleanupContext {
   idle?: Idle;              // plays the look-around when there is nothing to clean
-  barrier?: Barrier;        // the road gate's barrier: raised for the van, lowered again behind it
+  barrier?: Barrier;        // the road gate's barrier: raised for the van (and, if it is a manual one, lowered again behind it)
+  roadGate?: RoadGate;      // the sliding gate north of the checkpoint: staff open it for their van and shut it behind
   rnd?: () => number;
 }
 
@@ -228,17 +232,24 @@ function startLeg(van: Unit, leg: Leg, o: typeof CLEANUP) {
  * Drive the van on along its legs, raising the road barrier for the gate and lowering it again behind.
  * True once the last leg is driven (or can't be: it stops where it is).
  */
-function steer(job: CrewJob, van: Unit, units: Unit[], o: typeof CLEANUP, barrier?: Barrier): boolean {
+function steer(job: CrewJob, van: Unit, units: Unit[], o: typeof CLEANUP, barrier?: Barrier, gate?: RoadGate): boolean {
   if (job.reclose && barrier) {
     const through = job.reclose.north ? van.y < WALL_Y0 * TS - 30 : van.y > (WALL_Y1 + 1) * TS + 30;
     if (!barrier.open) job.reclose = null;                   // someone lowered it already
     else if (through && toggleBarrier(barrier, units) !== 'blocked') job.reclose = null;
   }
+  if (job.reshut && gate) {
+    const through = job.reshut.north ? van.y < SLIDE_Y * TS - 30 : van.y > (SLIDE_Y + 1) * TS + 30;
+    if (!gate.open) job.reshut = null;                       // someone shut it already
+    else if (through && toggleRoadGate(gate, units) !== 'blocked') job.reshut = null;
+  }
   if (van.path.length || van.speedNow >= 1) return false;
   const leg = job.legs[0];
   if (!leg) return true;
-  if (leg.gate && barrier?.blocking) {                       // the barrier is down: up it goes, then wait
-    if (!barrier.open) { toggleBarrier(barrier, units); job.reclose = { north: northOfWall(leg.to) }; }
+  if (leg.gate && (barrier?.blocking || gate?.blocking)) {   // something is shut: open it, then wait
+    // an automatic boom (the game's) comes down by itself behind the van; a manual one the van lowers again
+    if (barrier && !barrier.open) { toggleBarrier(barrier, units); if (barrier.paths) job.reclose = { north: northOfWall(leg.to) }; }
+    if (gate && !gate.open) { toggleRoadGate(gate, units); job.reshut = { north: northOfWall(leg.to) }; }
     return false;
   }
   job.legs.shift();
@@ -259,7 +270,7 @@ export function callCleanup(c: Cleanup, units: Unit[], spot: Pt): CallResult {
   const van = makeUnit(newId(), 'cleanupVan', VAN_SPAWN.x, VAN_SPAWN.y, 'service');
   van.heading = 0; units.push(van); c.lastId = van.id;
   const job: CrewJob = { id: van.id, vanId: van.id, spot: { ...spot }, phase: 'driving', workers: [], loaded: [], seen: [{ ...spot }],
-    skipBodies: new Set(), skipBlobs: new Set(), doors: 0, swept: 0, replan: 1, t: 0, legs, reclose: null };
+    skipBodies: new Set(), skipBlobs: new Set(), doors: 0, swept: 0, replan: 1, t: 0, legs, reclose: null, reshut: null };
   for (let i = 0; i < c.opts.crew; i++) {
     const w = makeUnit(newId(), 'cleaner', van.x, van.y, 'service');
     w.vehicle = van.id; van.crew.push(w.id); units.push(w); c.lastId = w.id;
@@ -459,7 +470,7 @@ export function updateCleanup(c: Cleanup, units: Unit[], blood: Blood, dt: numbe
 
     switch (job.phase) {
       case 'driving': {
-        if (steer(job, van, units, o, ctx.barrier)) {    // there (or as near as it gets): crew out
+        if (steer(job, van, units, o, ctx.barrier, ctx.roadGate)) {    // there (or as near as it gets): crew out
           van.unload = true; setPhase('unloading'); ev('arrived');
         }
         break;
@@ -506,7 +517,7 @@ export function updateCleanup(c: Cleanup, units: Unit[], blood: Blood, dt: numbe
         break;
       }
       case 'leaving': {
-        if (van.crew.length && steer(job, van, units, o, ctx.barrier) && job.replan <= 0) {
+        if (van.crew.length && steer(job, van, units, o, ctx.barrier, ctx.roadGate) && job.replan <= 0) {
           job.legs = routeLegs(van, VAN_SPAWN); job.replan = 1; // stopped short (blocked): plan the way out again
         }
         if (Math.hypot(van.x - VAN_SPAWN.x, van.y - VAN_SPAWN.y) < 24 || !van.crew.length) {

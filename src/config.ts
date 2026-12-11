@@ -36,3 +36,5 @@ export const ROAD_POST_X = GATE_X1 + 1;                // east verge column wher
 // the road staff's hut on the east verge, north of the guard house: 2x2 cells, open-topped like the booth,
 // door in the west wall onto the verge. Closed to vehicles; people walk in through the door.
 export const HUT_X = ROAD_POST_X + 1, HUT_Y = BARRIER_Y - 5, HUT_W = 2, HUT_H = 2;
+// the sliding metal gate across the road, north of the stopping zone: the player's stop for new cars
+export const SLIDE_Y = BARRIER_Y - 3;

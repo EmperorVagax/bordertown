@@ -10,6 +10,8 @@ import { createCleanup, callCleanup, updateCleanup, cleanupBlocked, stopShort, p
 import type { Blood } from '../src/combat/blood';
 import type { Idle } from '../src/idle/idle';
 import { createBarrier, updateBarrier, removeBarrier, type Barrier } from '../src/sim/barrier';
+import { createRoadGate, updateRoadGate, removeRoadGate } from '../src/sim/roadGate';
+import { createTraffic, updateTraffic } from '../src/sim/traffic';
 import { findPath, freeCellsNear } from '../src/sim/pathfinding';
 import { isRoadCell, cellOf } from '../src/world/map';
 import { routeLegs, northOfWall, GATE_SOUTH } from '../src/cleanup/cleanup';
@@ -313,6 +315,36 @@ describe('driving on the roads', () => {
       expect(barrier.open).toBe(false);
       expect(job.loaded).toEqual([dead.id]);
     } finally { removeBarrier(barrier); }
+  });
+});
+
+describe('the van and the game\'s road gates', () => {
+  it('with the sliding gate shut, the staff open it for the van and shut it behind; the automatic boom lifts and drops by itself', () => {
+    const barrier = createBarrier(false, false), gate = createRoadGate(false);
+    try {
+      const w = setup();
+      const traffic = createTraffic(w.units, { spawnEvery: null }, lcg(9));
+      const [cx, cy] = freeCellsNear(cellCenter(40), cellCenter(8), 1, 'vehicle')[0];
+      const north = { x: cellCenter(cx), y: cellCenter(cy) };
+      corpse(w, north.x - 40, north.y);
+      const job = call(w, north);
+      const rnd = lcg(5);
+      let gateOpened = false, boomUp = false;
+      const step = () => {
+        updateBarrier(barrier, w.units, DT); updateRoadGate(gate, w.units, DT);
+        updateCleanup(w.c, w.units, w.blood, DT, { idle: w.idle, rnd, barrier, roadGate: gate });
+        updateTraffic(traffic, w.units, barrier, gate, DT);
+        updateUnits(w.units, DT); updateIdle(w.idle, w.units, undefined, DT, rnd);
+        gateOpened ||= gate.open; boomUp ||= barrier.open;
+      };
+      for (let i = 0; i < 300 / DT && job.phase === 'driving'; i++) step();
+      const van = byId(w, job.vanId)!;
+      expect(gateOpened && boomUp).toBe(true);
+      expect(northOfWall(van)).toBe(true);
+      for (let i = 0; i < 5 / DT; i++) step();
+      expect(gate.open).toBe(false);     // shut again behind the van, as the player left it
+      expect(barrier.open).toBe(false);  // and the boom came down by itself
+    } finally { removeBarrier(barrier); removeRoadGate(gate); }
   });
 });
 
