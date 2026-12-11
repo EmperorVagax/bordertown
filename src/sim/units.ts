@@ -2,6 +2,7 @@ import { cellOf, cellCenter, isBlockedCell } from '../world/map';
 import { canStand, findPath, freeCellsNear, type Pt, type Layer } from './pathfinding';
 import { TYPES, type UnitType } from './templates';
 import { CITIZEN_SPAWNS, newWander, updateWander, type Wander } from './citizens';
+import { woundMul } from '../combat/tactics';
 import type { Faction } from '../combat/factions';
 
 export { TYPES, TRAVELLER_TYPES, type UnitType } from './templates';
@@ -269,7 +270,7 @@ function moveWalk(u: Unit, dt: number) {
   u.heading = wrap(u.heading + clamp(want, -t.turnRate * dt, t.turnRate * dt));
   // slow down (to ~0 past 90 degrees off) while not facing the way we need to go
   const facing = Math.max(0, Math.cos(wrap(Math.atan2(dy, dx) - u.heading)));
-  const target = u.speed * (u.speedMul ?? 1) * (u.slowMul ?? 1) * facing * facing;
+  const target = u.speed * (u.speedMul ?? 1) * (u.slowMul ?? 1) * woundMul(u.hp, u.maxHp) * facing * facing; // the hurt move slower
   u.speedNow = u.speedNow < target
     ? Math.min(target, u.speedNow + t.accel * dt)
     : Math.max(target, u.speedNow - t.accel * 3 * dt);

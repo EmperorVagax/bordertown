@@ -91,7 +91,11 @@ The dead and the knocked out lie flat on their back (their own lying-down sprite
 have little stars circling over their head until they are cuffed (`FX.dizzy`).
 With a target on the move they **sprint** to catch up (faster than any runner), then swing. A baton
 hit that doesn't drop the target **staggers** them for a moment: slower, easier to hit, and each hit
-fills the blue bar faster. Rangers and guards start **non-lethal** and **aggressive**.
+fills the blue bar faster. A bullet that doesn't kill staggers too, for a shorter moment. The
+**wounded move slower**: speed falls with lost health, down to 40% near death (`WOUND`). With guns,
+rangers and guards that have engaged someone **keep after them** at a normal run (never a sprint) to
+stay in range and in sight, and only let go past `PURSUIT.lethalGiveUpAt`. Rangers and guards start
+**non-lethal** and **aggressive**.
 
 Selecting rangers or guards shows the **soldier toolbar**:
 - **Weapon**: out (raised while walking, a little slower, ready at once) or stowed.
@@ -110,8 +114,8 @@ Built to be extended, each piece in its own file under `src/combat/`:
 - `stances.ts` stance definitions (`pickTarget`, `retaliate`); the toolbar builds its buttons from
   this list, so a new stance is one entry.
 - `lineOfFire.ts` what blocks a shot (`COVER`: trees, rocks, buildings, vehicles) and the ray test.
-- `tactics.ts` melee pursuit (`PURSUIT`: sprint speed, when to draw and give up) and `STAGGER`
-  (duration, slow, hit and subdual bonus).
+- `tactics.ts` pursuit (`PURSUIT`: melee sprint, when to draw and give up, lethal follow), `STAGGER`
+  (baton and gunshot durations, slow, hit and subdual bonus) and `WOUND` (slower when hurt).
 - `combat.ts` attack orders and the walk, ready, aim, fire cycle; `hitChance()` is the hook for
   range, cover or skill modifiers. Returns shot events; no rendering.
 - `effects.ts` blood splats and effect tuning (colours, sizes, lifetimes) as plain data.

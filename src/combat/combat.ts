@@ -266,7 +266,11 @@ function fire(c: Combat, u: Unit, a: Arms, t: Unit, rnd: () => number): ShotEven
       const r = applySubdual(res, rollDamage(w.subdual, w.damageSpread, rnd) * (staggered ? STAGGER.subdualMul : 1));
       subdual = r.dealt; downed = r.downed;
       if (downed) { t.down = true; t.path = []; t.speedNow = 0; t.selected = false; c.stagger.delete(t.id); t.slowMul = 1; }
-      else if (w.kind === 'melee') { c.stagger.set(t.id, STAGGER.duration); t.slowMul = STAGGER.speedMul; } // a solid hit staggers them
+    }
+    // a hit that leaves them standing staggers them: a baton blow for longer than a bullet
+    if (!killed && !downed && isAlive(t)) {
+      const d = w.kind === 'melee' ? STAGGER.duration : STAGGER.gunshotDuration;
+      c.stagger.set(t.id, Math.max(c.stagger.get(t.id) ?? 0, d)); t.slowMul = STAGGER.speedMul;
     }
     to = { x: t.x + (rnd() - 0.5) * t.r * 0.8, y: t.y + (rnd() - 0.5) * t.r * 0.8 };
   } else if (w.kind === 'melee') {
@@ -277,7 +281,7 @@ function fire(c: Combat, u: Unit, a: Arms, t: Unit, rnd: () => number): ShotEven
     const side = (rnd() < 0.5 ? -1 : 1) * (t.r + 4 + rnd() * 12), past = 10 + rnd() * 40;
     to = { x: t.x + Math.cos(dir) * past - Math.sin(dir) * side, y: t.y + Math.sin(dir) * past + Math.cos(dir) * side };
   }
-  return { shooter: u.id, target: t.id, weapon: a.weapon, kind: w.kind, from, to, hit, damage, killed, subdual, downed, staggered: hit && w.kind === 'melee' && !downed };
+  return { shooter: u.id, target: t.id, weapon: a.weapon, kind: w.kind, from, to, hit, damage, killed, subdual, downed, staggered: hit && !killed && !downed };
 }
 
 export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => number = Math.random): ShotEvent[] {
@@ -356,13 +360,17 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
     const clear = dist <= w.range && clearShot(u, t, units);
     if (!clear) {
       // an enemy the stance picked by itself is not chased out of range or around cover
-      if (a.auto && (dist > w.range || a.blocked >= BLOCKED_GRACE)) { a.target = null; a.auto = false; a.scan = 0; lower(); continue; }
+      // once engaged, follow them (at a run, no sprint) to keep them in range and in sight, within reason
+      if (a.auto && dist > PURSUIT.lethalGiveUpAt) { a.target = null; a.auto = false; a.scan = 0; lower(); continue; }
       // out of range, or something solid in the way: go to a firing spot (weapon slung unless ready)
       a.aim = 0;
       if (dist <= w.range) { a.blocked += dt; raiseTo(1); } else { a.blocked = 0; raiseTo(a.ready ? 1 : 0); }
       if (dist <= w.range && a.blocked < BLOCKED_GRACE && !u.path.length) continue; // a jeep driving past: wait a moment
       a.repath -= dt;
-      if (a.repath <= 0 || !u.path.length) { u.path = approachPath(u, t, w.range, units); u.bestD = Infinity; u.noProg = 0; a.repath = REPATH_EVERY; }
+      if (a.repath <= 0 || !u.path.length) {
+        u.path = approachPath(u, t, w.range, units); u.bestD = Infinity; u.noProg = 0;
+        a.repath = t.speedNow > 5 ? PURSUIT.lethalRepath : REPATH_EVERY; // a moving target: keep the path fresh
+      }
       continue;
     }
     a.blocked = 0;
