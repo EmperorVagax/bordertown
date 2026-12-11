@@ -1,11 +1,12 @@
 import { cellOf, cellCenter, isBlockedCell } from '../world/map';
 import { canStand, findPath, freeCellsNear, type Pt } from './pathfinding';
 import { TYPES, type UnitType } from './templates';
+import { CITIZEN_SPAWNS, newWander, updateWander, type Wander } from './citizens';
 
 export { TYPES, TRAVELLER_TYPES, type UnitType } from './templates';
 
-/** Who controls a unit: the player, or the game (people at the border checkpoint). */
-export type Role = 'player' | 'traveller' | 'inspector';
+/** What a unit is doing in the world: the player's own, townsfolk, or people at the border checkpoint. */
+export type Role = 'player' | 'citizen' | 'traveller' | 'inspector';
 
 export interface Unit {
   id: number; type: UnitType; role: Role; r: number; speed: number; hp: number; maxHp: number;
@@ -25,38 +26,42 @@ export interface Unit {
   engineT: number;         // seconds spent cranking the engine
   started: boolean;        // true for the update in which the engine caught
   unload: boolean;         // crew gets out as soon as the vehicle has rolled to a stop
+  // --- townsfolk ---
+  wander: Wander | null;   // set for citizens: they stroll around town on their own
 }
 
-/** A fresh unit of `type` standing at world position (x, y). */
-export function makeUnit(id: number, type: UnitType, x: number, y: number, role: Role = 'player'): Unit {
+/** A fresh unit of `type` standing at world position (x, y). Citizens get a stroll plan of their own. */
+export function makeUnit(id: number, type: UnitType, x: number, y: number, role: Role = 'player', rnd: () => number = Math.random): Unit {
   const t = TYPES[type];
   return { id, type, role, r: t.r, speed: t.speed, hp: t.hp, maxHp: t.hp,
     x, y, heading: -Math.PI / 2, path: [], selected: false, stuck: 0,
     speedNow: 0, gaitPhase: 0, stepSide: 1, stepped: false, bestD: Infinity, noProg: 0,
-    vehicle: null, boarding: null, boardTries: 0, crew: [], engine: 'off', engineT: 0, started: false, unload: false };
+    vehicle: null, boarding: null, boardTries: 0, crew: [], engine: 'off', engineT: 0, started: false, unload: false,
+    wander: role === 'citizen' ? newWander(rnd) : null };
 }
 
 /** Next free unit id. */
 export const nextId = (units: Unit[]) => units.reduce((m, u) => Math.max(m, u.id), 0) + 1;
 
-/** Units the player can select and command. */
-export const isPlayer = (u: Unit) => u.role === 'player';
-
-export function createUnits(): Unit[] {
+export function createUnits(rnd: () => number = Math.random): Unit[] {
   const units: Unit[] = [];
   let id = 1;
-  const spawn = (type: UnitType, cx: number, cy: number) => units.push(makeUnit(id++, type, cellCenter(cx), cellCenter(cy)));
+  const spawn = (type: UnitType, cx: number, cy: number, role: Role = 'player') =>
+    units.push(makeUnit(id++, type, cellCenter(cx), cellCenter(cy), role, rnd));
   for (let i = 0; i < 4; i++) spawn('ranger', 25 + i, 24);
   spawn('jeep', 38, 24);
   spawn('jeep', 40, 24);
+  for (const [cx, cy] of CITIZEN_SPAWNS) spawn('citizen', cx, cy, 'citizen');
   return units;
 }
 
 export const isVehicle = (u: Unit) => TYPES[u.type].seats > 0;
 /** On the map (not sitting inside a vehicle). */
 export const onMap = (u: Unit) => u.vehicle === null;
-/** Can take a move order: a person on foot, or a vehicle with a driver. */
-export const canMove = (u: Unit) => onMap(u) && (!isVehicle(u) || u.crew.length > 0);
+/** The player can select and order it (rangers and vehicles, not townsfolk). */
+export const isControllable = (u: Unit) => TYPES[u.type].controllable;
+/** Can take a move order: a controllable person on foot, or a vehicle with a driver. */
+export const canMove = (u: Unit) => isControllable(u) && onMap(u) && (!isVehicle(u) || u.crew.length > 0);
 export const freeSeats = (v: Unit) => TYPES[v.type].seats - v.crew.length;
 
 /**
@@ -95,7 +100,7 @@ const BOARD_REACH = 10; // px gap between a person's edge and the vehicle's edge
  */
 export function orderBoard(list: Unit[], v: Unit): number {
   if (!isVehicle(v) || !onMap(v)) return 0;
-  const people = list.filter(u => onMap(u) && !isVehicle(u))
+  const people = list.filter(u => isControllable(u) && onMap(u) && !isVehicle(u))
     .sort((a, b) => Math.hypot(a.x - v.x, a.y - v.y) - Math.hypot(b.x - v.x, b.y - v.y));
   const n = Math.min(people.length, freeSeats(v));
   people.slice(0, n).forEach(p => {
@@ -297,6 +302,7 @@ export function updateUnits(units: Unit[], dt: number): void {
       continue;
     }
     if (u.boarding !== null) { updateBoarding(u, byId); if (!onMap(u)) continue; }
+    if (!u.path.length && u.wander) updateWander(u, dt);
     if (!u.path.length) { u.speedNow = 0; continue; }
     moveWalk(u, dt);
   }

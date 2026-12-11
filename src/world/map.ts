@@ -1,6 +1,7 @@
 import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y } from '../config';
 
-export interface Building { x: number; y: number; w: number; h: number; color: string; label: string }
+/** `label` names the building; only those with `showLabel` (Ranger HQ) print it on the map. */
+export interface Building { x: number; y: number; w: number; h: number; color: string; label: string; showLabel: boolean }
 export interface Tree { x: number; y: number; r: number; rock: boolean }
 export interface World { blocked: Uint8Array; buildings: Building[]; trees: Tree[] }
 
@@ -16,8 +17,8 @@ export function buildWorld(): World {
       for (let x = x0; x < x0 + w; x++)
         if (x >= 0 && y >= 0 && x < W && y < H) blocked[y * W + x] = 1;
   };
-  const addBuilding = (x: number, y: number, w: number, h: number, color: string, label: string) => {
-    buildings.push({ x, y, w, h, color, label });
+  const addBuilding = (x: number, y: number, w: number, h: number, color: string, label: string, showLabel = false) => {
+    buildings.push({ x, y, w, h, color, label, showLabel });
     setBlocked(x, y, w, h);
   };
 
@@ -29,7 +30,7 @@ export function buildWorld(): World {
   addBuilding(27, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
   addBuilding(35, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
   setBlocked(BOOTH_X, BOOTH_Y, 1, 2); // inspection booth (open-topped, drawn in terrain; the inspector sits inside)
-  addBuilding(22, 26, 5, 4, '#4f6f9a', 'Ranger HQ');
+  addBuilding(22, 26, 5, 4, '#4f6f9a', 'Ranger HQ', true);
   addBuilding(36, 26, 5, 4, '#8a6a3a', 'Garage');
   addBuilding(22, 31, 5, 3, '#9a5a4a', 'Store');
   addBuilding(36, 31, 5, 3, '#6e8a4a', 'Clinic');

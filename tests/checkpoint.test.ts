@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createUnits, updateUnits, type Unit } from '../src/sim/units';
+import { createUnits, updateUnits, isControllable, type Unit } from '../src/sim/units';
 import { createCheckpoint, updateCheckpoint, checkProgress, queueSpot, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint } from '../src/sim/checkpoint';
 import { canStand } from '../src/sim/pathfinding';
 import { STOP_LINE_Y, TS, WALL_Y0, WALL_Y1, FOOT_X, GATE_X0, BOOTH_X, BOOTH_Y } from '../src/config';
@@ -54,7 +54,8 @@ describe('border checkpoint', () => {
     expect(insp.type).toBe('inspector');
     run(units, cp, 20);
     expect(Math.hypot(insp.x - INSPECTOR_SPOT.x, insp.y - INSPECTOR_SPOT.y)).toBeLessThan(4);
-    expect(units.filter(u => u.role === 'player').length).toBe(createUnits().length);
+    expect(isControllable(insp)).toBe(false);
+    expect(units.filter(u => u.role !== 'inspector' && u.role !== 'traveller').length).toBe(createUnits().length);
   });
 
   it('travellers arrive from the north and wait in line behind the stop line, one checked at a time', () => {
@@ -107,7 +108,11 @@ describe('border checkpoint', () => {
     const { units, cp } = setup();
     let offPath = 0;
     run(units, cp, 300, () => {
-      for (const u of units) if (u.role === 'traveller' && cellOf(u.x) !== FOOT_X) offPath++;
+      for (const u of units) if (u.role === 'traveller') {
+        if (cellOf(u.x) !== FOOT_X) offPath++;
+        expect(isControllable(u)).toBe(false);
+        expect(u.wander).toBeNull(); // they head for the booth, they don't stroll
+      }
     });
     expect(cp.served).toBeGreaterThanOrEqual(10);
     expect(cp.served).toBeLessThanOrEqual(40); // sparse: well under one every few seconds
