@@ -192,25 +192,28 @@ describe('cars at the checkpoint', () => {
     expect(road.barrier.open).toBe(false);             // and the boom went down again
   });
 
-  it('closing the sliding gate holds new cars behind it, while the car in the zone is still dealt with', () => {
+  it('the sliding gate is on the town side of the barrier', () => {
+    expect(SLIDE_Y).toBeGreaterThan(BARRIER_Y + 1);
+  });
+
+  it('with the sliding gate closed, cars are still checked but a cleared car waits in the zone until it opens', () => {
     const { units, t, road } = setup();
     const a = spawnCar(t, units)!;
     run(units, t, road, 3);
     const b = spawnCar(t, units)!;
-    run(units, t, road, 30, () => a.phase === 'papers');
     expect(toggleRoadGate(road.gate, units)).toBe('closing');
-    run(units, t, road, 120, () => t.gone.has(a.id));
-    expect(t.gone.has(a.id)).toBe(true);                // the car already through went on as normal
+    run(units, t, road, 120, () => a.phase === 'release');
+    expect(a.phase).toBe('release');                      // papers and search went on as normal
     run(units, t, road, 10);
-    const cb = unit(units, b.id);
-    expect(b.phase).toBe('approach');
-    expect(b.held).toBe(true);
-    expect(carStatus(b).text).toMatch(/closed gate/);
-    expect(cb.y + cb.r).toBeLessThan(SLIDE_Y * TS);    // waiting north of the gate
-    expect(cb.speedNow).toBeLessThan(1);
-    expect(t.officerNav.hut).not.toBe('out');           // no car to deal with: the staff go back in
+    const ca = unit(units, a.id);
+    expect(a.held).toBe(true);
+    expect(carStatus(a).text).toMatch(/waiting for the gate/);
+    expect(road.barrier.open).toBe(false);                // the boom stays down
+    expect(ca.y).toBeLessThan(BARRIER_Y * TS);           // still north of the barrier
+    expect(b.phase).toBe('approach');                     // the next car queues behind it
     toggleRoadGate(road.gate, units);
-    run(units, t, road, 120, () => t.gone.has(b.id));
+    run(units, t, road, 200, () => t.gone.has(b.id));
+    expect(t.gone.has(a.id)).toBe(true);
     expect(t.gone.has(b.id)).toBe(true);
   });
 

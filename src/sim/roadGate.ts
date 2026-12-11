@@ -1,8 +1,8 @@
 /**
- * The sliding metal gate across the road, a few rows north of the barrier and the stopping zone. It is
- * the player's control over the road: closed, no new vehicle gets past it (cars queue behind it); a car
- * already through, in the stopping zone, is still dealt with. The boom barrier further south runs
- * itself (see src/sim/traffic.ts). People on foot keep to the footpath and are not affected.
+ * The sliding metal gate across the road on the town side of the wall, a few rows south of the barrier.
+ * It is the player's control over the road: closed, no vehicle gets through into town. Cars still queue
+ * and are checked in the stopping zone north of the barrier, but a cleared car waits there until the gate
+ * opens. The boom barrier runs itself (see src/sim/traffic.ts). People on foot keep to the footpath and are not affected.
  * The gate panel slides east into a pocket on the verge over two seconds. It is closed to vehicles from
  * the moment it starts to close, and opens to them once it is fully aside. It won't close on a vehicle
  * standing in its row.
