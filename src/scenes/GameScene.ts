@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { WORLD_W, WORLD_H } from '../config';
-import { createUnits, orderMove, updateUnits, type Unit } from '../sim/units';
-import { renderTerrain, renderPersonSprite, renderVehicleSprite } from '../world/terrain';
+import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, onMap, freeSeats, type Unit } from '../sim/units';
+import { renderTerrain, renderPersonSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
@@ -13,6 +13,8 @@ const SPRITE_SCALE = 3;
 
 interface Dust { x: number; y: number; vx: number; vy: number; t: number; life: number; r0: number }
 const MAX_DUST = 400;
+interface Smoke { x: number; y: number; vx: number; vy: number; t: number; life: number; r0: number; a0: number }
+const MAX_SMOKE = 300;
 
 export class GameScene extends Phaser.Scene {
   units: Unit[] = createUnits();
@@ -24,6 +26,8 @@ export class GameScene extends Phaser.Scene {
   private above!: Phaser.GameObjects.Graphics;
   private markers: { x: number; y: number; t: number }[] = [];
   private dust: Dust[] = [];
+  private smoke: Smoke[] = [];
+  private exhaustT = new Map<number, number>(); // per vehicle: time until the next wisp
   private hudTimer = 0;
 
   constructor() { super('game'); }
@@ -51,22 +55,75 @@ export class GameScene extends Phaser.Scene {
     this.view.centerOn(cx, cy - 60);
 
     this.hud = new Hud(terrain);
-    this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR);
+    this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
+      v => this.board(v), () => this.exitVehicles());
     this.scale.on('resize', (s: Phaser.Structs.Size) => this.view.resize(s.width, s.height));
 
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     this.hud.toast(coarse
-      ? 'Tap a unit to select it, then tap the ground to move. Drag to pan, pinch to zoom.'
-      : 'Click/drag to select, right-click to move, wheel to zoom, WASD to scroll.', 5500);
+      ? 'Tap a ranger, then tap the ground to move or tap a jeep to get in. Drag to pan, pinch to zoom.'
+      : 'Click/drag to select, right-click to move (on a jeep: get in), E to get out, wheel to zoom, WASD to scroll.', 5500);
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; } };
   }
 
   private command(wx: number, wy: number) {
-    orderMove(this.units.filter(u => u.selected), wx, wy);
-    this.markers.push({ x: wx, y: wy, t: 0 });
+    const sel = this.units.filter(u => u.selected);
+    const moved = orderMove(sel, wx, wy);
+    if (moved.length) this.markers.push({ x: wx, y: wy, t: 0 });
+    const empty = sel.filter(u => isVehicle(u) && !u.crew.length);
+    if (empty.length) this.hud.toast(`${TYPES[empty[0].type].name} needs a driver: select a ranger and tap the ${TYPES[empty[0].type].name.toLowerCase()} to get in.`);
+  }
+
+  private board(v: Unit) {
+    const sel = this.units.filter(u => u.selected && !isVehicle(u) && onMap(u));
+    const n = orderBoard(sel, v);
+    const name = TYPES[v.type].name;
+    if (!n) { this.hud.toast(`${name} is full.`); return; }
+    this.markers.push({ x: v.x, y: v.y, t: 0 });
+    if (n < sel.length) this.hud.toast(`${n} getting in. The ${name.toLowerCase()} only has ${freeSeats(v)} free seat${freeSeats(v) > 1 ? 's' : ''}.`);
+  }
+
+  private exitVehicles() {
+    if (!orderUnload(this.units.filter(u => u.selected))) this.hud.toast('Select a vehicle with crew to let them out.');
+  }
+
+  /** Black smoke from the exhaust: a thick puff as the engine catches, then wisps while pulling away. */
+  private spawnSmoke(dt: number) {
+    for (const u of this.units) {
+      if (!isVehicle(u) || !onMap(u)) continue;
+      const c = Math.cos(u.heading), s = Math.sin(u.heading);
+      const ex = u.x + c * EXHAUST.x - s * EXHAUST.y, ey = u.y + s * EXHAUST.x + c * EXHAUST.y;
+      const emit = (n: number, sp: number, r0: number, a0: number, life: number) => {
+        for (let i = 0; i < n && this.smoke.length < MAX_SMOKE; i++) {
+          const a = u.heading + Math.PI + (Math.random() - 0.5) * 1.3, v = sp * (0.6 + Math.random() * 0.7);
+          this.smoke.push({ x: ex, y: ey, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 4, t: 0,
+            life: life * (0.75 + Math.random() * 0.5), r0: r0 * (0.7 + Math.random() * 0.6), a0 });
+        }
+      };
+      if (u.started) { emit(22, 42, 3.6, 0.9, 1.9); this.exhaustT.set(u.id, 0.15); continue; } // engine catches: thick black puff
+      if (u.engine !== 'running') continue;
+      const tl = (this.exhaustT.get(u.id) ?? 0) - dt;
+      if (tl > 0) { this.exhaustT.set(u.id, tl); continue; }
+      const pulling = u.path.length > 0 && u.speedNow < u.speed * 0.75;
+      if (pulling) { emit(1, 18, 1.8, 0.55, 1.0); this.exhaustT.set(u.id, 0.09); }  // working hard
+      else { emit(1, 8, 1.3, 0.3, 0.9); this.exhaustT.set(u.id, 0.45); }             // idling / cruising
+    }
+  }
+
+  private drawSmoke(g: Phaser.GameObjects.Graphics, dt: number) {
+    for (const p of this.smoke) {
+      p.t += dt; const drag = Math.max(0, 1 - 1.8 * dt);
+      p.vx *= drag; p.vy = p.vy * drag - 6 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    }
+    this.smoke = this.smoke.filter(p => p.t < p.life);
+    for (const p of this.smoke) {
+      const k = p.t / p.life;
+      const shade = k < 0.4 ? 0x141414 : 0x2e2e2e;
+      g.fillStyle(shade, p.a0 * (1 - k) * (1 - k * 0.6)).fillCircle(p.x, p.y, p.r0 * (1 + k * 3.5));
+    }
   }
 
   /** A few tiny dust specks kicked up at the foot that just landed. */
@@ -102,6 +159,7 @@ export class GameScene extends Phaser.Scene {
     this.controls.update(dt);
     updateUnits(this.units, dt);
     this.spawnDust();
+    this.spawnSmoke(dt);
     const v = this.view, cam = this.cameras.main;
     cam.setZoom(v.zoom); cam.setScroll(v.x, v.y);
     const css = DPR / v.zoom; // world units per CSS pixel
@@ -110,6 +168,8 @@ export class GameScene extends Phaser.Scene {
     this.drawDust(b, dt);
     for (const u of this.units) {
       const s = this.sprites.get(u.id)!;
+      s.setVisible(onMap(u));
+      if (!onMap(u)) continue;
       const tpl = TYPES[u.type];
       const sway = tpl.gait ? Math.sin(u.gaitPhase) * 0.1 * Math.min(1, u.speedNow / u.speed) : 0; // body rocks with each step
       s.setPosition(u.x, u.y).setRotation(u.heading + sway).setDepth(2 + u.y / 10000);
@@ -136,9 +196,19 @@ export class GameScene extends Phaser.Scene {
     }
 
     const a = this.above; a.clear();
+    this.drawSmoke(a, dt);
     for (const u of this.units) if (u.selected) {
       a.fillStyle(0x000000, 0.6).fillRect(u.x - 12, u.y - u.r - 12, 24, 4);
       a.fillStyle(0x7dff6a, 1).fillRect(u.x - 12, u.y - u.r - 12, 24 * u.hp / u.maxHp, 4);
+    }
+    // seat pips under every vehicle: filled = someone inside (first one drives)
+    for (const u of this.units) if (isVehicle(u) && onMap(u)) {
+      const n = TYPES[u.type].seats, w = 4.5, gap = 2, x0 = u.x - (n * w + (n - 1) * gap) / 2, y = u.y + u.r + 8;
+      a.fillStyle(0x000000, 0.55).fillRect(x0 - 1.5, y - 1.5, n * w + (n - 1) * gap + 3, w + 3);
+      for (let i = 0; i < n; i++) {
+        const full = i < u.crew.length;
+        a.fillStyle(full ? (i === 0 ? 0xffe27a : 0x7dff6a) : 0x55604a, full ? 1 : 0.9).fillRect(x0 + i * (w + gap), y, w, w);
+      }
     }
     const box = this.controls.box;
     if (box) {

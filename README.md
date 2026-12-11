@@ -12,6 +12,8 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 |---|---|---|
 | Select | tap a unit; **Select** mode: tap/drag to add | click, drag a box, Shift to add |
 | Move | tap the ground | right-click |
+| Get in a vehicle | select rangers, tap the jeep | select rangers, right-click the jeep |
+| Get out | **Get out** button | **Get out** button / E |
 | Pan | one-finger drag | WASD / arrows / middle-drag |
 | Zoom | pinch | wheel |
 | Other | All / Clear / Stop buttons, minimap | Ctrl+A, Esc, X (stop), minimap |
@@ -20,7 +22,14 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 `src/sim/templates.ts` defines what a unit *is*. `personTemplate({...})` is the reusable human: slow
 deliberate walk, limited turn rate, acceleration, a stride whose speed pulses with each footstep, and
 dust at the feet. Rangers are one use of it; civilians, smugglers or guards are a name, a palette and
-a few stat overrides away. `vehicleTemplate()` is the same idea for jeeps (instant steering, no dust).
+a few stat overrides away. `vehicleTemplate()` is the same idea for jeeps.
+
+Vehicles start empty and only move with someone inside (the first one in drives; a jeep seats 4).
+Riders are hidden and carried along; the seat pips under a vehicle show who is in. When ordered to
+move, the engine takes a moment to catch (black smoke puff from the exhaust), the jeep pulls away
+slowly and builds speed, can't turn on the spot, and brakes gently ahead of corners and its
+destination. Stop makes it coast to a halt. Tuning lives in the template: `accel`, `brake`,
+`turnRate`, `startTime`, `seats`.
 
 ## Develop
 ```bash
