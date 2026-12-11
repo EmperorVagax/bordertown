@@ -63,7 +63,9 @@ describe('wandering citizens', () => {
     let prev = cs.map(c => ({ x: c.x, y: c.y }));
     run(units, 120, () => {
       cs.forEach((c, i) => {
-        expect(inTown(c.x, c.y)).toBe(true);
+        // strolls stay inside; a parked jeep at the town's top edge can shove someone a few px over the line,
+        // and they walk back in, so allow up to a body radius
+        expect(inTown(c.x, c.y, -c.r)).toBe(true);
         expect(canStand(c.x, c.y, c.r)).toBe(true);
         const d = Math.hypot(c.x - prev[i].x, c.y - prev[i].y);
         travelled[i] += d;
@@ -90,5 +92,16 @@ describe('wandering citizens', () => {
     orderMove([r], cellCenter(31), cellCenter(30));
     run(units, 20);
     expect(Math.hypot(r.x - cellCenter(31), r.y - cellCenter(30))).toBeLessThan(TS);
+  });
+});
+
+describe('stroll in open ground', () => {
+  it('a straight walk with nothing in the way counts as a stroll (single-point path)', () => {
+    // the north-south road in town is open ground: every stroll from there is one straight leg
+    const x = cellCenter(32), y = cellCenter(33);
+    const rnd = lcg(5);
+    let found = 0;
+    for (let i = 0; i < 20; i++) if (pickStroll(x, y, 9, rnd)) found++;
+    expect(found).toBeGreaterThan(10);
   });
 });

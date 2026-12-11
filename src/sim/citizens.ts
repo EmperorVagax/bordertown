@@ -19,9 +19,12 @@ export const CITIZEN_SPAWNS: [number, number][] = [[18, 29], [30, 28], [32, 33],
 export const inTown = (x: number, y: number, margin = 0) =>
   x >= TOWN.x0 * TS + margin && x <= (TOWN.x1 + 1) * TS - margin && y >= TOWN.y0 * TS + margin && y <= (TOWN.y1 + 1) * TS - margin;
 
-export interface Wander { idle: number } // seconds left before the next stroll
+export interface Wander {
+  idle: number;        // seconds left before the next stroll
+  rnd: () => number;   // where its choices come from (seeded in tests, so runs repeat exactly)
+}
 
-export const newWander = (rnd: () => number = Math.random): Wander => ({ idle: IDLE_MIN + rnd() * (IDLE_MAX - IDLE_MIN) });
+export const newWander = (rnd: () => number = Math.random): Wander => ({ idle: IDLE_MIN + rnd() * (IDLE_MAX - IDLE_MIN), rnd });
 
 /** A random reachable spot near (x, y) inside the town, as a path; null if none found this time. */
 export function pickStroll(x: number, y: number, r: number, rnd: () => number = Math.random): Pt[] | null {
@@ -30,17 +33,18 @@ export function pickStroll(x: number, y: number, r: number, rnd: () => number = 
     const tx = x + Math.cos(a) * d, ty = y + Math.sin(a) * d;
     if (!inTown(tx, ty, r) || !canStand(tx, ty, r)) continue; // keep clear of the edge: a walk curves a little as it turns
     const path = findPath(x, y, r, tx, ty);
-    // the smoothed path is straight lines between its points, and the town is a box, so checking the points is enough
-    // (the start is left out: a citizen shoved just outside can still walk back in)
-    const rest = path?.slice(1);
-    if (rest?.length && rest.every(p => inTown(p.x, p.y))) return rest;
+    // the smoothed path is straight lines between its points, and the town is a box, so checking the points is enough.
+    // findPath leaves out the start already (so a citizen shoved just outside can still walk back in); a stroll in
+    // open ground is a single point, the destination
+    if (path?.length && path.every(p => inTown(p.x, p.y))) return path;
   }
   return null;
 }
 
 /** One tick of a citizen's routine. Call only while it has nowhere to go (empty path). */
-export function updateWander(u: Unit, dt: number, rnd: () => number = Math.random) {
+export function updateWander(u: Unit, dt: number, rnd?: () => number) {
   const w = u.wander!;
+  rnd ??= w.rnd;
   w.idle -= dt;
   if (w.idle > 0) return;
   const path = pickStroll(u.x, u.y, u.r, rnd);
