@@ -18,6 +18,7 @@ import { CombatLayer } from './CombatLayer';
 import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact } from '../economy/economy';
 import { travellerAdmitted } from '../economy/income';
+import { DebugMenu } from '../debug/debugMenu';
 import { MoneyLayer } from './MoneyLayer';
 import { createIdle, updateIdle, idleTurn } from '../idle/idle';
 import { IdleLayer } from '../idle/IdleLayer';
@@ -104,6 +105,8 @@ export class GameScene extends Phaser.Scene {
     this.hud.toast(coarse
       ? 'Tap a ranger, then tap the ground to move, a jeep to get in, or an enemy to attack. Drag to pan, pinch to zoom.'
       : 'Click/drag to select, right-click to move (on a jeep: get in, on an enemy: attack), E to get out, wheel to zoom, WASD to scroll.', 5500);
+
+    new DebugMenu(() => ({ economy: this.economy, checkpoint: this.checkpoint, units: this.units }), m => this.hud.toast(m));
 
     const self = this;
     // handle for automated tests / debugging

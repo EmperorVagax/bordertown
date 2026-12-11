@@ -4,7 +4,7 @@ import type { Traveller, Checkpoint } from '../src/sim/checkpoint';
 import { GAME_DATE } from '../src/sim/papers';
 
 const traveller = (seen: number, over: Partial<Traveller> = {}): Traveller => ({
-  id: 7, stage: 'checking', checkTime: 4, checkT: 4 * seen, target: null, retry: 0, tries: 0, seen, outcome: null, reasons: [],
+  id: 7, stage: 'checking', checkTime: 4, checkT: 4 * seen, target: null, retry: 0, tries: 0, seen, outcome: null, reasons: [], behavior: 'normal',
   identity: { passport: { name: 'Irina Volkar', sex: 'F', heightCm: 168, photoMatches: false, country: 'korvan', expires: '1987-11-02' },
     items: [{ kind: 'embassyPapers' }] },
   ...over,

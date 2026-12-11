@@ -15,10 +15,11 @@ import { TS } from '../config';
 import { cellCenter } from '../world/map';
 import { TYPES } from '../sim/templates';
 import type { Unit } from '../sim/units';
-import { WEAPONS, loadoutOf, type WeaponDef, type WeaponId, type WeaponPose, type Loadout, type ForceMode } from './weapons';
+import { PURSUIT, STAGGER } from './tactics';
+import { WEAPONS, loadoutOf, DEFAULT_FORCE, type WeaponDef, type WeaponId, type WeaponPose, type Loadout, type ForceMode } from './weapons';
 import { applySubdual, isSubdued, newResistance, type Resistance } from './subdual';
 import { applyDamage, isAlive, rollDamage } from './health';
-import { areHostile } from './factions';
+import { areHostileUnits } from './factions';
 import { hasLineOfFire } from './lineOfFire';
 import { STANCES, DEFAULT_STANCE, SCAN_EVERY, type StanceId } from './stances';
 
@@ -41,6 +42,7 @@ export interface Arms {
 export interface Combat {
   arms: Map<number, Arms>;
   resist: Map<number, Resistance>; // subdual taken so far, per unit (only those hit with non-lethal force)
+  stagger: Map<number, number>;    // s of stagger left, per unit
 }
 
 /** One attack: a shot (ranged) or a swing (melee). */
@@ -50,6 +52,7 @@ export interface ShotEvent {
   to: Pt;              // where it ended up (on the target for a hit, past it for a missed shot)
   hit: boolean; damage: number; killed: boolean;
   subdual: number; downed: boolean; // resistance filled, and whether that knocked the target down
+  staggered: boolean;  // the hit staggered the target
 }
 
 /** Facing must be within this many radians of the target before the aim can progress. */
@@ -59,10 +62,12 @@ const REPATH_EVERY = 1;
 export const BLOCKED_GRACE = 0.6;
 /** px: how far an idle unit with a melee weapon looks for enemies to go after (aggressive stance). */
 export const MELEE_SIGHT = 5 * 32;
-const MELEE_REPATH = 0.4;
+const MELEE_REPATH = 0.3;
+/** rad: a swing lands if the target is roughly in front. */
+const MELEE_FACING = 0.9;
 
 export function createCombat(units: Unit[]): Combat {
-  const c: Combat = { arms: new Map(), resist: new Map() };
+  const c: Combat = { arms: new Map(), resist: new Map(), stagger: new Map() };
   syncArms(c, units);
   return c;
 }
@@ -72,7 +77,7 @@ export function syncArms(c: Combat, units: Unit[]) {
   for (const u of units) {
     if (c.arms.has(u.id)) continue;
     const l = loadoutOf(u.type);
-    if (l) c.arms.set(u.id, { loadout: l, mode: 'lethal', weapon: l.lethal, target: null, raise: 0, aim: 0, cooldown: 0, repath: 0, ready: false, blocked: 0, stance: DEFAULT_STANCE, scan: 0, auto: false });
+    if (l) c.arms.set(u.id, { loadout: l, mode: DEFAULT_FORCE, weapon: l[DEFAULT_FORCE], target: null, raise: 0, aim: 0, cooldown: 0, repath: 0, ready: false, blocked: 0, stance: DEFAULT_STANCE, scan: 0, auto: false });
   }
   if (c.arms.size || c.resist.size) {
     const live = new Set(units.map(u => u.id));
@@ -90,7 +95,7 @@ export const canFight = (c: Combat, u: Unit) => isAlive(u) && !isDown(c, u);
 
 /** `a` can be ordered to attack `b`: armed, standing, on foot, and `b` is an enemy on the map still on its feet. */
 export function canAttack(c: Combat, a: Unit, b: Unit): boolean {
-  return c.arms.has(a.id) && a.vehicle === null && canFight(c, a) && b.vehicle === null && canFight(c, b) && areHostile(a.type, b.type);
+  return c.arms.has(a.id) && a.vehicle === null && canFight(c, a) && b.vehicle === null && canFight(c, b) && areHostileUnits(a, b);
 }
 
 /** Switch the armed units in `list` to lethal or non-lethal force (they put one weapon away and draw the other). */
@@ -173,8 +178,8 @@ export function cancelAttack(c: Combat, list: Unit[]) {
  * Chance that a shot hits. Today it is just the weapon's accuracy; this is the place for range
  * falloff, cover, shooter skill, target movement, ...
  */
-export function hitChance(w: WeaponDef, _shooter: Unit, _target: Unit, _dist: number): number {
-  return Math.max(0, Math.min(1, w.accuracy));
+export function hitChance(w: WeaponDef, _shooter: Unit, _target: Unit, _dist: number, staggered = false): number {
+  return Math.max(0, Math.min(1, w.accuracy + (staggered ? STAGGER.hitBonus : 0)));
 }
 
 /** Current half-angle of the aim cone (rad), or null when not aiming. */
@@ -247,7 +252,8 @@ function fire(c: Combat, u: Unit, a: Arms, t: Unit, rnd: () => number): ShotEven
   const w = weaponDef(a);
   const from = muzzle(u, a);
   const dist = Math.hypot(t.x - u.x, t.y - u.y);
-  const hit = rnd() < hitChance(w, u, t, dist);
+  const staggered = (c.stagger.get(t.id) ?? 0) > 0;
+  const hit = rnd() < hitChance(w, u, t, dist, staggered);
   let to: Pt, damage = 0, killed = false, subdual = 0, downed = false;
   if (hit) {
     if (w.damage > 0) {
@@ -257,9 +263,10 @@ function fire(c: Combat, u: Unit, a: Arms, t: Unit, rnd: () => number): ShotEven
     if (w.subdual > 0 && isAlive(t)) {
       let res = c.resist.get(t.id);
       if (!res) { res = newResistance(t.type); c.resist.set(t.id, res); }
-      const r = applySubdual(res, rollDamage(w.subdual, w.damageSpread, rnd));
+      const r = applySubdual(res, rollDamage(w.subdual, w.damageSpread, rnd) * (staggered ? STAGGER.subdualMul : 1));
       subdual = r.dealt; downed = r.downed;
-      if (downed) { t.down = true; t.path = []; t.speedNow = 0; t.selected = false; }
+      if (downed) { t.down = true; t.path = []; t.speedNow = 0; t.selected = false; c.stagger.delete(t.id); t.slowMul = 1; }
+      else if (w.kind === 'melee') { c.stagger.set(t.id, STAGGER.duration); t.slowMul = STAGGER.speedMul; } // a solid hit staggers them
     }
     to = { x: t.x + (rnd() - 0.5) * t.r * 0.8, y: t.y + (rnd() - 0.5) * t.r * 0.8 };
   } else if (w.kind === 'melee') {
@@ -270,13 +277,19 @@ function fire(c: Combat, u: Unit, a: Arms, t: Unit, rnd: () => number): ShotEven
     const side = (rnd() < 0.5 ? -1 : 1) * (t.r + 4 + rnd() * 12), past = 10 + rnd() * 40;
     to = { x: t.x + Math.cos(dir) * past - Math.sin(dir) * side, y: t.y + Math.sin(dir) * past + Math.cos(dir) * side };
   }
-  return { shooter: u.id, target: t.id, weapon: a.weapon, kind: w.kind, from, to, hit, damage, killed, subdual, downed };
+  return { shooter: u.id, target: t.id, weapon: a.weapon, kind: w.kind, from, to, hit, damage, killed, subdual, downed, staggered: hit && w.kind === 'melee' && !downed };
 }
 
 export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => number = Math.random): ShotEvent[] {
   syncArms(c, units);
   const byId = new Map(units.map(u => [u.id, u]));
   const shots: ShotEvent[] = [];
+  // stagger wears off
+  for (const [id, left] of c.stagger) {
+    const u = byId.get(id), l = left - dt;
+    if (!u || l <= 0) { c.stagger.delete(id); if (u) u.slowMul = 1; continue; }
+    c.stagger.set(id, l); u.slowMul = STAGGER.speedMul;
+  }
   for (const [id, a] of c.arms) {
     const u = byId.get(id);
     if (!u) continue;
@@ -288,6 +301,7 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
     };
     // walking with the weapon up is slower
     u.speed = base * (a.raise > 0.5 ? w.readyWalkSpeed : 1);
+    u.speedMul = 1;                                     // sprinting is set below, only while closing in
     const lower = () => { a.aim = 0; a.blocked = 0; raiseTo(a.ready ? 1 : 0); };
     a.cooldown = Math.max(0, a.cooldown - dt);
     const t = a.target === null ? undefined : byId.get(a.target);
@@ -308,15 +322,37 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
     }
 
     const dx = t.x - u.x, dy = t.y - u.y, dist = Math.hypot(dx, dy);
-    if (melee && !inReach(u, t, w)) {
-      // walk up to them, baton drawn only if ready; an enemy picked by the stance is followed only while in sight
-      if (a.auto && dist > MELEE_SIGHT) { a.target = null; a.auto = false; a.scan = 0; lower(); continue; }
-      a.aim = 0; raiseTo(a.ready ? 1 : 0);
-      a.repath -= dt;
-      if (a.repath <= 0 || !u.path.length) { u.path = findPath(u.x, u.y, u.r, t.x, t.y) ?? []; u.bestD = Infinity; u.noProg = 0; a.repath = MELEE_REPATH; }
+    if (melee) {
+      // pursuit: sprint at them, baton out when close, wind up while still running, swing once in reach
+      if (a.auto && dist > PURSUIT.giveUpAt) { a.target = null; a.auto = false; a.scan = 0; lower(); continue; }
+      const reach = u.r + t.r + w.range, near = dist <= reach;
+      const moving = t.speedNow > 5;
+      raiseTo(dist <= PURSUIT.drawWithin || a.ready ? 1 : 0);
+      if (!near || moving) {
+        u.speedMul = near ? 1 : PURSUIT.sprintMul;
+        a.repath -= dt;
+        if (a.repath <= 0 || !u.path.length) {
+          // aim a little ahead of a runner
+          const lead = Math.min(0.4, dist / 300), lx = t.x + Math.cos(t.heading) * t.speedNow * lead, ly = t.y + Math.sin(t.heading) * t.speedNow * lead;
+          u.path = findPath(u.x, u.y, u.r, lx, ly) ?? findPath(u.x, u.y, u.r, t.x, t.y) ?? [];
+          u.bestD = Infinity; u.noProg = 0; a.repath = MELEE_REPATH;
+        }
+      } else if (u.path.length) u.path = [];
+      if (near && !moving) {
+        const want = wrap(Math.atan2(dy, dx) - u.heading), turn = TYPES[u.type].turnRate * dt;
+        u.heading = wrap(u.heading + Math.max(-turn, Math.min(turn, want)));
+      }
+      if (a.raise < 1 || a.cooldown > 0) continue;
+      if (dist <= reach * PURSUIT.windUpWithin) a.aim = Math.min(1, a.aim + dt / w.aimTime);
+      else a.aim = Math.max(0, a.aim - dt / w.aimTime);
+      if (a.aim < 1 || !near || Math.abs(wrap(Math.atan2(dy, dx) - u.heading)) > MELEE_FACING) continue;
+      shots.push(fire(c, u, a, t, rnd));
+      if (canFight(c, t)) notifyAttacked(c, t, u);
+      a.aim = 0; a.cooldown = w.cooldown;
+      if (!canFight(c, t)) { a.target = null; u.path = []; }
       continue;
     }
-    const clear = melee || (dist <= w.range && clearShot(u, t, units));
+    const clear = dist <= w.range && clearShot(u, t, units);
     if (!clear) {
       // an enemy the stance picked by itself is not chased out of range or around cover
       if (a.auto && (dist > w.range || a.blocked >= BLOCKED_GRACE)) { a.target = null; a.auto = false; a.scan = 0; lower(); continue; }

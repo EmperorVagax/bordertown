@@ -49,7 +49,10 @@ export function statusText(cp: Checkpoint, tr: Traveller): { text: string; tone:
     case 'checking': return { text: `Papers being checked: ${Math.round(tr.seen * 100)}%`, tone: '' };
     case 'leaving': return { text: 'Admitted: walking into Halvik', tone: 'good' };
     case 'turnedBack': return denied ? { text: 'Denied entry: walking back north', tone: 'bad' } : { text: 'Sent back: the booth closed on them', tone: 'bad' };
-    case 'gone': return tr.outcome === 'admitted' ? { text: 'Entered Halvik', tone: 'good' } : { text: 'Returned to their own country', tone: 'bad' };
+    case 'fleeing': return { text: 'Denied entry: running for the border!', tone: 'bad' };
+    case 'caught': return { text: 'Denied entry, ran, and was stopped', tone: 'bad' };
+    case 'gone': return tr.outcome === 'admitted' ? { text: 'Entered Halvik', tone: 'good' }
+      : tr.outcome === 'escaped' ? { text: 'Ran across the border and got away', tone: 'bad' } : { text: 'Returned to their own country', tone: 'bad' };
   }
 }
 

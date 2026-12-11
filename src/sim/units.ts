@@ -2,6 +2,7 @@ import { cellOf, cellCenter, isBlockedCell } from '../world/map';
 import { canStand, findPath, freeCellsNear, type Pt, type Layer } from './pathfinding';
 import { TYPES, type UnitType } from './templates';
 import { CITIZEN_SPAWNS, newWander, updateWander, type Wander } from './citizens';
+import type { Faction } from '../combat/factions';
 
 export { TYPES, TRAVELLER_TYPES, type UnitType } from './templates';
 
@@ -29,6 +30,9 @@ export interface Unit {
   // --- townsfolk ---
   wander: Wander | null;   // set for citizens: they stroll around town on their own
   down?: boolean;          // knocked down by non-lethal force: alive, but lies still
+  speedMul?: number;       // speed factor from what it is doing (sprinting, fleeing); 1 when unset
+  slowMul?: number;        // speed factor from what was done to it (staggered); 1 when unset
+  faction?: Faction;       // overrides the type's side (e.g. a traveller who makes a run for it)
 }
 
 /** A fresh unit of `type` standing at world position (x, y). Citizens get a stroll plan of their own. */
@@ -262,7 +266,7 @@ function moveWalk(u: Unit, dt: number) {
   u.heading = wrap(u.heading + clamp(want, -t.turnRate * dt, t.turnRate * dt));
   // slow down (to ~0 past 90 degrees off) while not facing the way we need to go
   const facing = Math.max(0, Math.cos(wrap(Math.atan2(dy, dx) - u.heading)));
-  const target = u.speed * facing * facing;
+  const target = u.speed * (u.speedMul ?? 1) * (u.slowMul ?? 1) * facing * facing;
   u.speedNow = u.speedNow < target
     ? Math.min(target, u.speedNow + t.accel * dt)
     : Math.max(target, u.speedNow - t.accel * 3 * dt);

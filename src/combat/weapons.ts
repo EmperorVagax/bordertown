@@ -11,6 +11,8 @@ import type { UnitType } from '../sim/templates';
 export type DamageKind = 'bullet' | 'blunt';
 export type WeaponKind = 'ranged' | 'melee';
 export type ForceMode = 'lethal' | 'nonLethal';
+/** What armed units start with. */
+export const DEFAULT_FORCE: ForceMode = 'nonLethal';
 
 /** Where the weapon sits relative to the body, in sprite-local px (x forward, y to the right). */
 export interface WeaponPose { x: number; y: number; angle: number }
