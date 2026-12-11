@@ -1,3 +1,7 @@
+import { world, cellCenter } from '../src/world/map';
+import { canStand } from '../src/sim/pathfinding';
+import { makeUnit } from '../src/sim/units';
+import { steer, newUnstick, nearestStand } from '../src/sim/unstick';
 import { describe, it, expect } from 'vitest';
 import { createUnits, updateUnits, type Unit } from '../src/sim/units';
 import { createCheckpoint, updateCheckpoint, travellerById } from '../src/sim/checkpoint';
@@ -84,5 +88,39 @@ describe('rope event', () => {
     run(units, cp, cl, 3);
     DEBUG_ACTIONS.find(a => a.id === 'climb:rope')!.run(ctx);
     expect(cl.groups).toHaveLength(2);
+  });
+});
+
+describe('getting round trees and rocks', () => {
+  it('nearestStand moves a spot out of a tree; steer snaps a unit out of one', () => {
+    const t = world.trees[0], x = cellCenter(t.x), y = cellCenter(t.y);
+    expect(canStand(x, y, 9)).toBe(false);
+    const p = nearestStand(x, y, 9);
+    expect(canStand(p.x, p.y, 9)).toBe(true);
+    const u = makeUnit(1, 'travellerA', x, y, 'traveller');
+    steer(u, newUnstick(), { x: 100, y: 700 }, DT);
+    expect(canStand(u.x, u.y, u.r)).toBe(true);
+  });
+  it('a unit that stops making progress is sent on a detour, then hopped free', () => {
+    const u = makeUnit(1, 'travellerA', cellCenter(3), cellCenter(20), 'traveller');
+    const st = newUnstick(), goal = { x: cellCenter(3), y: cellCenter(38) };
+    let detour = false, hopped = false;
+    for (let i = 0; i < 60 * 30 && !hopped; i++) {
+      const g = steer(u, st, goal, DT, lcg(2));
+      if (g !== goal) detour = true;
+      if (u.y !== cellCenter(20) || u.x !== cellCenter(3)) hopped = true; // never moves on its own: only a hop changes it
+    }
+    expect(detour).toBe(true);
+    expect(hopped).toBe(true);
+  });
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])('seed %i: ladder group and rope climber always get over and away', seed => {
+    for (const kind of ['ladder', 'rope'] as const) {
+      const { units, cp, cl } = setup();
+      const g = startClimb(cl, cp, units, kind, lcg(seed * 7919))!;
+      expect(g).not.toBeNull();
+      const ids = g.members.map(m => m.id);
+      run(units, cp, cl, 150, () => ids.every(id => travellerById(cp, id)!.stage === 'gone'));
+      expect(ids.map(id => travellerById(cp, id)!.stage)).toEqual(ids.map(() => 'gone'));
+    }
   });
 });

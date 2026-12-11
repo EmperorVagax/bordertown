@@ -9,6 +9,7 @@ import { TS, W, WALL_Y0 } from '../config';
 import { cellCenter, isBlockedCell } from '../world/map';
 import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
 import { walkTo, standing, type Checkpoint, type Traveller } from './checkpoint';
+import { steer, newUnstick, nearestStand, type Unstick } from './unstick';
 import { generateIdentity } from './papers';
 import { TRAVELLER_BEHAVIORS, FLEE } from './travellerBehaviors';
 import { CLIMB_EVENTS, type ClimbEvent, type ClimbEventId } from './climbEvents';
@@ -23,7 +24,7 @@ const LEAVE_GEAR = 6; // s the ladder / rope stays up after the last person is o
 const GIVE_UP = 40; // s: members who still have not reached the wall are released as plain fugitives
 
 export type ClimberPhase = 'run' | 'wait' | 'up' | 'landed';
-export interface Climber { id: number; slot: number; phase: ClimberPhase; t: number; nav: { target: { x: number; y: number } | null; retry: number } }
+export interface Climber { id: number; slot: number; spot: { x: number; y: number }; unstick: Unstick; phase: ClimberPhase; t: number; nav: { target: { x: number; y: number } | null; retry: number } }
 export interface ClimbGroup {
   event: ClimbEvent;
   cx: number;               // wall column
@@ -64,7 +65,7 @@ export function pickColumn(rnd: () => number): number | null {
 function registerClimber(cp: Checkpoint, u: Unit): Traveller {
   const tr: Traveller = { id: u.id, stage: 'climbing', checkTime: 0, checkT: 0, target: null, retry: 0, tries: 0,
     identity: generateIdentity(cp.rnd, cp.opts.today, { ...cp.opts.papers, ...TRAVELLER_BEHAVIORS.fleeing.papers }),
-    seen: 0, outcome: null, reasons: ['Crossed the wall illegally'], behavior: 'fleeing' };
+    seen: 0, outcome: null, reasons: ['Crossed the wall illegally'], behavior: 'fleeing', unstick: newUnstick() };
   cp.travellers.set(u.id, tr);
   return tr;
 }
@@ -86,14 +87,16 @@ export function startClimb(cl: Climbers, cp: Checkpoint, units: Unit[], id: Clim
   const cx = pickColumn(rnd);
   if (cx === null) return null;
   const x = cellCenter(cx);
-  const spots = Array.from({ length: ev.people }, (_, i) => ({ x: x + (i % 2 ? 14 : i ? -14 : 0), y: cellCenter(0) + Math.floor((i + 1) / 2) * 20 }));
+  // the arrival spots and waiting spots may fall on a tree or rock: use the nearest place a person can stand
+  const spots = Array.from({ length: ev.people }, (_, i) => nearestStand(x + (i % 2 ? 14 : i ? -14 : 0), cellCenter(0) + Math.floor((i + 1) / 2) * 20, 9));
   if (spots.some(s => units.some(u => Math.hypot(u.x - s.x, u.y - s.y) < u.r * 2 + 12))) return null;
   const members: Climber[] = spots.map((s, slot) => {
     const type = TRAVELLER_TYPES[Math.floor(rnd() * TRAVELLER_TYPES.length) % TRAVELLER_TYPES.length];
     const u = makeUnit(nextId(units), type, s.x, s.y, 'traveller');
     u.heading = Math.PI / 2; u.speedMul = FLEE.speedMul;
     units.push(u); registerClimber(cp, u);
-    return { id: u.id, slot, phase: 'run', t: 0, nav: { target: null, retry: 0 } };
+    const sp = slotSpot(x, slot);
+    return { id: u.id, slot, spot: nearestStand(sp.x, sp.y, u.r), unstick: newUnstick(), phase: 'run', t: 0, nav: { target: null, retry: 0 } };
   });
   const g: ClimbGroup = { event: ev, cx, x, phase: 'approach', t: 0, setupT: 0, placed: false, carrierId: members[0].id, members };
   cl.groups.push(g);
@@ -111,8 +114,8 @@ export function updateClimbers(cl: Climbers, cp: Checkpoint, units: Unit[], dt: 
       if (!u || m.phase === 'landed') continue;
       if (u.hp <= 0 || u.down) { m.phase = 'landed'; u.scripted = false; u.lift = 0; continue; } // dropped out
       if (m.phase === 'run') {
-        walkTo(u, m.nav, slotSpot(g.x, m.slot), dt);
-        const at = standing(u, slotSpot(g.x, m.slot));
+        walkTo(u, m.nav, steer(u, m.unstick, m.spot, dt, cp.rnd), dt); // detours round trees and rocks that snag it
+        const at = standing(u, m.spot);
         if (at || g.t > GIVE_UP) { m.phase = 'wait'; u.speedMul = 1; u.heading = -Math.PI / 2; if (!at) { startRun(cp, u); m.phase = 'landed'; } }
       }
     }
