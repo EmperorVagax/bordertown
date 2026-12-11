@@ -1,0 +1,186 @@
+import Phaser from 'phaser';
+import type { Unit } from '../sim/units';
+import type { View } from './view';
+import type { Hud } from '../ui/hud';
+
+export interface Box { sx: number; sy: number; cx: number; cy: number }
+interface Touch { x: number; y: number; sx: number; sy: number }
+
+/**
+ * Touch (primary):
+ *   normal mode: tap unit = select it; tap ground = move selection; one-finger drag = pan
+ *   select mode: tap unit = toggle; one-finger drag = box (adds); ground taps do nothing
+ *   two fingers: pinch zoom + pan (any mode)
+ * Mouse (secondary): left click/drag = select/box, right click = move, wheel = zoom,
+ *   middle-drag / WASD / arrows = pan.
+ */
+export class Controls {
+  box: Box | null = null;
+  private touches = new Map<number, Touch>();
+  private multi = false;       // two+ fingers down
+  private ignoreUntilUp = false; // after a pinch, ignore the remaining finger
+  private dragging = false;
+  private lastPinch = { dist: 1, mx: 0, my: 0 };
+  private mouseLeft: { sx: number; sy: number; shift: boolean } | null = null;
+  private mousePan: { x: number; y: number } | null = null;
+  private keys = new Set<string>();
+  private dpr: number;
+
+  constructor(
+    scene: Phaser.Scene, private view: View, private units: Unit[], private hud: Hud,
+    private onMove: (wx: number, wy: number) => void, dpr: number,
+  ) {
+    this.dpr = dpr;
+    const input = scene.input;
+    input.addPointer(2);
+    input.mouse?.disableContextMenu();
+    input.on('pointerdown', this.down, this);
+    input.on('pointermove', this.move, this);
+    input.on('pointerup', this.up, this);
+    input.on('pointerupoutside', this.up, this);
+    input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+      this.view.zoomAnchored(this.view.zoom * Math.exp(-dy * 0.0012), p.x, p.y);
+    });
+
+    window.addEventListener('keydown', e => {
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); this.selectAll(); return; }
+      if (k === 'escape') this.clear();
+      if (k === 'x') this.stop();
+      this.keys.add(k);
+    });
+    window.addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => this.keys.clear());
+    hud.onAll = () => this.selectAll();
+    hud.onClear = () => this.clear();
+    hud.onStop = () => this.stop();
+    hud.onMinimap = (wx, wy) => this.view.centerOn(wx, wy);
+  }
+
+  selectAll() { this.units.forEach(u => (u.selected = true)); }
+  clear() { this.units.forEach(u => (u.selected = false)); }
+  stop() { this.units.forEach(u => { if (u.selected) u.path = []; }); }
+  get selected() { return this.units.filter(u => u.selected); }
+
+  update(dt: number) {
+    const sp = (520 * dt * this.view.zoom) / this.dpr; // device px/frame
+    const k = this.keys;
+    let dx = 0, dy = 0;
+    if (k.has('w') || k.has('arrowup')) dy += sp;
+    if (k.has('s') || k.has('arrowdown')) dy -= sp;
+    if (k.has('a') || k.has('arrowleft')) dx += sp;
+    if (k.has('d') || k.has('arrowright')) dx -= sp;
+    if (dx || dy) this.view.panBy(dx, dy);
+  }
+
+  private pickUnit(px: number, py: number, touch: boolean): Unit | null {
+    const w = this.view.toWorld(px, py);
+    const pad = ((touch ? 18 : 8) * this.dpr) / this.view.zoom;
+    let best: Unit | null = null, bd = Infinity;
+    for (const u of this.units) {
+      const d = Math.hypot(u.x - w.x, u.y - w.y);
+      if (d <= u.r + pad && d < bd) { best = u; bd = d; }
+    }
+    return best;
+  }
+
+  private applyBox(b: Box, additive: boolean) {
+    const x0 = Math.min(b.sx, b.cx), x1 = Math.max(b.sx, b.cx), y0 = Math.min(b.sy, b.cy), y1 = Math.max(b.sy, b.cy);
+    if (!additive) this.clear();
+    for (const u of this.units) {
+      const s = this.view.toScreen(u.x, u.y);
+      if (s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1) u.selected = true;
+    }
+  }
+
+  private pinchState() {
+    const [a, b] = [...this.touches.values()];
+    return { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  }
+
+  private down(p: Phaser.Input.Pointer) {
+    if (p.wasTouch) {
+      this.touches.set(p.id, { x: p.x, y: p.y, sx: p.x, sy: p.y });
+      if (this.touches.size >= 2) {
+        this.multi = true; this.box = null; this.dragging = false;
+        this.lastPinch = this.pinchState();
+      } else { this.dragging = false; }
+      return;
+    }
+    const btn = (p.event as MouseEvent).button;
+    if (btn === 0) this.mouseLeft = { sx: p.x, sy: p.y, shift: (p.event as MouseEvent).shiftKey };
+    else if (btn === 1) this.mousePan = { x: p.x, y: p.y };
+    else if (btn === 2) {
+      const w = this.view.toWorld(p.x, p.y);
+      if (this.selected.length) this.onMove(w.x, w.y);
+    }
+  }
+
+  private move(p: Phaser.Input.Pointer) {
+    if (p.wasTouch) {
+      const t = this.touches.get(p.id);
+      if (!t) return;
+      const px = t.x, py = t.y;
+      t.x = p.x; t.y = p.y;
+      if (this.multi && this.touches.size >= 2) {
+        const s = this.pinchState();
+        this.view.zoomAnchored(this.view.zoom * (s.dist / this.lastPinch.dist), this.lastPinch.mx, this.lastPinch.my, s.mx, s.my);
+        this.lastPinch = s;
+        return;
+      }
+      if (this.ignoreUntilUp || this.touches.size !== 1) return;
+      const slop = 10 * this.dpr;
+      if (!this.dragging && Math.hypot(t.x - t.sx, t.y - t.sy) > slop) this.dragging = true;
+      if (this.dragging) {
+        if (this.hud.selectMode) this.box = { sx: t.sx, sy: t.sy, cx: t.x, cy: t.y };
+        else this.view.panBy(t.x - px, t.y - py);
+      }
+      return;
+    }
+    if (this.mousePan) {
+      this.view.panBy(p.x - this.mousePan.x, p.y - this.mousePan.y);
+      this.mousePan = { x: p.x, y: p.y };
+    }
+    if (this.mouseLeft && Math.hypot(p.x - this.mouseLeft.sx, p.y - this.mouseLeft.sy) > 5 * this.dpr)
+      this.box = { sx: this.mouseLeft.sx, sy: this.mouseLeft.sy, cx: p.x, cy: p.y };
+  }
+
+  private up(p: Phaser.Input.Pointer) {
+    if (p.wasTouch) {
+      const t = this.touches.get(p.id);
+      this.touches.delete(p.id);
+      if (this.multi) {
+        if (this.touches.size < 2) this.ignoreUntilUp = true;
+        if (this.touches.size === 0) { this.multi = false; this.ignoreUntilUp = false; this.dragging = false; this.box = null; }
+        else if (this.touches.size >= 2) this.lastPinch = this.pinchState();
+        return;
+      }
+      if (!t || this.ignoreUntilUp) { this.ignoreUntilUp = false; return; }
+      if (this.dragging) {
+        if (this.box) this.applyBox(this.box, true);
+        this.box = null; this.dragging = false;
+      } else this.tap(p.x, p.y);
+      return;
+    }
+    const btn = (p.event as MouseEvent).button;
+    if (btn === 1) { this.mousePan = null; return; }
+    if (btn !== 0 || !this.mouseLeft) return;
+    const l = this.mouseLeft; this.mouseLeft = null;
+    if (this.box) { this.applyBox(this.box, l.shift); this.box = null; return; }
+    const hit = this.pickUnit(l.sx, l.sy, false);
+    if (!l.shift) this.clear();
+    if (hit) hit.selected = l.shift ? !hit.selected : true;
+  }
+
+  private tap(px: number, py: number) {
+    const hit = this.pickUnit(px, py, true);
+    if (this.hud.selectMode) { if (hit) hit.selected = !hit.selected; return; }
+    if (hit) {
+      const only = this.selected.length === 1 && hit.selected;
+      this.clear();
+      if (!only) hit.selected = true;
+      return;
+    }
+    if (this.selected.length) { const w = this.view.toWorld(px, py); this.onMove(w.x, w.y); }
+  }
+}
