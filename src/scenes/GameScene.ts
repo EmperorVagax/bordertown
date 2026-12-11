@@ -3,7 +3,8 @@ import { WORLD_W, WORLD_H } from '../config';
 import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
 import { renderTerrain, renderPersonSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
-import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, type Checkpoint } from '../sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, type Checkpoint } from '../sim/checkpoint';
+import { personHtml } from '../ui/personPanel';
 import { createBarrier, updateBarrier, toggleBarrier, hitBarrier, reach as barrierReach, PIVOT, type Barrier } from '../sim/barrier';
 import { TS, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
 import { View } from '../input/view';
@@ -29,6 +30,7 @@ export class GameScene extends Phaser.Scene {
   units: Unit[] = createUnits();
   checkpoint: Checkpoint = createCheckpoint(this.units);
   barrier: Barrier = createBarrier(true); // road gate starts open
+  private inspecting: number | null = null; // traveller shown in the info panel
   view = new View();
   controls!: Controls;
   hud!: Hud;
@@ -40,7 +42,7 @@ export class GameScene extends Phaser.Scene {
   private smoke: Smoke[] = [];
   private exhaustT = new Map<number, number>(); // per vehicle: time until the next wisp
   private hudTimer = 0;
-  private clearedFx: { x: number; y: number; t: number }[] = []; // green tick when someone is let through
+  private clearedFx: { x: number; y: number; t: number; ok: boolean }[] = []; // green tick (let through) or red cross (denied)
   combat = createCombat(this.units);
   private combatLayer!: CombatLayer;
 
@@ -71,12 +73,13 @@ export class GameScene extends Phaser.Scene {
     this.hud = new Hud(terrain);
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
-      (x, y, pad) => hitBarrier(this.barrier, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null,
-      name => (name === 'barrier' ? this.toggleGate() : this.toggleBooth()),
+      (x, y, pad) => this.pickTraveller(x, y, pad) ?? (hitBarrier(this.barrier, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null),
+      name => (name === 'barrier' ? this.toggleGate() : name === 'booth' ? this.toggleBooth() : this.inspectPerson(Number(name.split(':')[1]))),
       () => this.toggleReady(), () => this.cycleStance(), () => this.toggleForce());
     this.hud.onForce = () => this.toggleForce();
     this.hud.onStance = s => this.setStance(s);
     this.hud.onGate = () => this.toggleGate();
+    this.hud.onPersonClose = () => { this.inspecting = null; };
     this.hud.setGate(!this.barrier.open);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id));
     // the barrier arm is cover only while it lies across the road (COVER.barrier decides if it stops bullets)
@@ -102,6 +105,22 @@ export class GameScene extends Phaser.Scene {
       const live = new Set(this.units.map(u => u.id));
       for (const [id, s] of this.sprites) if (!live.has(id)) { s.destroy(); this.sprites.delete(id); }
     }
+  }
+
+  /** A traveller under world point (x, y), as a fixture name 'traveller:<id>'. */
+  private pickTraveller(x: number, y: number, pad: number): string | null {
+    let best: string | null = null, bd = Infinity;
+    for (const u of this.units) {
+      if (u.role !== 'traveller') continue;
+      const d = Math.hypot(u.x - x, u.y - y);
+      if (d <= u.r + pad && d < bd) { bd = d; best = `traveller:${u.id}`; }
+    }
+    return best;
+  }
+
+  /** Open the info panel on a traveller (tap the same one again to close it). */
+  private inspectPerson(id: number) {
+    this.inspecting = this.inspecting === id ? null : id;
   }
 
   /** Raise or lower the road barrier (vehicles only). */
@@ -174,11 +193,16 @@ export class GameScene extends Phaser.Scene {
       }
     }
     for (const f of this.clearedFx) f.t += dt;
-    this.clearedFx = this.clearedFx.filter(f => f.t < 0.9);
+    this.clearedFx = this.clearedFx.filter(f => f.t < 1.2);
     for (const f of this.clearedFx) {
-      const k = f.t / 0.9, x = f.x, y = f.y - 18 - k * 10;
-      a.lineStyle(3, 0x7dff6a, 1 - k);
-      a.beginPath(); a.moveTo(x - 5, y); a.lineTo(x - 1, y + 4); a.lineTo(x + 6, y - 5); a.strokePath();
+      const k = f.t / 1.2, x = f.x, y = f.y - 18 - k * 10;
+      if (f.ok) {
+        a.lineStyle(3, 0x7dff6a, 1 - k);
+        a.beginPath(); a.moveTo(x - 5, y); a.lineTo(x - 1, y + 4); a.lineTo(x + 6, y - 5); a.strokePath();
+      } else {
+        a.lineStyle(3, 0xff4a3a, 1 - k);
+        a.lineBetween(x - 5, y - 5, x + 5, y + 5); a.lineBetween(x + 5, y - 5, x - 5, y + 5);
+      }
     }
   }
 
@@ -320,9 +344,10 @@ export class GameScene extends Phaser.Scene {
     const dt = Math.min(0.05, delta / 1000);
     this.controls.update(dt);
     updateBarrier(this.barrier, this.units, dt);
-    for (const id of updateCheckpoint(this.checkpoint, this.units, dt)) {
-      const u = this.units.find(x => x.id === id);
-      if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0 });
+    for (const r of updateCheckpoint(this.checkpoint, this.units, dt)) {
+      const u = this.units.find(x => x.id === r.id);
+      if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: r.admit });
+      if (!r.admit) this.hud.toast(`Entry denied: ${travellerById(this.checkpoint, r.id)!.identity.passport.name}. ${r.reasons.join('. ')}.`);
     }
     const shots = updateCombat(this.combat, this.units, dt);
     updateUnits(this.units, dt);
@@ -372,6 +397,8 @@ export class GameScene extends Phaser.Scene {
     this.drawCheckpoint(a, dt, css);
     this.drawBarrier(a);
     this.drawBoothState(a);
+    const looked = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
+    if (looked) a.lineStyle(2 * css, 0x9fc4ff, 0.95).strokeEllipse(looked.x, looked.y, (looked.r + 6) * 2, (looked.r + 6) * 1.7);
     for (const u of this.units) if (u.selected) {
       a.fillStyle(0x000000, 0.6).fillRect(u.x - 12, u.y - u.r - 12, 24, 4);
       a.fillStyle(0x7dff6a, 1).fillRect(u.x - 12, u.y - u.r - 12, 24 * u.hp / u.maxHp, 4);
@@ -394,6 +421,11 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.hudTimer -= dt;
-    if (this.hudTimer <= 0) { this.hudTimer = 0.08; this.hud.render(this.units, v, this.soldierState()); }
+    if (this.hudTimer <= 0) {
+      this.hudTimer = 0.08;
+      this.hud.render(this.units, v, this.soldierState());
+      const tr = this.inspecting !== null ? travellerById(this.checkpoint, this.inspecting) : undefined;
+      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr) : null);
+    }
   }
 }

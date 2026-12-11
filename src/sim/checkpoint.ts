@@ -8,8 +8,10 @@ import { TS, H, FOOT_X, BOOTH_X, BOOTH_Y, CHECK_Y, QUEUE_Y0 } from '../config';
 import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
 import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
+import { generateIdentity, DEFAULT_PAPERS, GAME_DATE, type Identity, type PapersOptions, type GameDate } from './papers';
+import { inspect } from './inspection';
 
-export type Stage = 'queue' | 'called' | 'checking' | 'leaving' | 'turnedBack';
+export type Stage = 'queue' | 'called' | 'checking' | 'leaving' | 'turnedBack' | 'gone';
 
 export interface Traveller {
   id: number;
@@ -19,26 +21,38 @@ export interface Traveller {
   target: Pt | null; // where we last sent them
   retry: number;     // s until we may re-plan a path to `target`
   tries: number;     // re-plans while leaving (gives up and despawns when stuck for good)
+  identity: Identity; // passport and items
+  seen: number;      // 0..1 how much of their papers the inspector has gone through (revealed to the player)
+  outcome: Outcome | null;
+  reasons: string[]; // why they were denied
 }
+
+/** How their crossing ended: let in, refused (papers), or sent back because the booth closed on them. */
+export type Outcome = 'admitted' | 'denied' | 'sentBack';
+export interface CheckResult { id: number; admit: boolean; reasons: string[] }
 
 export interface CheckpointOptions {
   maxQueue: number;              // waiting spots behind the stop line
   spawnEvery: [number, number];  // s between arrivals (random in range)
   checkTime: [number, number];   // s per check (random in range)
+  papers: PapersOptions;         // how travellers' papers are generated
+  today: GameDate;               // the in-game date the inspector checks expiry against
 }
 
 // arrivals are sparse and irregular: sometimes two close together, sometimes a long quiet spell
-export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: 6, spawnEvery: [6, 28], checkTime: [3, 7] };
+export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: 6, spawnEvery: [6, 28], checkTime: [3, 7], papers: DEFAULT_PAPERS, today: GAME_DATE };
 
 export interface Checkpoint {
   inspectorId: number;
   inspectorNav: { target: Pt | null; retry: number };
   travellers: Map<number, Traveller>;
+  gone: Map<number, Traveller>;  // the last few who left the map, so their details can still be looked at
   line: number[];          // waiting, front first
   current: number | null;  // called forward or being checked
   spawnT: number;          // s until the next arrival
   served: number;          // travellers cleared so far
   turnedBack: number;      // travellers sent back north (booth closed on them)
+  denied: number;          // travellers refused entry by the inspector
   closed: boolean;         // booth closed: nobody is called forward; the line waits
   opts: CheckpointOptions;
   rnd: () => number;
@@ -55,6 +69,7 @@ export const RETURN_SPOT: Pt = { x: cellCenter(BOOTH_X), y: cellCenter(0) };
 /** Waiting spot `i` in the line (0 = right behind the stop line). */
 export const queueSpot = (i: number): Pt => ({ x: PATH_X, y: cellCenter(QUEUE_Y0 - i) });
 
+const GONE_KEPT = 20; // departed travellers remembered for the info panel
 const ARRIVE = 3;   // px: close enough to a spot to count as standing on it
 const between = (r: () => number, [a, b]: [number, number]) => a + r() * (b - a);
 /** Time to the next arrival: skewed toward short gaps with an occasional long lull, so people come in clumps. */
@@ -69,7 +84,7 @@ export function createCheckpoint(units: Unit[], opts: Partial<CheckpointOptions>
   const insp = makeUnit(nextId(units), 'inspector', INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 'inspector');
   insp.heading = 0; // faces the lane
   units.push(insp);
-  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, closed: false, opts: o, rnd };
+  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, denied: 0, closed: false, opts: o, rnd };
 }
 
 /** Send `u` to `p` (re-plans only when the target changes, or when it got pushed off and stopped). */
@@ -96,9 +111,9 @@ function face(u: Unit, a: number, dt: number) {
  * One tick of the checkpoint. Call before `updateUnits` each frame. Adds arriving travellers to
  * `units` and removes the ones that have walked off the map. Returns the ids cleared this tick.
  */
-export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): number[] {
+export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): CheckResult[] {
   const byId = new Map(units.map(u => [u.id, u]));
-  const cleared: number[] = [];
+  const results: CheckResult[] = [];
 
   // arrivals: one at a time from the north edge, while there is room in the line
   cp.spawnT -= dt;
@@ -109,7 +124,8 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): num
       const u = makeUnit(nextId(units), type, SPAWN_SPOT.x, SPAWN_SPOT.y, 'traveller');
       u.heading = Math.PI / 2;
       units.push(u); byId.set(u.id, u);
-      cp.travellers.set(u.id, { id: u.id, stage: 'queue', checkTime: between(cp.rnd, cp.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0 });
+      cp.travellers.set(u.id, { id: u.id, stage: 'queue', checkTime: between(cp.rnd, cp.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0,
+        identity: generateIdentity(cp.rnd, cp.opts.today, cp.opts.papers), seen: 0, outcome: null, reasons: [] });
       cp.line.push(u.id);
       cp.spawnT = gap(cp.rnd, cp.opts.spawnEvery);
     } else cp.spawnT = 0.5; // line full or someone in the way: look again shortly
@@ -141,10 +157,14 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): num
       tr.stage = 'checking';
       face(u, Math.PI, dt); // faces the booth
       if (!inspector || standing(inspector, INSPECTOR_SPOT)) tr.checkT += dt; // paused if the inspector got shoved away
+      tr.seen = Math.max(tr.seen, Math.min(1, tr.checkT / tr.checkTime));
       if (tr.checkT >= tr.checkTime) {
-        tr.stage = 'leaving'; tr.checkT = tr.checkTime;
-        cp.current = null; cp.served++;
-        cleared.push(u.id);
+        const v = inspect(tr.identity, cp.opts.today);
+        tr.checkT = tr.checkTime; tr.seen = 1; tr.reasons = v.reasons; tr.tries = 0;
+        if (v.admit) { tr.stage = 'leaving'; tr.outcome = 'admitted'; cp.served++; }
+        else { tr.stage = 'turnedBack'; tr.outcome = 'denied'; cp.denied++; } // back to their own country
+        cp.current = null;
+        results.push({ id: u.id, admit: v.admit, reasons: v.reasons });
       }
     } else if (tr.stage === 'checking') tr.stage = 'called'; // pushed off the spot: walk back, then carry on
   }
@@ -160,11 +180,13 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): num
     if (!hadPath && u.path.length) tr.tries++;
     if (Math.hypot(u.x - dest.x, u.y - dest.y) <= 12 || tr.tries > 6) {
       cp.travellers.delete(tr.id);
+      tr.stage = 'gone'; cp.gone.set(tr.id, tr);
+      if (cp.gone.size > GONE_KEPT) cp.gone.delete(cp.gone.keys().next().value!);
       const i = units.indexOf(u);
       if (i >= 0) units.splice(i, 1);
     }
   }
-  return cleared;
+  return results;
 }
 
 /**
@@ -176,7 +198,7 @@ export function toggleCheckpoint(cp: Checkpoint): { closed: boolean; turnedBack:
   let sent: number | null = null;
   if (cp.closed && cp.current !== null) {
     const tr = cp.travellers.get(cp.current)!;
-    tr.stage = 'turnedBack'; tr.checkT = 0; tr.tries = 0;
+    tr.stage = 'turnedBack'; tr.outcome = 'sentBack'; tr.checkT = 0; tr.tries = 0;
     sent = cp.current; cp.current = null; cp.turnedBack++;
   }
   return { closed: cp.closed, turnedBack: sent };
@@ -187,6 +209,12 @@ export function hitBooth(x: number, y: number, pad: number): boolean {
   const x0 = BOOTH_X * TS, y0 = BOOTH_Y * TS;
   return x >= x0 - pad && x <= x0 + TS + pad && y >= y0 - pad && y <= y0 + 2 * TS + pad;
 }
+
+/** A traveller on the map or recently gone, by unit id. */
+export const travellerById = (cp: Checkpoint, id: number): Traveller | undefined => cp.travellers.get(id) ?? cp.gone.get(id);
+
+/** Their place in line, 1 = next to be called; 0 when not waiting. */
+export const placeInLine = (cp: Checkpoint, id: number): number => cp.line.indexOf(id) + 1;
 
 /** The check in progress: who, and how far along (0..1). */
 export function checkProgress(cp: Checkpoint): { id: number; k: number } | null {

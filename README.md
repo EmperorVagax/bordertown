@@ -105,6 +105,19 @@ Built to be extended, each piece in its own file under `src/combat/`:
 
 For now the target does not fire back, and people do not block shots.
 
+### Travellers' papers
+The game date is **12 March 1988**. Every traveller carries a **passport** (name, sex, height, whether
+the photo matches them, country of origin, expiry date) and may carry **items** (for now only
+embassy papers). They are generated from the name and country lists in `src/data/people.ts`, which are
+fictional: mostly Korvan Union citizens, some Aldmeri coming home, a few from Velmark and Tarsia.
+
+**Tap a traveller** to open their info panel on the right. Until the inspector has looked at their
+papers you only see where they are in the crossing; during the check the passport is read out line
+by line, the items last. The inspector applies the rules in `src/sim/inspection.ts`: for now the
+only reason to refuse someone is an **expired passport**. A refused traveller gets a red cross and
+walks back north to their own country. A mismatched photo is shown in red but doesn't decide
+anything yet. Passport fields live in `src/sim/papers.ts`, item kinds in `ITEM_KINDS`, rules in `RULES`.
+
 ### Barrier and booth controls
 - **Road barrier**: a boom across the road at the gate. Tap it, press the **Close/Open** button, or press **G**.
   Down, it stops vehicles; people on foot duck under it. It won't come down on a vehicle standing in the
