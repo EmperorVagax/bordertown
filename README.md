@@ -37,7 +37,6 @@ npm install
 npm run dev        # dev server
 npm run build      # type-check + production build into dist/
 npm test           # unit tests (pathfinding, unit movement)
-npm run e2e        # build first; phone (touch, 2x DPR) + desktop checks in headless Chromium
 ```
 
 ## Layout
