@@ -2,17 +2,17 @@ import { describe, it, expect } from 'vitest';
 import { astar, findPath, canStand, freeCellsNear } from '../src/sim/pathfinding';
 import { createUnits, orderMove, updateUnits } from '../src/sim/units';
 import { cellCenter, isBlockedCell } from '../src/world/map';
-import { GATE_X0, GATE_X1, WALL_Y0, WALL_Y1 } from '../src/config';
+import { GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X } from '../src/config';
 
 describe('pathfinding', () => {
   it('returns null for a blocked goal', () => {
     expect(astar(25, 24, 22, 27)).toBeNull(); // inside Ranger HQ
   });
-  it('routes through the border gate only', () => {
+  it('routes through the border gate or the footpath gap only', () => {
     const cells = astar(24, 24, 20, 8)!;
     expect(cells).not.toBeNull();
     for (const [cx, cy] of cells) {
-      if (cy >= WALL_Y0 && cy <= WALL_Y1) expect(cx >= GATE_X0 && cx <= GATE_X1).toBe(true);
+      if (cy >= WALL_Y0 && cy <= WALL_Y1) expect((cx >= GATE_X0 && cx <= GATE_X1) || cx === FOOT_X).toBe(true);
     }
   });
   it('smoothed path stays standable for a jeep', () => {

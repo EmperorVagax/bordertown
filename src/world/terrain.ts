@@ -1,4 +1,4 @@
-import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1 } from '../config';
+import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
 import { world } from './map';
 
 /** Pre-renders the whole map to a canvas (world units * scale pixels). */
@@ -19,6 +19,18 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
     g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.05)';
     g.fillRect(x, y, 4 + rnd() * 10, 3 + rnd() * 6);
   }
+  // dirt footpath for people on foot, beside the main road (worn, slightly ragged edges)
+  {
+    const x0 = FOOT_X * TS + 4, w = TS - 10;
+    g.fillStyle = '#7d6a4b'; g.fillRect(x0 - 2, 0, w + 4, WORLD_H);
+    g.fillStyle = '#9a8460'; g.fillRect(x0, 0, w, WORLD_H);
+    for (let y = 0; y < WORLD_H; y += 6) {
+      g.fillStyle = 'rgba(70,58,38,.35)'; g.fillRect(x0 - 3 + rnd() * 3, y, 2 + rnd() * 2, 4 + rnd() * 4);
+      g.fillRect(x0 + w - rnd() * 3, y + 2, 2 + rnd() * 2, 4 + rnd() * 4);
+      g.fillStyle = rnd() < 0.5 ? 'rgba(255,240,200,.12)' : 'rgba(60,45,25,.18)';
+      g.fillRect(x0 + 3 + rnd() * (w - 8), y + rnd() * 4, 2 + rnd() * 3, 2);
+    }
+  }
   // roads
   g.fillStyle = '#4a4a46';
   g.fillRect(GATE_X0 * TS - 4, 0, (GATE_X1 - GATE_X0 + 1) * TS + 8, WORLD_H);
@@ -29,12 +41,15 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   g.fillStyle = 'rgba(230,220,150,.6)';
   for (let y = 0; y < WORLD_H; y += 40) g.fillRect(32 * TS - 2, y, 4, 20);
   for (let x = 6 * TS; x < 58 * TS; x += 40) if (x < 30 * TS || x > 34 * TS) g.fillRect(x, 24 * TS - 2, 20, 4);
+  // zebra crossing where the footpath crosses the town road
+  g.fillStyle = 'rgba(240,240,232,.8)';
+  for (let y = 23 * TS + 4; y < 25 * TS - 4; y += 9) g.fillRect(FOOT_X * TS + 4, y, TS - 10, 5);
 
   // border strip + wall
   g.fillStyle = 'rgba(200,60,50,.18)';
   g.fillRect(0, (WALL_Y0 - 1) * TS, WORLD_W, 4 * TS);
   for (let x = 0; x < W; x++) {
-    if (x >= GATE_X0 && x <= GATE_X1) continue;
+    if ((x >= GATE_X0 && x <= GATE_X1) || x === FOOT_X) continue;
     const px = x * TS, py = WALL_Y0 * TS;
     g.fillStyle = '#3a3b3c'; g.fillRect(px, py + 4, TS, TS * 2 - 4);
     g.fillStyle = '#8f9396'; g.fillRect(px, py, TS, TS * 2 - 6);
@@ -46,6 +61,13 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   }
   g.fillStyle = '#e8e8e8'; g.fillRect(GATE_X0 * TS + 6, WALL_Y0 * TS - 10, 18, 4);
   g.fillStyle = '#c4392f'; g.fillRect(GATE_X0 * TS + 12, WALL_Y0 * TS - 10, 6, 4);
+
+  // checkpoint: stop line across the footpath (a painted plank), with STOP just past it
+  g.fillStyle = 'rgba(245,245,240,.92)';
+  g.fillRect(FOOT_X * TS + 1, STOP_LINE_Y * TS - 3, TS - 4, 5);
+  g.font = 'bold 8px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
+  g.fillStyle = 'rgba(250,250,245,.8)';
+  g.fillText('STOP', FOOT_X * TS + TS / 2 - 1, STOP_LINE_Y * TS + 4);
 
   for (const t of world.trees) {
     const cx = cc(t.x), cy = cc(t.y);
@@ -66,6 +88,25 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(b.label, px + w / 2, py + h / 2);
     }
+  }
+  // booth, drawn without a roof so the seated inspector shows: floor, walls, a window onto the path,
+  // a desk under the window and a chair (the inspector's sprite sits on it)
+  {
+    const px = BOOTH_X * TS, py = BOOTH_Y * TS, w = TS, h = TS * 2, t = 4;
+    const midY = py + TS * 1.5; // the inspector sits level with the window at the check spot
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(px + 4, py + 5, w, h);
+    g.fillStyle = '#b9b2a2'; g.fillRect(px, py, w, h);                                   // floor
+    g.strokeStyle = 'rgba(0,0,0,.08)'; g.lineWidth = 1;
+    for (let y = py + 6; y < py + h; y += 6) { g.beginPath(); g.moveTo(px + t, y); g.lineTo(px + w - t, y); g.stroke(); }
+    g.fillStyle = '#e4e7ea';                                                              // walls
+    g.fillRect(px, py, w, t); g.fillRect(px, py + h - t, w, t); g.fillRect(px, py, t, h);
+    g.fillRect(px + w - t, py, t, TS + 2); g.fillRect(px + w - t, py + h - 6, t, 6);      // east wall, window gap
+    g.fillStyle = '#7fb3cf'; g.fillRect(px + w - t + 1, py + TS + 2, t - 2, h - TS - 8);  // window glass
+    g.fillStyle = '#5a4632'; g.fillRect(px + w - t - 6, py + TS + 2, 6, h - TS - 8);      // desk under the window
+    g.fillStyle = '#efe6cf'; g.fillRect(px + w - t - 5, midY - 6, 4, 5);                  // papers on the desk
+    g.fillStyle = '#2d3a4f'; g.beginPath(); g.arc(px + TS / 2 - 1, midY, 7, 0, 7); g.fill(); // chair seat
+    g.fillRect(px + t, midY - 8, 3, 16);                                                  // chair back
+    g.fillStyle = '#c4392f'; g.fillRect(px + t, py + t, w - 2 * t, 3);                    // red trim along the top wall
   }
   g.fillStyle = 'rgba(255,255,255,.75)'; g.font = 'bold 13px system-ui,sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
