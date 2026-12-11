@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+/** The game starts without jeeps: these tests park two on the town road, where they used to start. */
+const PARKED: [number, number][] = [[38, 24], [40, 24]];
 import { createUnits, orderMove, orderBoard, updateUnits, isControllable, type Unit } from '../src/sim/units';
 import { canStand } from '../src/sim/pathfinding';
 import { TOWN, CITIZEN_SPAWNS, inTown, pickStroll } from '../src/sim/citizens';
@@ -23,7 +25,7 @@ describe('building labels', () => {
 
 describe('wandering citizens', () => {
   it('a few citizens spawn on standable ground inside the town, well south of the border', () => {
-    const cs = citizensOf(createUnits());
+    const cs = citizensOf(createUnits(undefined, PARKED));
     expect(cs.length).toBe(CITIZEN_SPAWNS.length);
     expect(cs.length).toBeGreaterThanOrEqual(3);
     expect(TOWN.y0).toBeGreaterThan(WALL_Y1 + 4);
@@ -35,7 +37,7 @@ describe('wandering citizens', () => {
   });
 
   it('citizens are not controllable: move and board orders skip them', () => {
-    const units = createUnits();
+    const units = createUnits(undefined, PARKED);
     const cs = citizensOf(units);
     cs.forEach(c => expect(isControllable(c)).toBe(false));
     expect(orderMove(cs, cellCenter(30), cellCenter(24))).toEqual([]);
@@ -56,7 +58,7 @@ describe('wandering citizens', () => {
   });
 
   it('over two minutes citizens walk around, pause in between, and never leave town', () => {
-    const units = createUnits(lcg(42));
+    const units = createUnits(lcg(42), PARKED);
     const cs = citizensOf(units);
     const travelled = cs.map(() => 0);
     const idleTicks = cs.map(() => 0);
@@ -87,7 +89,7 @@ describe('wandering citizens', () => {
   });
 
   it('rangers still reach a spot in town with citizens wandering about', () => {
-    const units = createUnits(lcg(3));
+    const units = createUnits(lcg(3), PARKED);
     const r = units.find(u => u.type === 'ranger')!;
     orderMove([r], cellCenter(31), cellCenter(30));
     run(units, 20);

@@ -2,6 +2,7 @@ import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X,
 import { world } from './map';
 import { PRISON_LAYOUT } from '../prison/prison';
 import { VAN } from '../cleanup/van';
+import { drawRuin, drawApartment } from '../town/art';
 
 /** Pre-renders the whole map to a canvas (world units * scale pixels). */
 export function renderTerrain(scale: number): HTMLCanvasElement {
@@ -91,6 +92,8 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   }
   for (const b of world.buildings) {
     if (b.roofless) continue; // drawn on their own below (the prison)
+    if (b.kind === 'ruin') { drawRuin(g, b); continue; }       // a garage built later is drawn over it (GameScene)
+    if (b.kind === 'apartment') { drawApartment(g, b); continue; }
     const px = b.x * TS, py = b.y * TS, w = b.w * TS, h = b.h * TS;
     g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(px + 5, py + 6, w, h);
     g.fillStyle = '#2d2d2d'; g.fillRect(px, py, w, h);

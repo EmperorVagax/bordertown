@@ -1,4 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
+/** The game starts without jeeps: these tests park two on the town road, where they used to start. */
+const PARKED: [number, number][] = [[38, 24], [40, 24]];
 import { createUnits, orderMove, orderBoard, updateUnits, type Unit } from '../src/sim/units';
 import { createBarrier, toggleBarrier, reach, updateBarrier, removeBarrier, hitBarrier, vehicleInGate, PIVOT, ARM_LEN, SWING_TIME, type Barrier } from '../src/sim/barrier';
 import { findPath, canStand } from '../src/sim/pathfinding';
@@ -11,7 +13,7 @@ let barrier: Barrier | null = null;
 afterEach(() => { if (barrier) removeBarrier(barrier); barrier = null; });
 
 function world() {
-  const units = createUnits(seeded()).filter(u => u.role !== 'citizen');
+  const units = createUnits(seeded(), PARKED).filter(u => u.role !== 'citizen');
   const r = units.find(u => u.type === 'ranger')!, j = units.find(u => u.type === 'jeep')!;
   return { units, r, j };
 }

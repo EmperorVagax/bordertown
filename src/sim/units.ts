@@ -53,14 +53,14 @@ export function makeUnit(id: number, type: UnitType, x: number, y: number, role:
 /** Next free unit id. */
 export const nextId = (units: Unit[]) => units.reduce((m, u) => Math.max(m, u.id), 0) + 1;
 
-export function createUnits(rnd: () => number = Math.random): Unit[] {
+/** The game starts without jeeps (they are bought at a garage); tests pass `jeeps` to park some on the town road. */
+export function createUnits(rnd: () => number = Math.random, jeeps: [number, number][] = []): Unit[] {
   const units: Unit[] = [];
   let id = 1;
   const spawn = (type: UnitType, cx: number, cy: number, role: Role = 'player') =>
     units.push(makeUnit(id++, type, cellCenter(cx), cellCenter(cy), role, rnd));
   for (let i = 0; i < 4; i++) spawn('ranger', 25 + i, 24);
-  spawn('jeep', 38, 24);
-  spawn('jeep', 40, 24);
+  for (const [cx, cy] of jeeps) spawn('jeep', cx, cy);
   for (const [cx, cy] of CITIZEN_SPAWNS) spawn('citizen', cx, cy, 'citizen');
   for (const [cx, cy] of SOLDIER_SPAWNS) units.push({ ...makeUnit(id++, 'soldier', cellCenter(cx), cellCenter(cy), 'enemy', rnd), heading: Math.PI / 2 });
   for (const [cx, cy] of GUARD_SPAWNS) spawn('guard', cx, cy);

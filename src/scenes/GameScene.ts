@@ -24,6 +24,8 @@ import { DebugMenu } from '../debug/debugMenu';
 import { createPrison, cellDoorLine, cellAt, cellOf } from '../prison/prison';
 import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '../prison/actions';
 import { RadialMenu } from '../ui/radialMenu';
+import { createTown, lotAt, buildGarage, buyJeep, garageBlocked, jeepBlocked, PRICES_TOWN, type Lot } from '../town/lots';
+import { renderGarage } from '../town/art';
 import { createStaffGate, updateStaffGate, STAFF_GATE } from '../world/staffGate';
 import { createDetention, updateDetention, jobFor, redirectable } from '../prison/detention';
 import { MoneyLayer } from './MoneyLayer';
@@ -67,6 +69,7 @@ export class GameScene extends Phaser.Scene {
   combat = createCombat(this.units);
   private combatLayer!: CombatLayer;
   economy = createEconomy();
+  town = createTown();
   detention = createDetention(createPrison());
   staffGate = createStaffGate();
   private knockedOutBy = new Map<number, number>(); // prisoner id -> who knocked them out (they take them in)
@@ -109,9 +112,12 @@ export class GameScene extends Phaser.Scene {
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
       (x, y, pad) => this.pickTraveller(x, y, pad) ?? (hitRoadGate(this.roadGate, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null)
-        ?? (cellAt(this.detention.prison, x, y) ? `cell:${cellAt(this.detention.prison, x, y)!.index}` : null),
+        ?? (cellAt(this.detention.prison, x, y) ? `cell:${cellAt(this.detention.prison, x, y)!.index}` : null)
+        ?? (lotAt(this.town, x, y) ? `lot:${lotAt(this.town, x, y)!.index}` : null),
       name => (name === 'barrier' ? this.toggleGate() : name === 'booth' ? this.toggleBooth()
-        : name.startsWith('cell:') ? this.openCell(Number(name.split(':')[1])) : this.inspectPerson(Number(name.split(':')[1]))),
+        : name.startsWith('cell:') ? this.openCell(Number(name.split(':')[1]))
+        : name.startsWith('lot:') ? this.openLot(this.town.lots[Number(name.split(':')[1])])
+        : this.inspectPerson(Number(name.split(':')[1]))),
       () => this.toggleReady(), () => this.cycleStance(), () => this.toggleForce());
     this.hud.onForce = () => this.toggleForce();
     this.hud.onStance = s => this.setStance(s);
@@ -140,14 +146,14 @@ export class GameScene extends Phaser.Scene {
 
     const coarse = this.coarse = window.matchMedia('(pointer: coarse)').matches;
     this.hud.toast(coarse
-      ? 'Tap a ranger, then tap the ground to move, a jeep to get in, or an enemy to attack. Drag to pan, pinch to zoom.'
-      : 'Click/drag to select, right-click to move (on a jeep: get in, on an enemy: attack), E to get out, wheel to zoom, WASD to scroll.', 5500);
+      ? 'Tap a ranger, then tap the ground to move or an enemy to attack. Tap a ruin to build a garage. Drag to pan, pinch to zoom.'
+      : 'Click/drag to select, right-click to move (on a jeep: get in, on an enemy: attack), E to get out. Click a ruin to build a garage.', 5500);
 
     new DebugMenu(() => ({ economy: this.economy, checkpoint: this.checkpoint, traffic: this.traffic, units: this.units }), m => this.hud.toast(m));
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, roadGate: this.roadGate, traffic: this.traffic, combat: this.combat, detention: this.detention, economy: this.economy, cleanup: this.cleanup, blood: this.blood, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, roadGate: this.roadGate, traffic: this.traffic, combat: this.combat, detention: this.detention, economy: this.economy, town: this.town, cleanup: this.cleanup, blood: this.blood, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
   }
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
@@ -197,6 +203,25 @@ export class GameScene extends Phaser.Scene {
     this.inspecting = travellerById(this.checkpoint, u.id) ? u.id : null;
     if (!this.inspecting) this.hud.toast(`${TYPES[u.type].name}, held in cell ${i + 1}.`);
     this.openRadial(u, CELL_ACTIONS);
+  }
+
+  /** Tap a ruined lot: build a garage on it; tap a garage: buy a jeep there. */
+  private openLot(lot: Lot) {
+    this.inspecting = null;
+    const s = this.view.toScreen((lot.b.x + lot.b.w / 2) * TS, (lot.b.y + lot.b.h / 2) * TS);
+    const opt = lot.garage
+      ? { id: 'jeep', label: `Buy jeep $${PRICES_TOWN.jeep}`, icon: '🚙', blocked: jeepBlocked(this.economy, lot, this.units),
+          pick: () => { const r = buyJeep(this.economy, lot, this.units); if (r.jeep) this.syncSprites(); this.hud.toast(r.msg); } }
+      : { id: 'garage', label: `Build garage $${PRICES_TOWN.garage}`, icon: '🔧', blocked: garageBlocked(this.economy, lot),
+          pick: () => { const msg = buildGarage(this.economy, lot); if (lot.garage) this.drawGarage(lot); this.hud.toast(msg); } };
+    this.radial.show(`lot:${lot.index}`, s.x / DPR, s.y / DPR, lot.garage ? 'Garage' : 'Ruin', [opt]);
+  }
+
+  /** Put the new garage's roof over the ruin's rubble. */
+  private drawGarage(lot: Lot) {
+    const key = `garage-${lot.index}`;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, renderGarage(lot.b, TERRAIN_SCALE, lot.b.y < 30));
+    this.add.image(lot.b.x * TS, lot.b.y * TS, key).setOrigin(0, 0).setScale(1 / TERRAIN_SCALE).setDepth(0.5);
   }
 
   /** Where someone is held, for the info panel (undefined when they are free). */

@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+/** The game starts without jeeps: these tests park two on the town road, where they used to start. */
+const PARKED: [number, number][] = [[38, 24], [40, 24]];
 import { createUnits, orderMove, updateUnits, SOLDIER_SPAWNS, type Unit } from '../src/sim/units';
 import { canStand } from '../src/sim/pathfinding';
 import { createCombat, orderAttack, cancelAttack, updateCombat, canAttack, aimCone, weaponPose, muzzle, hitChance, SLUNG, AIMED, type Combat, type ShotEvent } from '../src/combat/combat';
@@ -19,7 +21,7 @@ const always = (v: number) => () => v;
  * old defaults (lethal, defensive); pass `defaults` to keep the game's own (non-lethal, aggressive).
  */
 function setup(defaults = false) {
-  const units = createUnits(lcg(7));
+  const units = createUnits(lcg(7), PARKED);
   const combat = createCombat(units);
   if (!defaults) {
     const armed = units.filter(u => combat.arms.has(u.id));
