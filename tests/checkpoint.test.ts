@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createUnits, updateUnits, isControllable, type Unit } from '../src/sim/units';
-import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, queueSpot, RETURN_SPOT, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint } from '../src/sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, queueSpot, RETURN_SPOT, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint, type CheckpointOptions, travellerById } from '../src/sim/checkpoint';
+import { DEFAULT_PAPERS } from '../src/sim/papers';
 import { canStand } from '../src/sim/pathfinding';
 import { STOP_LINE_Y, TS, WALL_Y0, WALL_Y1, FOOT_X, GATE_X0, BOOTH_X, BOOTH_Y } from '../src/config';
 import { isBlockedCell, cellOf } from '../src/world/map';
@@ -10,14 +11,16 @@ const DT = 1 / 60;
 const seeded = (s = 7) => () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
 
 /** Rangers and jeeps, no wandering townsfolk: they stroll at random and could bump a traveller aside. */
-function setup(opts = {}) {
+/** Valid papers for everyone unless a test asks otherwise: these tests are about the flow. */
+function setup(opts: Partial<CheckpointOptions> = {}) {
   const units = createUnits(seeded(3)).filter(u => u.role !== 'citizen');
-  const cp = createCheckpoint(units, opts, seeded());
+  const cp = createCheckpoint(units, { papers: { ...DEFAULT_PAPERS, expiredChance: 0 }, ...opts }, seeded());
   return { units, cp };
 }
 function run(units: Unit[], cp: Checkpoint, seconds: number, each?: (cleared: number[]) => void) {
+  // `cleared`: ids let through this tick
   for (let i = 0; i < Math.round(seconds / DT); i++) {
-    const c = updateCheckpoint(cp, units, DT);
+    const c = updateCheckpoint(cp, units, DT).filter(r => r.admit).map(r => r.id);
     updateUnits(units, DT);
     each?.(c);
   }
@@ -158,5 +161,38 @@ describe('border checkpoint', () => {
     expect(toggleCheckpoint(cp)).toEqual({ closed: true, turnedBack: null });
     expect(hitBooth(INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 0)).toBe(true);
     expect(hitBooth(CHECK_SPOT.x + 20, CHECK_SPOT.y, 4)).toBe(false);
+  });
+
+  it('every traveller carries a passport; details are seen bit by bit during the check', () => {
+    const { units, cp } = setup({ spawnEvery: [999, 999], checkTime: [4, 4] });
+    run(units, cp, 2);
+    const tr = [...cp.travellers.values()][0];
+    expect(tr.identity.passport.name).toMatch(/\w+ \w+/);
+    expect(tr.seen).toBe(0);
+    let half = false;
+    run(units, cp, 40, () => { const p = checkProgress(cp); if (p && p.k > 0.4 && p.k < 0.6) { half = true; expect(tr.seen).toBeCloseTo(p.k, 1); } });
+    expect(half).toBe(true);
+    expect(tr.seen).toBe(1);
+    expect(tr.outcome).toBe('admitted');
+    expect(travellerById(cp, tr.id)).toBe(tr); // still there to look at after leaving the map
+    expect(tr.stage).toBe('gone');
+  });
+
+  it('an expired passport is denied: the traveller walks back north, the next one is called', () => {
+    const { units, cp } = setup({ spawnEvery: [3, 3], checkTime: [3, 3], papers: { ...DEFAULT_PAPERS, expiredChance: 1 } });
+    const results: { id: number; admit: boolean; reasons: string[] }[] = [];
+    for (let i = 0; i < 60 * 40; i++) { results.push(...updateCheckpoint(cp, units, DT)); updateUnits(units, DT); }
+    expect(results.length).toBeGreaterThanOrEqual(3);
+    for (const r of results) {
+      expect(r.admit).toBe(false);
+      expect(r.reasons[0]).toMatch(/^Passport expired on \d+ \w+ \d{4}$/);
+      expect(travellerById(cp, r.id)!.outcome).toBe('denied');
+    }
+    expect(cp.served).toBe(0);
+    expect(cp.denied).toBe(results.length);
+    // denied people never cross the wall
+    for (const u of units) if (u.role === 'traveller') expect(u.y).toBeLessThan(WALL_Y0 * TS);
+    const first = travellerById(cp, results[0].id)!;
+    expect(first.stage).toBe('gone'); // walked off the north edge
   });
 });
