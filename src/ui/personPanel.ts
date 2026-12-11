@@ -5,6 +5,7 @@
 import { placeInLine, type Checkpoint, type Traveller } from '../sim/checkpoint';
 import { countryById, formatDate, ITEM_KINDS, type Identity } from '../sim/papers';
 import type { GameDate } from '../sim/papers';
+import { itemIcon } from './itemIcons';
 
 export interface Row { label: string; value: string; hidden: boolean; flag?: 'bad' | 'good' }
 
@@ -19,14 +20,19 @@ const FIELDS: { label: string; value: (id: Identity, today: GameDate) => { value
     ? { value: `${formatDate(id.passport.expires)} (expired)`, flag: 'bad' } : { value: formatDate(id.passport.expires) }) },
 ];
 
-/** Passport rows plus one items row, with everything past what the inspector has seen hidden. */
+const STEPS = FIELDS.length + 1; // the passport lines, then the items last
+const shownSteps = (tr: Traveller) => (tr.seen >= 1 ? STEPS : Math.floor(tr.seen * STEPS));
+
+/** Passport rows, with everything past what the inspector has read hidden. */
 export function panelRows(tr: Traveller, today: GameDate): Row[] {
-  const steps = FIELDS.length + 1;             // the items are looked at last
-  const shown = tr.seen >= 1 ? steps : Math.floor(tr.seen * steps);
-  const rows: Row[] = FIELDS.map((f, i) => ({ label: f.label, ...f.value(tr.identity, today), hidden: i >= shown }));
-  const items = tr.identity.items.map(it => ITEM_KINDS[it.kind].name).join(', ') || 'Nothing of note';
-  rows.push({ label: 'Carrying', value: items, hidden: shown < steps });
-  return rows;
+  const shown = shownSteps(tr);
+  return FIELDS.map((f, i) => ({ label: f.label, ...f.value(tr.identity, today), hidden: i >= shown }));
+}
+
+/** What they carry, once the inspector has got to it; null while still hidden. */
+export function revealedItems(tr: Traveller): { name: string; blurb: string; icon: string; color: string }[] | null {
+  if (shownSteps(tr) < STEPS) return null;
+  return tr.identity.items.map(it => ({ ...ITEM_KINDS[it.kind] }));
 }
 
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -48,6 +54,16 @@ export function statusText(cp: Checkpoint, tr: Traveller): { text: string; tone:
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
+/** The items window, shown under the passport. */
+export function itemsHtml(tr: Traveller): string {
+  const items = revealedItems(tr);
+  const body = items === null
+    ? `<div class="none">${tr.seen > 0 ? 'Not looked at yet' : 'Not checked yet'}</div>`
+    : items.length === 0 ? '<div class="none">Nothing of note</div>'
+    : items.map(it => `<div class="item"><div class="ico">${itemIcon(it.icon, it.color)}</div><div><div class="nm">${esc(it.name)}</div><div class="bl">${esc(it.blurb)}</div></div></div>`).join('');
+  return `<div class="sec">Carrying</div>${body}`;
+}
 
 export function personHtml(cp: Checkpoint, tr: Traveller): string {
   const today = cp.opts.today;

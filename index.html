@@ -43,21 +43,28 @@
   #soldier-tools .cap .key{opacity:.55}
   #soldier-tools .row{display:flex;gap:6px}
   /* traveller info panel: right side, clear of the minimap */
-  #person{right:calc(10px + var(--sar));top:calc(10px + var(--sat));width:min(270px,62vw);max-height:calc(100% - 160px - var(--sat) - var(--sab));
-    overflow:auto;padding:10px 12px 12px;font-size:13px;line-height:1.35;background:rgba(14,20,12,.9)}
-  #person[hidden]{display:none}
+  #person-col{position:fixed;right:calc(10px + var(--sar));top:calc(10px + var(--sat));width:min(270px,62vw);
+    max-height:calc(100% - 160px - var(--sat) - var(--sab));display:flex;flex-direction:column;gap:8px;overflow:auto}
+  #person-col[hidden]{display:none}
+  #person-col .panel{position:relative;padding:10px 12px 12px;font-size:13px;line-height:1.35;background:rgba(14,20,12,.9)}
+  #person-col #person-items .sec{border-top:0;padding-top:0;margin-top:0}
+  #person-items .none{color:rgba(232,239,224,.6);font-style:italic}
+  #person-items .item{display:flex;gap:10px;align-items:center;padding:4px 0}
+  #person-items .ico{flex:none;width:40px;height:48px;filter:drop-shadow(1px 2px 1px rgba(0,0,0,.4))}
+  #person-items .nm{font-weight:600}
+  #person-items .bl{color:rgba(232,239,224,.7);font-size:12px}
   #person-close{position:absolute;top:4px;right:4px;width:36px;height:36px;border:0;background:none;color:#e8efe0;font-size:18px;touch-action:manipulation}
   #person .ttl{font-weight:700;font-size:15px;padding-right:30px}
   #person .st{margin:2px 0 8px;color:rgba(232,239,224,.8)}
   #person .good{color:#8dff7a} #person .bad{color:#ff8a7a}
-  #person .sec{font:600 10px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.6);margin:4px 0 4px;
+  #person-col .sec{font:600 10px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.6);margin:4px 0 4px;
     border-top:1px solid rgba(180,210,150,.2);padding-top:6px}
   #person .row{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
   #person .row .k{color:rgba(232,239,224,.65)}
   #person .row .v{text-align:right}
   #person .row.hid .v{flex:1;max-width:110px;height:10px;margin-top:4px;border-radius:2px;background:repeating-linear-gradient(90deg,rgba(232,239,224,.18) 0 6px,transparent 6px 9px)}
   #person .verdict{margin-top:8px;padding:6px 8px;border-radius:6px;background:rgba(120,30,25,.45)}
-  @media (max-width:480px){ #person{top:calc(66px + var(--sat));max-height:calc(100% - 270px - var(--sat) - var(--sab))} }
+  @media (max-width:480px){ #person-col{top:calc(66px + var(--sat));max-height:calc(100% - 270px - var(--sat) - var(--sab))} }
   @media (pointer:coarse){ #soldier-tools .cap .key{display:none} }
   @media (max-height:480px){ #mini{width:150px;height:94px} }
   @media (max-width:560px){ #mini{width:140px;height:88px} #bar button, #ctxbar button{min-width:52px;min-height:52px;padding:4px 8px} #ctxbar{bottom:calc(88px + var(--sab))} }
@@ -85,7 +92,10 @@
   </div>
   <button id="btn-exit" hidden title="Crew gets out (E)"><span class="ic">⇩</span>Get out</button>
 </div>
-<div class="panel" id="person" hidden><button id="person-close" aria-label="Close">✕</button><div id="person-body"></div></div>
+<div id="person-col" hidden>
+  <div class="panel" id="person"><button id="person-close" aria-label="Close">✕</button><div id="person-body"></div></div>
+  <div class="panel" id="person-items"></div>
+</div>
 <canvas class="panel" id="mini" width="192" height="120"></canvas>
 <script type="module" src="/src/main.ts"></script>
 </body>

@@ -101,11 +101,12 @@ the photo matches them, country of origin, expiry date) and may carry **items** 
 embassy papers). They are generated from the name and country lists in `src/data/people.ts`, which are
 fictional: mostly Korvan Union citizens, some Aldmeri coming home, a few from Velmark and Tarsia.
 
-**Tap a traveller** to open their info panel on the right. Until the inspector has looked at their
-papers you only see where they are in the crossing; during the check the passport is read out line
-by line, the items last. The inspector applies the rules in `src/sim/inspection.ts`: for now the
-only reason to refuse someone is an **expired passport**. A refused traveller gets a red cross and
-walks back north to their own country. A mismatched photo is shown in red but doesn't decide
+**Tap a traveller** to open their info panel on the right: the passport, and under it a separate
+**Carrying** window with a drawing of each item (embassy papers are green). Until the inspector has
+looked at their papers you only see where they are in the crossing; during the check the passport is
+read out line by line, the items last. The inspector applies the rules in `src/sim/inspection.ts`: for now the
+only reason to refuse someone is an **expired passport**. A refused traveller gets a red cross over
+their head and walks back north to their own country. A mismatched photo is shown in red but doesn't decide
 anything yet. Passport fields live in `src/sim/papers.ts`, item kinds in `ITEM_KINDS`, rules in `RULES`.
 
 ### Barrier and booth controls
@@ -116,7 +117,8 @@ anything yet. Passport fields live in `src/sim/papers.ts`, item kinds in `ITEM_K
   `src/world/map.ts`; pathfinding takes a `'foot' | 'vehicle'` layer.) Logic: `src/sim/barrier.ts`.
 - **Booth**: tap it (or press **B**) to close or open the foot checkpoint. Closing it during a check
   cancels the check and sends that traveller back north to their own country. The rest of the line
-  waits behind a rope at the stop line until you open it again. A lamp on the booth shows its state.
+  waits behind a small striped gate across the footpath, which swings down at the stop line when you
+  close the booth and back up when you open it. A lamp on the booth shows its state.
 
 ## Develop
 ```bash

@@ -3,10 +3,10 @@ import { WORLD_W, WORLD_H } from '../config';
 import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
 import { renderTerrain, renderPersonSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
-import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, type Checkpoint } from '../sim/checkpoint';
-import { personHtml } from '../ui/personPanel';
-import { createBarrier, updateBarrier, toggleBarrier, hitBarrier, reach as barrierReach, PIVOT, type Barrier } from '../sim/barrier';
-import { TS, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
+import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
+import { personHtml, itemsHtml } from '../ui/personPanel';
+import { createBarrier, updateBarrier, toggleBarrier, hitBarrier, reach as barrierReach, PIVOT, ARM_LEN, type Barrier } from '../sim/barrier';
+import { TS, BOOTH_X, BOOTH_Y } from '../config';
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
 import { Hud } from '../ui/hud';
@@ -139,37 +139,35 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * The boom: post, counterweight and striped arm. Raised, it points up at the camera, so it looks
-   * short and its shadow on the road stretches out instead.
+   * A boom arm hinged at (x, y) reaching east `full` px when down. `k` is how far it is raised (0..1):
+   * raised, it points up at the camera, so it looks short and its shadow stretches out instead.
+   * `w` scales the thickness (the footpath gate is a smaller version of the road boom).
    */
-  private drawBarrier(a: Phaser.GameObjects.Graphics) {
-    const b = this.barrier, len = barrierReach(b), x = PIVOT.x, y = PIVOT.y, ex = x + len;
-    const sh = 3 + b.k * 9; // shadow offset grows as the arm rises
-    a.lineStyle(5, 0x000000, 0.22).lineBetween(x + 3, y + 4, x + 3 + len + 30 * b.k, y + 4 + sh);
-    a.lineStyle(6 + b.k * 2, 0x2a2a2a, 1).lineBetween(x, y, ex, y);
-    const n = Math.max(1, Math.round(8 * len / 128));
+  private drawBoom(a: Phaser.GameObjects.Graphics, x: number, y: number, full: number, k: number, closedLamp: boolean, w = 1) {
+    const len = Math.max(8 * w, full * Math.cos(k * (Math.PI / 2))), ex = x + len;
+    a.lineStyle(5 * w, 0x000000, 0.22).lineBetween(x + 3 * w, y + 4 * w, x + 3 * w + len + 30 * w * k, y + (4 + 3 + k * 9) * w);
+    a.lineStyle((6 + k * 2) * w, 0x2a2a2a, 1).lineBetween(x, y, ex, y);
+    const n = Math.max(w < 1 ? 4 : 1, Math.round(8 * len / 128)); // red and white stripes
     for (let i = 0; i < n; i++) {
-      a.lineStyle(4 + b.k * 2, i % 2 ? 0xf2f2f2 : 0xd0302a, 1).lineBetween(x + len * i / n, y, x + len * (i + 1) / n, y);
+      a.lineStyle((4 + k * 2) * w, i % 2 ? 0xf2f2f2 : 0xd0302a, 1).lineBetween(x + len * i / n, y, x + len * (i + 1) / n, y);
     }
-    a.fillStyle(0x3a3a3a, 1).fillCircle(x - 9, y, 4.5);                                  // counterweight
-    a.fillStyle(0x222222, 1).fillRect(x - 6, y - 6, 12, 12);                             // post
-    a.fillStyle(b.blocking ? 0xff4a3a : 0x6aff5a, 1).fillCircle(x, y, 3);                // lamp on the post
+    a.fillStyle(0x3a3a3a, 1).fillCircle(x - 9 * w, y, 4.5 * w);                           // counterweight
+    a.fillStyle(0x222222, 1).fillRect(x - 6 * w, y - 6 * w, 12 * w, 12 * w);              // post
+    a.fillStyle(closedLamp ? 0xff4a3a : 0x6aff5a, 1).fillCircle(x, y, 3 * w);             // lamp on the post
   }
 
-  /** Booth closed: a red lamp on the booth and a rope across the path at the stop line. Open: green lamp. */
+  /** The road boom across the vehicle gate. */
+  private drawBarrier(a: Phaser.GameObjects.Graphics) {
+    this.drawBoom(a, PIVOT.x, PIVOT.y, ARM_LEN, this.barrier.k, this.barrier.blocking);
+  }
+
+  /** The booth's lamp, and the footpath gate at the stop line that swings down when the booth is closed. */
   private drawBoothState(a: Phaser.GameObjects.Graphics) {
-    const closed = this.checkpoint.closed;
-    const lx = (BOOTH_X + 1) * TS - 5, ly = BOOTH_Y * TS + 5;
+    const cp = this.checkpoint;
+    const lx = BOOTH_X * TS + 7, ly = BOOTH_Y * TS + 7; // top-left corner, clear of the footpath gate post
     a.fillStyle(0x000000, 0.5).fillCircle(lx, ly, 4.5);
-    a.fillStyle(closed ? 0xff3a2a : 0x5aff4a, 1).fillCircle(lx, ly, 3.2);
-    if (closed) {
-      const y = STOP_LINE_Y * TS + 2, x0 = FOOT_X * TS - 1, x1 = (FOOT_X + 1) * TS - 2;
-      a.fillStyle(0x333333, 1).fillRect(x0 - 2, y - 3, 4, 6).fillRect(x1 - 2, y - 3, 4, 6);
-      for (let i = 0; i < 6; i++) {
-        const t0 = i / 6, t1 = (i + 1) / 6;
-        a.lineStyle(2.5, i % 2 ? 0xf2f2f2 : 0xd0302a, 1).lineBetween(x0 + (x1 - x0) * t0, y, x0 + (x1 - x0) * t1, y);
-      }
-    }
+    a.fillStyle(cp.closed ? 0xff3a2a : 0x5aff4a, 1).fillCircle(lx, ly, 3.2);
+    this.drawBoom(a, FOOT_GATE.x, FOOT_GATE.y, FOOT_GATE.len, cp.gateK, cp.closed, 0.6);
   }
 
   /** Paperwork in hand and a progress bar over the traveller being checked; a tick when they are cleared. */
@@ -332,7 +330,6 @@ export class GameScene extends Phaser.Scene {
     for (const r of updateCheckpoint(this.checkpoint, this.units, dt)) {
       const u = this.units.find(x => x.id === r.id);
       if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: r.admit });
-      if (!r.admit) this.hud.toast(`Entry denied: ${travellerById(this.checkpoint, r.id)!.identity.passport.name}. ${r.reasons.join('. ')}.`);
     }
     const shots = updateCombat(this.combat, this.units, dt);
     updateUnits(this.units, dt);
@@ -410,7 +407,7 @@ export class GameScene extends Phaser.Scene {
       this.hudTimer = 0.08;
       this.hud.render(this.units, v, this.soldierState());
       const tr = this.inspecting !== null ? travellerById(this.checkpoint, this.inspecting) : undefined;
-      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr) : null);
+      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr) : null, tr ? itemsHtml(tr) : '');
     }
   }
 }

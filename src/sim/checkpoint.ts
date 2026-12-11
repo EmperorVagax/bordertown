@@ -4,7 +4,7 @@
  * different per person) and then walk on through the gate into town.
  * Pure game logic, no Phaser: the scene draws the booth, stop line and progress bar from this state.
  */
-import { TS, H, FOOT_X, BOOTH_X, BOOTH_Y, CHECK_Y, QUEUE_Y0 } from '../config';
+import { TS, H, FOOT_X, BOOTH_X, BOOTH_Y, CHECK_Y, QUEUE_Y0, STOP_LINE_Y } from '../config';
 import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
 import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
@@ -54,6 +54,7 @@ export interface Checkpoint {
   turnedBack: number;      // travellers sent back north (booth closed on them)
   denied: number;          // travellers refused entry by the inspector
   closed: boolean;         // booth closed: nobody is called forward; the line waits
+  gateK: number;           // footpath gate at the stop line: 0 down (closed) .. 1 up; follows `closed`
   opts: CheckpointOptions;
   rnd: () => number;
 }
@@ -66,6 +67,10 @@ export const SPAWN_SPOT: Pt = { x: PATH_X, y: cellCenter(0) };
 export const EXIT_SPOT: Pt = { x: PATH_X, y: cellCenter(H - 1) };
 /** Where someone who is turned back heads: north, on the grass beside the path, past the people in line. */
 export const RETURN_SPOT: Pt = { x: cellCenter(BOOTH_X), y: cellCenter(0) };
+/** The small boom across the footpath at the stop line, hinged on the booth side (world px). */
+export const FOOT_GATE = { x: FOOT_X * TS + 1, y: STOP_LINE_Y * TS + 1, len: TS - 6 };
+export const FOOT_GATE_SWING = 0.8; // s for a full swing
+
 /** Waiting spot `i` in the line (0 = right behind the stop line). */
 export const queueSpot = (i: number): Pt => ({ x: PATH_X, y: cellCenter(QUEUE_Y0 - i) });
 
@@ -84,7 +89,7 @@ export function createCheckpoint(units: Unit[], opts: Partial<CheckpointOptions>
   const insp = makeUnit(nextId(units), 'inspector', INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 'inspector');
   insp.heading = 0; // faces the lane
   units.push(insp);
-  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, denied: 0, closed: false, opts: o, rnd };
+  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, denied: 0, closed: false, gateK: 1, opts: o, rnd };
 }
 
 /** Send `u` to `p` (re-plans only when the target changes, or when it got pushed off and stopped). */
@@ -114,6 +119,10 @@ function face(u: Unit, a: number, dt: number) {
 export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): CheckResult[] {
   const byId = new Map(units.map(u => [u.id, u]));
   const results: CheckResult[] = [];
+
+  // the footpath gate swings toward down (closed) or up (open)
+  const gs = dt / FOOT_GATE_SWING;
+  cp.gateK = cp.closed ? Math.max(0, cp.gateK - gs) : Math.min(1, cp.gateK + gs);
 
   // arrivals: one at a time from the north edge, while there is room in the line
   cp.spawnT -= dt;
