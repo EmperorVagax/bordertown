@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { WORLD_W, WORLD_H } from '../config';
-import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, onMap, freeSeats, type Unit } from '../sim/units';
+import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
 import { renderTerrain, renderPersonSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { View } from '../input/view';
@@ -50,8 +50,9 @@ export class GameScene extends Phaser.Scene {
     this.view.resize(this.scale.width, this.scale.height);
     this.view.maxZoom = 2.5 * DPR;
     this.view.zoom = 1.15 * DPR;
-    const cx = this.units.reduce((a, u) => a + u.x, 0) / this.units.length;
-    const cy = this.units.reduce((a, u) => a + u.y, 0) / this.units.length;
+    const mine = this.units.filter(isControllable);
+    const cx = mine.reduce((a, u) => a + u.x, 0) / mine.length;
+    const cy = mine.reduce((a, u) => a + u.y, 0) / mine.length;
     this.view.centerOn(cx, cy - 60);
 
     this.hud = new Hud(terrain);

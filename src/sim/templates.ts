@@ -29,6 +29,7 @@ export interface MoverTemplate {
   stride: number;       // world px covered per footstep
   gait: number;         // 0..1 how much speed pulses with each step (0 = smooth)
   dust: boolean;        // kicks up dust when stepping
+  controllable: boolean; // the player can select and order it (false for townsfolk going about their day)
   sprite: Sprite;
 }
 
@@ -45,6 +46,7 @@ export const PERSON_DEFAULTS: Omit<MoverTemplate, 'name' | 'sprite'> = {
   stride: 15,
   gait: 0.32,
   dust: true,
+  controllable: true,
 };
 
 export const DEFAULT_PALETTE: PersonPalette = {
@@ -67,7 +69,7 @@ export function personTemplate(
 export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { name: string }): MoverTemplate {
   return {
     r: 14, speed: 170, hp: 180, steer: 'drive', turnRate: 3.8, accel: 75, brake: 120, seats: 4, startTime: 0.7,
-    stride: 20, gait: 0, dust: false,
+    stride: 20, gait: 0, dust: false, controllable: true,
     ...o, sprite: { kind: 'vehicle' },
   };
 }
@@ -75,6 +77,11 @@ export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { na
 export const TYPES = {
   ranger: personTemplate({ name: 'Ranger' }),
   jeep: vehicleTemplate({ name: 'Jeep' }),
+  // townsfolk: unarmed, plain clothes, stroll slower than a ranger, not under the player's command
+  citizen: personTemplate({
+    name: 'Citizen', speed: 38, stride: 12, controllable: false,
+    palette: { outline: '#4a3f36', jacket: '#a8825a', hat: '#4b3526', skin: '#c99a76', gear: null },
+  }),
 } satisfies Record<string, MoverTemplate>;
 
 export type UnitType = keyof typeof TYPES;

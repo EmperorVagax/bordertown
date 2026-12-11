@@ -61,7 +61,7 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
     g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(px + 2, py + 2, w - 4, 7);
     g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 1;
     g.beginPath(); g.moveTo(px + w / 2, py + 2); g.lineTo(px + w / 2, py + h - 2); g.stroke();
-    if (b.label) {
+    if (b.label && b.showLabel) {
       g.fillStyle = 'rgba(255,255,255,.9)'; g.font = 'bold 12px system-ui,sans-serif';
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(b.label, px + w / 2, py + h / 2);
