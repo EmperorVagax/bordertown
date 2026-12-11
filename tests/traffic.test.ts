@@ -11,6 +11,7 @@ import { carAdmitted, PRICES } from '../src/economy/income';
 import { createCheckpoint, DEFAULT_OPTIONS } from '../src/sim/checkpoint';
 import { TS, BARRIER_Y, H, HUT_X, HUT_Y, CAR_STOP_Y, CAR_LANE_X, SLIDE_Y } from '../src/config';
 import { isBlockedCell } from '../src/world/map';
+import { findPath } from '../src/sim/pathfinding';
 import { TYPES } from '../src/sim/templates';
 
 const DT = 1 / 60;
@@ -215,6 +216,18 @@ describe('cars at the checkpoint', () => {
     run(units, t, road, 200, () => t.gone.has(b.id));
     expect(t.gone.has(a.id)).toBe(true);
     expect(t.gone.has(b.id)).toBe(true);
+  });
+
+  it('a closed gate can\'t be driven round: no vehicle path from between the wall and the gate into town', () => {
+    const { units, t, road } = setup(false);
+    const from = { x: CAR_LANE_X, y: (SLIDE_Y - 1) * TS };      // past the barrier, short of the gate
+    for (const r of [TYPES.carA.r, TYPES.jeep.r])
+      expect(findPath(from.x, from.y, r, CAR_LANE_X, (H - 1) * TS, 'vehicle')).toBeNull();
+    for (const r of [TYPES.carA.r, TYPES.jeep.r])                // nor from town up to the wall
+      expect(findPath(CAR_LANE_X, (H - 1) * TS, r, from.x, from.y, 'vehicle')).toBeNull();
+    toggleRoadGate(road.gate, units);
+    run(units, t, road, 3);
+    expect(findPath(from.x, from.y, TYPES.carA.r, CAR_LANE_X, (H - 1) * TS, 'vehicle')).not.toBeNull();
   });
 
   it('the gate won\'t close on a car driving through it', () => {
