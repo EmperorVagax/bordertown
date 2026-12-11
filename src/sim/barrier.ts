@@ -13,6 +13,7 @@ export interface Barrier {
   open: boolean;    // where it is heading: up (open) or down (closed)
   k: number;        // 0 = down across the road .. 1 = fully up
   blocking: boolean; // currently closed to vehicles
+  paths: boolean;    // whether `blocking` also closes its cells to vehicle pathfinding (see createBarrier)
 }
 
 export const SWING_TIME = 1.1; // s for a full swing
@@ -29,16 +30,20 @@ export const ARM_LEN = (GATE_X1 + 1 - GATE_X0) * TS;
  */
 export const reach = (b: Barrier) => Math.max(8, ARM_LEN * Math.cos(b.k * (Math.PI / 2)));
 
-export function createBarrier(open = true): Barrier {
-  const b: Barrier = { open, k: open ? 1 : 0, blocking: !open };
-  setVehicleBlock(GATE_CELLS, !open); // set either way: a new barrier owns the gate row
+/**
+ * `paths` false: an automatic boom that only shows and signals (the road's sliding gate is what really
+ * stops vehicles; the boom lifts by itself for whatever is let through).
+ */
+export function createBarrier(open = true, paths = true): Barrier {
+  const b: Barrier = { open, k: open ? 1 : 0, blocking: !open, paths };
+  setVehicleBlock(GATE_CELLS, paths && !open); // set either way: a new barrier owns the gate row
   return b;
 }
 
 function setBlocking(b: Barrier, on: boolean) {
   if (b.blocking === on) return;
   b.blocking = on;
-  setVehicleBlock(GATE_CELLS, on);
+  if (b.paths) setVehicleBlock(GATE_CELLS, on);
 }
 
 /** A vehicle standing in (or poking into) the gate row: the arm can't come down on it. */

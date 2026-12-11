@@ -8,20 +8,23 @@
  *      papers and progress as a traveller on foot);
  *   2. search: the customs guard walks once around the car with an under-vehicle mirror; the loop
  *      itself is the progress.
- * Then, if the barrier is up, the car drives on into town and off the map. Only the player raises or
- * lowers the barrier: while it is down, cleared cars wait in the stopping zone and the rest queue.
- * Cars queue behind each other. For now cars only come from the debug menu, and none are refused:
+ * Then the boom barrier lifts by itself, the car drives on into town and off the map, and the boom drops
+ * again. The player's control is the sliding gate north of the stopping zone (src/sim/roadGate.ts):
+ * closed, new cars queue behind it, while a car already in the zone is still dealt with.
+ * Cars queue behind each other. They turn up by themselves, far less often than people on foot (and
+ * from the debug menu). None are refused yet:
  * see `decideCar` for the hook.
  * Pure logic, no Phaser.
  */
-import { TS, H, CAR_LANE_X, CAR_STOP_Y, ROAD_POST_X, BARRIER_Y, HUT_X, HUT_Y } from '../config';
+import { TS, H, CAR_LANE_X, CAR_STOP_Y, ROAD_POST_X, BARRIER_Y, HUT_X, HUT_Y, GATE_X0, GATE_X1, SLIDE_Y } from '../config';
 import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
-import { makeUnit, nextId, CAR_TYPES, TRAVELLER_TYPES, type Unit } from './units';
+import { makeUnit, nextId, isVehicle, onMap, CAR_TYPES, TRAVELLER_TYPES, type Unit } from './units';
 import { walkTo, standing, face, type Traveller } from './checkpoint';
 import { generateIdentity, DEFAULT_PAPERS, GAME_DATE, type GameDate, type PapersOptions } from './papers';
 import { inspect, type Verdict } from './inspection';
-import type { Barrier } from './barrier';
+import { toggleBarrier, type Barrier } from './barrier';
+import type { RoadGate } from './roadGate';
 
 export type CarPhase = 'approach' | 'papers' | 'search' | 'release' | 'leaving';
 
@@ -35,16 +38,19 @@ export interface Car {
   loop: Pt[];            // the guard's walk around this car (world px), set when the search starts
   walked: number;        // px of the loop walked so far
   replan: number;        // s until the car may re-plan toward its slot
+  held: boolean;         // waiting behind the closed sliding gate
 }
 
 export interface TrafficOptions {
   maxCars: number;               // queue length on the road
+  spawnEvery: [number, number] | null; // s between cars arriving by themselves (null: only from the debug menu)
   checkTime: [number, number];   // s to read the driver's papers
   papers: PapersOptions;         // drivers' papers (valid for now: cars can't be refused yet)
   today: GameDate;
 }
 export const DEFAULT_TRAFFIC: TrafficOptions = {
-  maxCars: 3, checkTime: [3, 6], papers: { ...DEFAULT_PAPERS, expiredChance: 0 }, today: GAME_DATE,
+  // cars come far less often than people on foot (they arrive every 6 to 28 s, see checkpoint.ts)
+  maxCars: 3, spawnEvery: [45, 120], checkTime: [3, 6], papers: { ...DEFAULT_PAPERS, expiredChance: 0 }, today: GAME_DATE,
 };
 
 /** Where a road staffer is relative to their hut: sitting in it, on the way out or in, or out on the verge. */
@@ -59,6 +65,7 @@ export interface Traffic {
   officerNav: StaffNav;
   guardNav: StaffNav;
   passed: number;                 // cars let through
+  spawnT: number;                 // s until the next car arrives by itself
   lastId: number;                 // ids handed out so far: a departed car's id is never reused
   opts: TrafficOptions;
   rnd: () => number;
@@ -67,7 +74,7 @@ export interface Traffic {
 export const CAR_SPAWN: Pt = { x: CAR_LANE_X, y: cellCenter(0) };
 export const CAR_EXIT: Pt = { x: CAR_LANE_X, y: cellCenter(H - 1) };
 export const OFFICER_POST: Pt = { x: cellCenter(ROAD_POST_X), y: cellCenter(BARRIER_Y - 2) };
-export const GUARD_POST: Pt = { x: cellCenter(ROAD_POST_X), y: cellCenter(BARRIER_Y - 3) };
+export const GUARD_POST: Pt = { x: cellCenter(ROAD_POST_X), y: cellCenter(BARRIER_Y - 1) }; // clear of the gate's pocket
 /** The hut: two chairs inside, and the doorway in its west wall (just inside, and just outside on the verge). */
 export const OFFICER_SEAT: Pt = { x: HUT_X * TS + 36, y: HUT_Y * TS + 16 };
 export const GUARD_SEAT: Pt = { x: HUT_X * TS + 36, y: HUT_Y * TS + 48 };
@@ -76,8 +83,12 @@ export const HUT_DOOR_OUT: Pt = { x: HUT_X * TS - 14, y: HUT_Y * TS + 32 };
 /** The staff come out once an incoming car is this far down the road (about halfway to the stopping zone). */
 export const ALERT_Y = CAR_STOP_Y / 2;
 const CAR_GAP = 64;  // px between queued cars
-/** Where the car in queue place `i` stops (0 = the stopping zone). */
-export const carSlot = (i: number): Pt => ({ x: CAR_LANE_X, y: CAR_STOP_Y - i * CAR_GAP });
+/** Where the front car waits behind the sliding gate. */
+export const HOLD_Y = SLIDE_Y * TS - 22;
+/** Where the car in queue place `i` stops: 0 = the stopping zone, the rest north of the sliding gate. */
+export const carSlot = (i: number): Pt => ({ x: CAR_LANE_X, y: i === 0 ? CAR_STOP_Y : HOLD_Y - (i - 1) * CAR_GAP });
+/** Still north of the sliding gate (not yet through it). */
+const northOfGate = (car: Unit) => car.y < (SLIDE_Y + 1) * TS;
 /** The painted stopping zone (world px). */
 export const STOP_ZONE = { x0: CAR_LANE_X - 26, x1: CAR_LANE_X + 26, y0: CAR_STOP_Y - 30, y1: CAR_STOP_Y + 26 };
 
@@ -89,8 +100,10 @@ export function createTraffic(units: Unit[], opts: Partial<TrafficOptions> = {},
   officer.heading = Math.PI; units.push(officer);
   const guard = makeUnit(nextId(units), 'customs', GUARD_SEAT.x, GUARD_SEAT.y, 'officer');
   guard.heading = Math.PI; units.push(guard);
+  const o = { ...DEFAULT_TRAFFIC, ...opts };
   return { cars: [], gone: new Map(), officerId: officer.id, guardId: guard.id, officerNav: { target: null, retry: 0, hut: 'in' },
-    guardNav: { target: null, retry: 0, hut: 'in' }, passed: 0, lastId: guard.id, opts: { ...DEFAULT_TRAFFIC, ...opts }, rnd };
+    guardNav: { target: null, retry: 0, hut: 'in' }, passed: 0, lastId: guard.id, opts: o, rnd,
+    spawnT: o.spawnEvery ? o.spawnEvery[0] / 2 + rnd() * o.spawnEvery[0] / 2 : 0 }; // the first car turns up a little sooner
 }
 
 /** A car drives in from the north (debug menu). Null when the road queue is full or the spawn is busy. */
@@ -105,7 +118,7 @@ export function spawnCar(t: Traffic, units: Unit[]): Car | null {
   const driver = makeUnit(newId(), dtype, car.x, car.y, 'motorist');
   driver.vehicle = car.id; car.crew = [driver.id]; units.push(driver);
   const rec: Car = {
-    id: car.id, driverId: driver.id, phase: 'approach', search: 0, slot: t.cars.length, loop: [], walked: 0, replan: 0,
+    id: car.id, driverId: driver.id, phase: 'approach', search: 0, slot: t.cars.length, loop: [], walked: 0, replan: 0, held: false,
     driver: { id: car.id, stage: 'queue', checkTime: between(t.rnd, t.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0,
       identity: generateIdentity(t.rnd, t.opts.today, t.opts.papers), seen: 0, outcome: null, reasons: [], behavior: 'normal' },
   };
@@ -177,15 +190,28 @@ export function decideCar(c: Car, today: GameDate): Verdict {
 
 export interface TrafficEvent { carId: number; kind: 'papersChecked' | 'searched' | 'passed' }
 
-export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, dt: number): TrafficEvent[] {
+/**
+ * One tick of the road. `gate` is the player's sliding gate: while it is closed, cars that are not yet
+ * through it queue behind it. `barrier` is the automatic boom: this lifts it for a cleared car (and for
+ * the player's own vehicles) and lowers it again once they are through.
+ */
+export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate: RoadGate, dt: number): TrafficEvent[] {
   const byId = new Map(units.map(u => [u.id, u]));
   const events: TrafficEvent[] = [];
+  // arrivals: now and then a car turns up by itself (try again shortly if the road is full or busy)
+  if (t.opts.spawnEvery) {
+    t.spawnT -= dt;
+    if (t.spawnT <= 0) t.spawnT = spawnCar(t, units) ? between(t.rnd, t.opts.spawnEvery) : 3;
+  }
   const officer = byId.get(t.officerId), guard = byId.get(t.guardId);
   let officerBusy = false, guardBusy = false;
 
   // queue places: everyone not yet released moves up
   const waiting = t.cars.filter(c => c.phase !== 'leaving'); // a cleared car waiting for the barrier still holds the zone
   waiting.forEach((c, i) => { c.slot = i; });
+  // the gate is shut and the zone beyond it is free: everyone north of it waits one place further back
+  const front = waiting[0] && byId.get(waiting[0].id);
+  const shift = gate.blocking && front && waiting[0].phase === 'approach' && northOfGate(front) ? 1 : 0;
 
   for (const c of t.cars) {
     const car = byId.get(c.id);
@@ -193,9 +219,11 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, dt: n
     c.replan -= dt;
     switch (c.phase) {
       case 'approach': {
-        const p = carSlot(c.slot);
+        const place = gate.blocking && northOfGate(car) ? c.slot + shift : c.slot; // 0 is past the gate
+        c.held = gate.blocking && northOfGate(car) && place === 1;
+        const p = carSlot(place);
         if (parked(car, p)) {
-          if (c.slot === 0) { c.phase = 'papers'; c.driver.stage = 'called'; }
+          if (place === 0) { c.phase = 'papers'; c.driver.stage = 'called'; }
         } else if (!car.path.length && car.speedNow < 1 && c.replan <= 0) { driveTo(car, p); c.replan = 1; }
         else if (car.path.length && Math.hypot(car.path[car.path.length - 1].x - p.x, car.path[car.path.length - 1].y - p.y) > 2) { driveTo(car, p); }
         break;
@@ -246,19 +274,15 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, dt: n
         break;
       }
       case 'release': {
-        // cleared, but only the player opens the barrier: wait in the stopping zone while it is down
-        if (barrier.blocking) break;
+        // cleared: the boom lifts by itself, and the car goes once it is fully up
+        if (barrier.blocking) { if (!barrier.open) toggleBarrier(barrier, units); break; }
         c.phase = 'leaving'; c.driver.stage = 'leaving';
         driveTo(car, CAR_EXIT);
-        if (c.driver.outcome !== 'admitted') {
-          c.driver.outcome = 'admitted'; t.passed++;
-          events.push({ carId: c.id, kind: 'passed' });
-        }
+        c.driver.outcome = 'admitted'; t.passed++;
+        events.push({ carId: c.id, kind: 'passed' });
         break;
       }
       case 'leaving': {
-        // the barrier came down before the car got through: back to waiting for it
-        if (barrier.blocking && car.y + car.r < BARRIER_Y * TS) { c.phase = 'release'; car.path = []; break; }
         if (!car.path.length && car.speedNow < 1 && c.replan <= 0) { driveTo(car, CAR_EXIT); c.replan = 1; }
         break;
       }
@@ -276,10 +300,11 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, dt: n
     }
   }
 
-  // staff with nothing to do go back to their posts and face the road
+  autoBarrier(t, units, barrier, byId);
+
   // staff with nothing to do: out at their posts facing the road while a car is coming (once it is about
   // halfway down) or waiting in the zone, otherwise back inside the hut on their chairs
-  const alert = t.cars.some(c => c.phase !== 'leaving' && (c.phase !== 'approach' || (byId.get(c.id)?.y ?? 0) >= ALERT_Y));
+  const alert = t.cars.some(c => c.phase !== 'leaving' && (c.phase !== 'approach' || (!c.held && (byId.get(c.id)?.y ?? 0) >= ALERT_Y)));
   const idle = (u: Unit | undefined, nav: StaffNav, post: Pt, seat: Pt) => {
     if (!u) return;
     if (!alert) return staffHome(u, nav, seat, dt);
@@ -288,6 +313,23 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, dt: n
   if (!officerBusy) idle(officer, t.officerNav, OFFICER_POST, OFFICER_SEAT);
   if (!guardBusy) idle(guard, t.guardNav, GUARD_POST, GUARD_SEAT);
   return events;
+}
+
+/** The boom's reach for the player's own vehicles: about five cells either side of it, across the road. */
+const BOOM_NEAR = { x0: GATE_X0 * TS - 16, x1: (GATE_X1 + 1) * TS + 16, y0: (BARRIER_Y - 5) * TS, y1: (BARRIER_Y + 6) * TS };
+const inBox = (u: Unit, b: typeof BOOM_NEAR) => u.x > b.x0 && u.x < b.x1 && u.y > b.y0 && u.y < b.y1;
+
+/**
+ * The boom runs itself: down by default, up while a cleared car is going through or one of the player's
+ * vehicles is driving for the gate, and down again once they are clear (it won't come down on anyone).
+ */
+function autoBarrier(t: Traffic, units: Unit[], barrier: Barrier, byId: Map<number, Unit>) {
+  const clearY = (BARRIER_Y + 1) * TS + 8;
+  const want = t.cars.some(c => {
+    const car = byId.get(c.id);
+    return car && (c.phase === 'release' || c.phase === 'leaving') && car.y - car.r < clearY;
+  }) || units.some(u => isVehicle(u) && onMap(u) && u.role !== 'motorist' && u.crew.length > 0 && (u.path.length > 0 || u.speedNow > 1) && inBox(u, BOOM_NEAR));
+  if (want !== barrier.open) toggleBarrier(barrier, units); // lowering is refused while a vehicle is under it: tried again next tick
 }
 
 /** Path length the guard still has to walk: to the next waypoint, then along the rest. */
@@ -304,10 +346,10 @@ export const carById = (t: Traffic, id: number): Car | undefined => t.cars.find(
 /** One line on where a car is in the checkpoint, for the info panel. */
 export function carStatus(c: Car): { text: string; tone: '' | 'good' | 'bad' } {
   switch (c.phase) {
-    case 'approach': return { text: c.slot === 0 ? 'Driving up to the stopping zone' : `Queuing on the road, ${c.slot + 1}${['st', 'nd', 'rd'][c.slot] ?? 'th'} in line`, tone: '' };
+    case 'approach': return c.held ? { text: 'Waiting at the closed gate', tone: '' } : { text: c.slot === 0 ? 'Driving up to the stopping zone' : `Queuing on the road, ${c.slot + 1}${['st', 'nd', 'rd'][c.slot] ?? 'th'} in line`, tone: '' };
     case 'papers': return { text: c.driver.checkT > 0 ? `Driver's papers being checked: ${Math.round(c.driver.seen * 100)}%` : 'Officer walking to the driver\'s window', tone: '' };
     case 'search': return { text: `Car being searched: ${Math.round(c.search * 100)}%`, tone: '' };
-    case 'release': return { text: 'Cleared: waiting for the barrier to open', tone: 'good' };
+    case 'release': return { text: 'Cleared: the barrier is going up', tone: 'good' };
     case 'leaving': return c.driver.stage === 'gone' ? { text: 'Drove into Halvik', tone: 'good' } : { text: 'Cleared: driving into Halvik', tone: 'good' };
   }
 }

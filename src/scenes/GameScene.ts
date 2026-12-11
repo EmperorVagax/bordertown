@@ -6,7 +6,8 @@ import { TYPES } from '../sim/templates';
 import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { personHtml, itemsHtml } from '../ui/personPanel';
 import { createTraffic, updateTraffic, carById, carStatus, STOP_ZONE, type Traffic } from '../sim/traffic';
-import { createBarrier, updateBarrier, toggleBarrier, hitBarrier, reach as barrierReach, PIVOT, ARM_LEN, type Barrier } from '../sim/barrier';
+import { createBarrier, updateBarrier, reach as barrierReach, PIVOT, ARM_LEN, type Barrier } from '../sim/barrier';
+import { createRoadGate, updateRoadGate, toggleRoadGate, hitRoadGate, RAIL, PANEL_LEN, type RoadGate } from '../sim/roadGate';
 import { TS, BOOTH_X, BOOTH_Y } from '../config';
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
@@ -18,7 +19,7 @@ import { weaponOf } from '../combat/weapons';
 import { CombatLayer } from './CombatLayer';
 import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact } from '../economy/economy';
-import { travellerAdmitted } from '../economy/income';
+import { travellerAdmitted, carAdmitted } from '../economy/income';
 import { DebugMenu } from '../debug/debugMenu';
 import { createPrison, cellDoorLine, cellAt, cellOf } from '../prison/prison';
 import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '../prison/actions';
@@ -45,7 +46,8 @@ const MAX_SMOKE = 300;
 export class GameScene extends Phaser.Scene {
   units: Unit[] = createUnits();
   checkpoint: Checkpoint = createCheckpoint(this.units);
-  barrier: Barrier = createBarrier(true); // road gate starts open
+  barrier: Barrier = createBarrier(false, false); // automatic boom: down, lifts by itself for whatever is let through
+  roadGate: RoadGate = createRoadGate(true);      // the player's sliding gate across the road, starts open
   traffic: Traffic = createTraffic(this.units); // cars at the road checkpoint (debug spawns only for now)
   private inspecting: number | null = null; // traveller shown in the info panel
   private radial!: RadialMenu;
@@ -106,7 +108,7 @@ export class GameScene extends Phaser.Scene {
     this.hud = new Hud(terrain);
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
-      (x, y, pad) => this.pickTraveller(x, y, pad) ?? (hitBarrier(this.barrier, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null)
+      (x, y, pad) => this.pickTraveller(x, y, pad) ?? (hitRoadGate(this.roadGate, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null)
         ?? (cellAt(this.detention.prison, x, y) ? `cell:${cellAt(this.detention.prison, x, y)!.index}` : null),
       name => (name === 'barrier' ? this.toggleGate() : name === 'booth' ? this.toggleBooth()
         : name.startsWith('cell:') ? this.openCell(Number(name.split(':')[1])) : this.inspectPerson(Number(name.split(':')[1]))),
@@ -117,7 +119,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.onPersonClose = () => { this.inspecting = null; this.radial.close(); };
     this.radial = new RadialMenu(m => this.hud.toast(m));
     this.radial.onClose = () => { this.radialFor = null; };
-    this.hud.setGate(!this.barrier.open);
+    this.hud.setGate(!this.roadGate.open);
     this.hud.setFunds(this.economy.funds);
     onTransaction(this.economy, tx => this.hud.setFunds(tx.balance, tx.amount));
     this.moneyLayer = new MoneyLayer(this, this.economy);
@@ -130,6 +132,8 @@ export class GameScene extends Phaser.Scene {
     // the barrier arm is cover only while it lies across the road (COVER.barrier decides if it stops bullets)
     registerCover('barrier', () => this.barrier.k > 0.5 ? [] :
       [{ kind: 'barrier', rect: { x0: PIVOT.x, y0: PIVOT.y - 2, x1: PIVOT.x + barrierReach(this.barrier), y1: PIVOT.y + 2 } }]);
+    // so is the sliding gate's panel, wherever it is on its rail
+    registerCover('roadgate', () => [{ kind: 'barrier', rect: { x0: RAIL.x0 + PANEL_LEN * this.roadGate.k, y0: RAIL.y - 3, x1: RAIL.x1 + PANEL_LEN * this.roadGate.k, y1: RAIL.y + 3 } }]);
     this.scale.on('resize', (s: Phaser.Structs.Size) => this.view.resize(s.width, s.height));
 
     const coarse = this.coarse = window.matchMedia('(pointer: coarse)').matches;
@@ -141,7 +145,7 @@ export class GameScene extends Phaser.Scene {
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, traffic: this.traffic, combat: this.combat, detention: this.detention, economy: this.economy, cleanup: this.cleanup, blood: this.blood, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, roadGate: this.roadGate, traffic: this.traffic, combat: this.combat, detention: this.detention, economy: this.economy, cleanup: this.cleanup, blood: this.blood, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
   }
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
@@ -270,12 +274,12 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Raise or lower the road barrier (vehicles only). */
+  /** Slide the road's metal gate shut or open: the player's stop for new cars (the boom runs itself). */
   private toggleGate() {
-    const r = toggleBarrier(this.barrier, this.units);
-    if (r === 'blocked') { this.hud.toast('A vehicle is in the gate. Move it out before lowering the barrier.'); return; }
+    const r = toggleRoadGate(this.roadGate, this.units);
+    if (r === 'blocked') { this.hud.toast('A vehicle is in the gateway. Wait until it is through before closing the gate.'); return; }
     this.hud.setGate(r === 'closing');
-    this.hud.toast(r === 'closing' ? 'Barrier down: vehicles can\'t cross. People on foot still can.' : 'Barrier going up: the road is open to vehicles.');
+    this.hud.toast(r === 'closing' ? 'Gate closing: no new vehicles get through. A car already at the checkpoint is still dealt with.' : 'Gate opening: cars can drive up to the checkpoint again.');
   }
 
   /** Close or reopen the foot checkpoint at the booth. */
@@ -307,6 +311,23 @@ export class GameScene extends Phaser.Scene {
   /** The road boom across the vehicle gate. */
   private drawBarrier(a: Phaser.GameObjects.Graphics) {
     this.drawBoom(a, PIVOT.x, PIVOT.y, ARM_LEN, this.barrier.k, this.barrier.blocking);
+    this.drawRoadGate(a);
+  }
+
+  /**
+   * The sliding metal gate: a rail across the road and on into its pocket on the east verge, and a
+   * barred steel panel that runs along it (k = 0 shut across the road .. 1 slid aside).
+   */
+  private drawRoadGate(a: Phaser.GameObjects.Graphics) {
+    const g = this.roadGate, y = RAIL.y, x0 = RAIL.x0 + PANEL_LEN * g.k, x1 = x0 + PANEL_LEN, h = 7;
+    a.fillStyle(0x1c1d1e, 0.85).fillRect(RAIL.x0 - 6, y - 1, PANEL_LEN * 2 + 12, 2);            // rail
+    a.fillStyle(0x000000, 0.25).fillRect(x0 + 3, y - h / 2 + 4, PANEL_LEN, h);                    // shadow
+    a.fillStyle(0x5b6066, 1).fillRect(x0, y - h / 2, PANEL_LEN, h);                               // frame
+    a.fillStyle(0x8d939a, 1).fillRect(x0 + 1.5, y - h / 2 + 1.5, PANEL_LEN - 3, h - 3);
+    for (let x = x0 + 8; x < x1 - 4; x += 8) a.fillStyle(0x4a4e53, 1).fillRect(x, y - h / 2 + 1, 2, h - 2); // bars
+    a.fillStyle(0xe0b020, 1).fillRect(x0, y - h / 2, 4, h);                                       // yellow leading edge
+    for (const px of [RAIL.x0 - 6, RAIL.x1 + 2]) a.fillStyle(0x2a2a2a, 1).fillRect(px, y - 6, 6, 12); // posts
+    a.fillStyle(g.blocking ? 0xff4a3a : 0x6aff5a, 1).fillCircle(RAIL.x0 - 3, y, 2.6);             // lamp on the west post
   }
 
   /** The staff gate: two posts and a barred metal leaf that swings open (inward, to the south) for staff. */
@@ -584,6 +605,7 @@ export class GameScene extends Phaser.Scene {
     const dt = Math.min(0.05, delta / 1000);
     this.controls.update(dt);
     updateBarrier(this.barrier, this.units, dt);
+    updateRoadGate(this.roadGate, this.units, dt);
     tickEconomy(this.economy, dt);
     for (const r of updateCheckpoint(this.checkpoint, this.units, dt)) {
       if (r.admit) { this.travellerAdmitted(r.id); continue; }
@@ -595,7 +617,11 @@ export class GameScene extends Phaser.Scene {
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
     this.onCleanupEvents(updateCleanup(this.cleanup, this.units, this.blood, dt, { idle: this.idle }));
     if (!this.controls.placing) this.hud.setCleanup(this.cleanup.jobs.length ? 'out' : 'ready');
-    updateTraffic(this.traffic, this.units, this.barrier, dt);
+    for (const e of updateTraffic(this.traffic, this.units, this.barrier, this.roadGate, dt)) {
+      if (e.kind !== 'passed') continue;
+      const car = this.units.find(u => u.id === e.carId); // cleared: entry fee, "+$4" over the car
+      carAdmitted(this.economy, car ? { x: car.x, y: car.y - car.r - 6 } : null);
+    }
     updateUnits(this.units, dt);
     updateStaffGate(this.staffGate, this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);

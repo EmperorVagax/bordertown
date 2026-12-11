@@ -144,18 +144,20 @@ their head and walks back north to their own country. A mismatched photo is show
 anything yet. Passport fields live in `src/sim/papers.ts`, item kinds in `ITEM_KINDS`, rules in `RULES`.
 
 ### Barrier and booth controls
-- **Road barrier**: a boom across the road at the gate. Tap it, press the **Close/Open** button, or press **G**.
-  Down, it stops vehicles; people on foot duck under it. It won't come down on a vehicle standing in the
-  gate, and vehicles already driving for the gate stop short and re-plan. The footpath's wall gap is
-  always too narrow for vehicles. (Cells can be closed to vehicles only: `setVehicleBlock` in
-  `src/world/map.ts`; pathfinding takes a `'foot' | 'vehicle'` layer.) Logic: `src/sim/barrier.ts`.
+- **Road barrier**: a boom across the road at the gate. It runs itself and can't be tapped: down by
+  default, it lifts for a cleared car or for your own vehicles driving for the gate, and drops again
+  once they are through (never onto a vehicle). The real stop for vehicles is the sliding gate (see
+  *Cars at the road checkpoint*). The footpath's wall gap is always too narrow for vehicles. (Cells can
+  be closed to vehicles only: `setVehicleBlock` in `src/world/map.ts`; pathfinding takes a
+  `'foot' | 'vehicle'` layer.) Logic: `src/sim/barrier.ts`.
 - **Booth**: tap it (or press **B**) to close or open the foot checkpoint. Closing it during a check
   cancels the check and sends that traveller back north to their own country. The rest of the line
   waits behind a small striped gate across the footpath, which swings down at the stop line when you
   close the booth and back up when you open it. A lamp on the booth shows its state.
 
-### Cars at the road checkpoint (debug only for now)
-Migrants can also arrive by car. For now a car only comes from the debug menu (**Spawn → Vehicle**).
+### Cars at the road checkpoint
+Migrants also arrive by car: now and then by themselves (every 45 to 120 s, far rarer than people on
+foot; `spawnEvery` in `DEFAULT_TRAFFIC`), and from the debug menu (**Spawn → Vehicle**).
 - The car drives south down the west lane with the same driving as the jeep (engine catches, slow
   pull-away, gentle braking) and stops in the yellow **stopping zone** just north of the barrier.
   Further cars queue behind it (up to 3). Migrants' cars show no seat dots (those are for your own vehicles).
@@ -168,9 +170,13 @@ Migrants can also arrive by car. For now a car only comes from the debug menu (*
   car to open the driver's panel.
 - A **customs guard** (green) then walks once round the car with an under-car mirror. His walk
   round the car is the search; a small bar over the car shows how far he has got.
-- When he is back at the driver's door the car is cleared. If the barrier is up it drives into town
-  and off the map. Only you open or close the barrier: while it is down, a cleared car waits in the
-  stopping zone and the cars behind it queue, until you open it.
+- When he is back at the driver's door the car is cleared and pays its **$4** entry fee (a "+$4" over
+  the car). The red and white **boom barrier** runs itself: it stays down, lifts for the cleared car,
+  and drops again once the car is through (it also lifts for your own vehicles driving for the gate).
+- The **sliding metal gate** across the road, just north of the stopping zone, is your control. Tap it,
+  press the **Close/Open** button, or press **G**. Closed, no new car gets past it: they queue behind
+  it, and the inspectors go back inside. A car already in the stopping zone is still checked and let
+  through. It won't slide shut on a car that is driving through it. Logic: `src/sim/roadGate.ts`.
 - No car is refused yet: drivers carry valid papers, and `decideCar` in `src/sim/traffic.ts` is the
   hook for turning cars back later. Logic: `src/sim/traffic.ts` (no Phaser), tests in
   `tests/traffic.test.ts`.

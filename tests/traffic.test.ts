@@ -1,31 +1,38 @@
-import { describe, it, expect } from 'vitest';
-import { updateUnits, type Unit } from '../src/sim/units';
+import { describe, it, expect, afterEach } from 'vitest';
+import { updateUnits, makeUnit, nextId, orderMove, type Unit } from '../src/sim/units';
 import { createTraffic, updateTraffic, spawnCar, carSlot, windowSpot, searchLoop, loopLength, decideCar, carById, carStatus,
-  STOP_ZONE, GUARD_POST, OFFICER_SEAT, GUARD_SEAT, HUT_DOOR_IN, ALERT_Y, type Traffic, type TrafficEvent } from '../src/sim/traffic';
-import { createBarrier, updateBarrier, toggleBarrier, type Barrier } from '../src/sim/barrier';
+  STOP_ZONE, GUARD_POST, DEFAULT_TRAFFIC, OFFICER_SEAT, GUARD_SEAT, HUT_DOOR_IN, ALERT_Y, type Traffic, type TrafficEvent } from '../src/sim/traffic';
+import { createBarrier, updateBarrier, removeBarrier, type Barrier } from '../src/sim/barrier';
+import { createRoadGate, updateRoadGate, toggleRoadGate, removeRoadGate, type RoadGate } from '../src/sim/roadGate';
 import { DEFAULT_PAPERS, GAME_DATE } from '../src/sim/papers';
 import { DEBUG_ACTIONS } from '../src/debug/actions';
 import { createEconomy } from '../src/economy/economy';
-import { createCheckpoint } from '../src/sim/checkpoint';
-import { TS, BARRIER_Y, H, HUT_X, HUT_Y, CAR_STOP_Y } from '../src/config';
+import { carAdmitted, PRICES } from '../src/economy/income';
+import { createCheckpoint, DEFAULT_OPTIONS } from '../src/sim/checkpoint';
+import { TS, BARRIER_Y, H, HUT_X, HUT_Y, CAR_STOP_Y, CAR_LANE_X, SLIDE_Y } from '../src/config';
 import { isBlockedCell } from '../src/world/map';
 import { TYPES } from '../src/sim/templates';
 
 const DT = 1 / 60;
 const lcg = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 
-function setup(open = true) {
+/** The road as the game sets it up: the automatic boom (down) and the player's sliding gate. */
+interface Road { barrier: Barrier; gate: RoadGate }
+let road: Road | null = null;
+afterEach(() => { if (road) { removeBarrier(road.barrier); removeRoadGate(road.gate); } road = null; });
+function setup(gateOpen = true) {
   const units: Unit[] = [];
-  const t = createTraffic(units, { checkTime: [2, 2] }, lcg(7));
-  const barrier = createBarrier(open);
-  return { units, t, barrier };
+  const t = createTraffic(units, { checkTime: [2, 2], spawnEvery: null }, lcg(7));
+  road = { barrier: createBarrier(false, false), gate: createRoadGate(gateOpen) };
+  return { units, t, road };
 }
 /** Step the road until `until` is true (or the time runs out); returns every event seen. */
-function run(units: Unit[], t: Traffic, barrier: Barrier, seconds: number, until?: () => boolean, each?: () => void) {
+function run(units: Unit[], t: Traffic, r: Road, seconds: number, until?: () => boolean, each?: () => void) {
   const events: TrafficEvent[] = [];
   for (let i = 0; i < Math.round(seconds / DT); i++) {
-    updateBarrier(barrier, units, DT);
-    events.push(...updateTraffic(t, units, barrier, DT));
+    updateBarrier(r.barrier, units, DT);
+    updateRoadGate(r.gate, units, DT);
+    events.push(...updateTraffic(t, units, r.barrier, r.gate, DT));
     updateUnits(units, DT);
     each?.();
     if (until?.()) break;
@@ -37,8 +44,8 @@ const inZone = (u: Unit) => u.x > STOP_ZONE.x0 && u.x < STOP_ZONE.x1 && u.y > ST
 
 describe('road checkpoint staff', () => {
   it('the officer and the customs guard sit in their hut while the road is quiet', () => {
-    const { units, t, barrier } = setup();
-    run(units, t, barrier, 5);
+    const { units, t, road } = setup();
+    run(units, t, road, 5);
     expect(unit(units, t.officerId)).toMatchObject({ x: OFFICER_SEAT.x, y: OFFICER_SEAT.y, role: 'officer' });
     expect(unit(units, t.guardId)).toMatchObject({ x: GUARD_SEAT.x, y: GUARD_SEAT.y, role: 'officer' });
     expect(t.officerNav.hut).toBe('in');
@@ -48,30 +55,30 @@ describe('road checkpoint staff', () => {
   });
 
   it('they come out when a car is about halfway down, stand ready, and only start once it has stopped', () => {
-    const { units, t, barrier } = setup();
+    const { units, t, road } = setup();
     const c = spawnCar(t, units)!;
     const car = unit(units, c.id), gd = unit(units, t.guardId);
     let leftAt = -1;
-    run(units, t, barrier, 30, () => t.officerNav.hut !== 'in', () => { leftAt = car.y; });
+    run(units, t, road, 30, () => t.officerNav.hut !== 'in', () => { leftAt = car.y; });
     expect(leftAt).toBeGreaterThanOrEqual(ALERT_Y - 20);
     expect(leftAt).toBeLessThan(CAR_STOP_Y);
-    run(units, t, barrier, 30, () => c.phase !== 'approach', () => {
+    run(units, t, road, 30, () => c.phase !== 'approach', () => {
       expect(c.driver.checkT).toBe(0); // nobody reads papers while the car is still moving
     });
     expect(c.phase).toBe('papers');
     expect(t.officerNav.hut).toBe('out');
     expect(t.guardNav.hut).toBe('out');
-    run(units, t, barrier, 2);
+    run(units, t, road, 3);
     expect(Math.hypot(gd.x - GUARD_POST.x, gd.y - GUARD_POST.y)).toBeLessThan(8); // standing ready for the search
   });
 
   it('once the road is clear again they walk back in through the door and sit down', () => {
-    const { units, t, barrier } = setup();
+    const { units, t, road } = setup();
     const c = spawnCar(t, units)!;
-    run(units, t, barrier, 120, () => c.phase === 'leaving');
+    run(units, t, road, 120, () => c.phase === 'leaving');
     const off = unit(units, t.officerId);
     const path: { x: number; y: number }[] = [];
-    run(units, t, barrier, 20, () => t.officerNav.hut === 'in' && t.guardNav.hut === 'in', () => path.push({ x: off.x, y: off.y }));
+    run(units, t, road, 20, () => t.officerNav.hut === 'in' && t.guardNav.hut === 'in', () => path.push({ x: off.x, y: off.y }));
     expect(t.officerNav.hut).toBe('in');
     expect(Math.hypot(off.x - OFFICER_SEAT.x, off.y - OFFICER_SEAT.y)).toBeLessThan(4);
     // he crossed the hut's west wall only at the doorway
@@ -83,12 +90,12 @@ describe('road checkpoint staff', () => {
 
 describe('cars at the checkpoint', () => {
   it('a car drives in with a driver at the wheel and stops in the stopping zone, north of the barrier', () => {
-    const { units, t, barrier } = setup();
+    const { units, t, road } = setup();
     const c = spawnCar(t, units)!;
     const car = unit(units, c.id), driver = unit(units, c.driverId);
     expect(car.crew).toEqual([driver.id]);
     expect(driver.vehicle).toBe(car.id);
-    run(units, t, barrier, 40, () => c.phase !== 'approach');
+    run(units, t, road, 40, () => c.phase !== 'approach');
     expect(c.phase).toBe('papers');
     expect(inZone(car)).toBe(true);
     expect(car.speedNow).toBeLessThan(1);
@@ -96,43 +103,43 @@ describe('cars at the checkpoint', () => {
   });
 
   it('drives with jeep physics: the engine starts first, then it speeds up gradually', () => {
-    const { units, t, barrier } = setup();
+    const { units, t, road } = setup();
     const c = spawnCar(t, units)!;
     const car = unit(units, c.id);
-    run(units, t, barrier, 0.1);
+    run(units, t, road, 0.1);
     expect(car.engine).toBe('starting');
     expect(car.speedNow).toBe(0);
     const speeds: number[] = [];
-    run(units, t, barrier, 4, undefined, () => speeds.push(car.speedNow));
+    run(units, t, road, 4, undefined, () => speeds.push(car.speedNow));
     const max = Math.max(...speeds);
     expect(max).toBeGreaterThan(20);
     for (let i = 1; i < speeds.length; i++) expect(speeds[i] - speeds[i - 1]).toBeLessThanOrEqual(TYPES[car.type].accel * DT + 1e-6);
   });
 
   it('the officer walks to the driver\'s window and reads the papers, with the same progress as on foot', () => {
-    const { units, t, barrier } = setup();
+    const { units, t, road } = setup();
     const c = spawnCar(t, units)!;
-    run(units, t, barrier, 40, () => c.driver.checkT > 0);
+    run(units, t, road, 40, () => c.driver.checkT > 0);
     const off = unit(units, t.officerId), car = unit(units, c.id);
     const w = windowSpot(car);
     expect(Math.hypot(off.x - w.x, off.y - w.y)).toBeLessThan(8);
     expect(off.x).toBeGreaterThan(car.x); // the driver's side of a southbound car
     expect(c.driver.stage).toBe('checking');
     const seen: number[] = [];
-    run(units, t, barrier, 10, () => c.phase !== 'papers', () => seen.push(c.driver.seen));
+    run(units, t, road, 10, () => c.phase !== 'papers', () => seen.push(c.driver.seen));
     expect(seen.every((s, i) => i === 0 || s >= seen[i - 1])).toBe(true);
     expect(c.driver.seen).toBe(1);
     expect(c.phase).toBe('search');
   });
 
   it('the guard walks once round the car with the mirror; the loop is the progress, 0 to 1', () => {
-    const { units, t, barrier } = setup();
+    const { units, t, road } = setup();
     const c = spawnCar(t, units)!;
-    run(units, t, barrier, 60, () => c.phase === 'search');
+    run(units, t, road, 60, () => c.phase === 'search');
     const car = unit(units, c.id), guard = unit(units, t.guardId);
     const k: number[] = [];
     const angles: number[] = [];
-    run(units, t, barrier, 40, () => c.phase !== 'search', () => {
+    run(units, t, road, 40, () => c.phase !== 'search', () => {
       k.push(c.search);
       if (c.search > 0) angles.push(Math.atan2(guard.y - car.y, guard.x - car.x));
     });
@@ -147,9 +154,9 @@ describe('cars at the checkpoint', () => {
   });
 
   it('once searched, the car drives through into town and off the map', () => {
-    const { units, t, barrier } = setup();
+    const { units, t, road } = setup();
     const c = spawnCar(t, units)!;
-    const ev = run(units, t, barrier, 120, () => t.gone.has(c.id));
+    const ev = run(units, t, road, 120, () => t.gone.has(c.id));
     expect(ev.filter(e => e.carId === c.id).map(e => e.kind)).toEqual(['papersChecked', 'searched', 'passed']);
     expect(units.find(u => u.id === c.id || u.id === c.driverId)).toBeUndefined();
     expect(t.passed).toBe(1);
@@ -157,62 +164,97 @@ describe('cars at the checkpoint', () => {
     expect(carStatus(carById(t, c.id)!).text).toMatch(/Halvik/);
   });
 
-  it('with the barrier down, a cleared car waits in the stopping zone until the player opens it', () => {
-    const { units, t, barrier } = setup(false);
-    const a = spawnCar(t, units)!;
-    run(units, t, barrier, 60, () => a.phase === 'release');
-    const b = spawnCar(t, units)!;
-    run(units, t, barrier, 30);
-    expect(barrier.open).toBe(false); // nobody but the player touches it
-    expect(a.phase).toBe('release');
-    expect(carStatus(a).text).toMatch(/waiting for the barrier/);
-    expect(inZone(unit(units, a.id))).toBe(true);
-    expect(b.phase).toBe('approach'); // queued behind
-    expect(t.passed).toBe(0);
-    toggleBarrier(barrier, units);
-    run(units, t, barrier, 60, () => t.gone.has(a.id));
-    expect(t.gone.has(a.id)).toBe(true);
-    expect(barrier.open).toBe(true); // stays up: not lowered behind the car
-    expect(t.passed).toBe(1);
+  it('the boom is down by default, lifts by itself for the cleared car, and drops again behind it', () => {
+    const { units, t, road } = setup();
+    const c = spawnCar(t, units)!;
+    run(units, t, road, 60, () => c.phase === 'release', () => {
+      if (c.phase !== 'release') expect(road.barrier.open).toBe(false); // down while the car is being checked
+    });
+    run(units, t, road, 5, () => road.barrier.open);
+    expect(road.barrier.open).toBe(true);
+    let past = false;
+    run(units, t, road, 30, () => !road.barrier.open, () => { past ||= unit(units, c.id).y > (BARRIER_Y + 1) * TS; });
+    expect(road.barrier.open).toBe(false);
+    expect(unit(units, c.id).y - unit(units, c.id).r).toBeGreaterThan((BARRIER_Y + 1) * TS); // only once it was clear
+    run(units, t, road, 60, () => t.gone.has(c.id));
+    expect(t.gone.has(c.id)).toBe(true);
   });
 
-  it('if the barrier comes down before a cleared car is through, it stops and waits again', () => {
-    const { units, t, barrier } = setup();
+  it('the boom also lifts for the player\'s own vehicles driving for the gate', () => {
+    const { units, t, road } = setup();
+    const jeep = makeUnit(nextId(units), 'jeep', CAR_LANE_X + 40, (BARRIER_Y + 7) * TS, 'player');
+    const r = makeUnit(nextId(units), 'ranger', jeep.x, jeep.y, 'player');
+    units.push(jeep, r); r.vehicle = jeep.id; jeep.crew = [r.id];
+    orderMove([jeep], CAR_LANE_X + 40, (BARRIER_Y - 8) * TS);
+    run(units, t, road, 20, () => jeep.y < (BARRIER_Y - 6) * TS);
+    expect(jeep.y).toBeLessThan((BARRIER_Y - 6) * TS); // drove through
+    run(units, t, road, 5);
+    expect(road.barrier.open).toBe(false);             // and the boom went down again
+  });
+
+  it('closing the sliding gate holds new cars behind it, while the car in the zone is still dealt with', () => {
+    const { units, t, road } = setup();
+    const a = spawnCar(t, units)!;
+    run(units, t, road, 3);
+    const b = spawnCar(t, units)!;
+    run(units, t, road, 30, () => a.phase === 'papers');
+    expect(toggleRoadGate(road.gate, units)).toBe('closing');
+    run(units, t, road, 120, () => t.gone.has(a.id));
+    expect(t.gone.has(a.id)).toBe(true);                // the car already through went on as normal
+    run(units, t, road, 10);
+    const cb = unit(units, b.id);
+    expect(b.phase).toBe('approach');
+    expect(b.held).toBe(true);
+    expect(carStatus(b).text).toMatch(/closed gate/);
+    expect(cb.y + cb.r).toBeLessThan(SLIDE_Y * TS);    // waiting north of the gate
+    expect(cb.speedNow).toBeLessThan(1);
+    expect(t.officerNav.hut).not.toBe('out');           // no car to deal with: the staff go back in
+    toggleRoadGate(road.gate, units);
+    run(units, t, road, 120, () => t.gone.has(b.id));
+    expect(t.gone.has(b.id)).toBe(true);
+  });
+
+  it('the gate won\'t close on a car driving through it', () => {
+    const { units, t, road } = setup();
     const c = spawnCar(t, units)!;
-    run(units, t, barrier, 60, () => c.phase === 'leaving');
-    expect(toggleBarrier(barrier, units)).toBe('closing');
-    run(units, t, barrier, 5);
-    expect(c.phase).toBe('release');
-    expect(unit(units, c.id).y + unit(units, c.id).r).toBeLessThan(BARRIER_Y * TS);
-    toggleBarrier(barrier, units);
-    const ev = run(units, t, barrier, 60, () => t.gone.has(c.id));
-    expect(t.gone.has(c.id)).toBe(true);
-    expect(t.passed).toBe(1);
-    expect(ev.filter(e => e.kind === 'passed')).toHaveLength(0); // counted once, when first let through
+    run(units, t, road, 30, () => { const u = unit(units, c.id); return u.y > SLIDE_Y * TS + 10 && u.y < (SLIDE_Y + 1) * TS; });
+    expect(toggleRoadGate(road.gate, units)).toBe('blocked');
+    expect(road.gate.open).toBe(true);
   });
 
   it('cars queue behind each other and are dealt with one at a time', () => {
-    const { units, t, barrier } = setup();
+    const { units, t, road } = setup();
     const a = spawnCar(t, units)!;
-    run(units, t, barrier, 3);
+    run(units, t, road, 3);
     const b = spawnCar(t, units)!;
-    run(units, t, barrier, 25, () => a.phase === 'search');
+    run(units, t, road, 25, () => a.phase === 'search');
     expect(b.phase).toBe('approach');
     const cb = unit(units, b.id), s1 = carSlot(1);
-    run(units, t, barrier, 8);
+    run(units, t, road, 8);
     expect(Math.hypot(cb.x - s1.x, cb.y - s1.y)).toBeLessThan(12);
-    run(units, t, barrier, 200, () => t.gone.has(b.id));
+    run(units, t, road, 200, () => t.gone.has(b.id));
     expect(t.passed).toBe(2);
     expect(cb.y).toBeGreaterThan((H - 3) * TS);
   });
 
   it('a new car never reuses the id of one that has left (sprites and the info panel go by id)', () => {
-    const { units, t, barrier } = setup();
+    const { units, t, road } = setup();
     const a = spawnCar(t, units)!;
-    run(units, t, barrier, 120, () => t.gone.has(a.id));
+    run(units, t, road, 120, () => t.gone.has(a.id));
     const b = spawnCar(t, units)!;
     expect(b.id).toBeGreaterThan(a.driverId);
     expect(b.driverId).toBeGreaterThan(b.id);
+  });
+
+  it('cars also turn up by themselves, far less often than people on foot', () => {
+    const units: Unit[] = [];
+    const t = createTraffic(units, {}, lcg(3));
+    road = { barrier: createBarrier(false, false), gate: createRoadGate(true) };
+    expect(DEFAULT_TRAFFIC.spawnEvery![0]).toBeGreaterThan(DEFAULT_OPTIONS.spawnEvery[1]); // rarer than walkers
+    const seen = new Set<number>();
+    run(units, t, road, 400, undefined, () => t.cars.forEach(c => seen.add(c.id)));
+    expect(seen.size).toBeGreaterThanOrEqual(2);
+    expect(seen.size).toBeLessThanOrEqual(Math.ceil(400 / DEFAULT_TRAFFIC.spawnEvery![0]) + 1);
   });
 
   it('the road queue has a limit', () => {
@@ -240,5 +282,16 @@ describe('cars at the checkpoint', () => {
     act.run({ economy: createEconomy(), checkpoint: createCheckpoint(units), traffic: t, units });
     expect(t.cars).toHaveLength(1);
     expect(loopLength(searchLoop(unit(units, t.cars[0].id)))).toBeGreaterThan(200);
+  });
+});
+
+describe('car entry fee', () => {
+  it('each car that clears the checkpoint earns $4, shown where it happened', () => {
+    const eco = createEconomy();
+    const tx = carAdmitted(eco, { x: 10, y: 20 })!;
+    expect(PRICES.carAdmission).toBe(4);
+    expect(tx.amount).toBe(4);
+    expect(tx.at).toEqual({ x: 10, y: 20 });
+    expect(eco.funds).toBe(4);
   });
 });
