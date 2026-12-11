@@ -28,6 +28,7 @@ export interface Unit {
   unload: boolean;         // crew gets out as soon as the vehicle has rolled to a stop
   // --- townsfolk ---
   wander: Wander | null;   // set for citizens: they stroll around town on their own
+  down?: boolean;          // knocked down by non-lethal force: alive, but lies still
 }
 
 /** A fresh unit of `type` standing at world position (x, y). Citizens get a stroll plan of their own. */
@@ -53,11 +54,14 @@ export function createUnits(rnd: () => number = Math.random): Unit[] {
   spawn('jeep', 40, 24);
   for (const [cx, cy] of CITIZEN_SPAWNS) spawn('citizen', cx, cy, 'citizen');
   for (const [cx, cy] of SOLDIER_SPAWNS) units.push({ ...makeUnit(id++, 'soldier', cellCenter(cx), cellCenter(cy), 'enemy', rnd), heading: Math.PI / 2 });
+  for (const [cx, cy] of GUARD_SPAWNS) spawn('guard', cx, cy);
   return units;
 }
 
 /** Combat test: one Union soldier standing still across the border (west of the checkpoint), facing the town. */
 export const SOLDIER_SPAWNS: [number, number][] = [[24, 12]];
+/** Two border guards posted by the checkpoint, on our side of the wall beside the footpath. */
+export const GUARD_SPAWNS: [number, number][] = [[27, 21], [28, 21]];
 
 export const isVehicle = (u: Unit) => TYPES[u.type].seats > 0;
 /** Which cells stop it: vehicles can't use the footpath gap or a closed road barrier. */
@@ -302,7 +306,7 @@ export function updateUnits(units: Unit[], dt: number): void {
       if (v) { u.x = v.x; u.y = v.y; u.heading = v.heading; }
       continue;
     }
-    if (u.hp <= 0) { u.path = []; u.speedNow = 0; u.wander = null; continue; } // the dead stay where they fell
+    if (u.hp <= 0 || u.down) { u.path = []; u.speedNow = 0; u.wander = null; continue; } // the dead and the knocked-down stay where they fell
     if (isVehicle(u)) {
       drive(u, dt);
       if (u.unload && u.speedNow < 1) unloadNow(u, byId);

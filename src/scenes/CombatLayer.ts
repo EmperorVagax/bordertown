@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import type { Unit } from '../sim/units';
 import { onMap } from '../sim/units';
-import { type Combat, type ShotEvent, aimCone, muzzle, weaponDef, weaponPose } from '../combat/combat';
+import { type Combat, type ShotEvent, aimCone, muzzle, weaponDef, weaponPose, swingOf, isDown } from '../combat/combat';
+import { resistanceFraction } from '../combat/subdual';
 import { WEAPONS } from '../combat/weapons';
 import { healthFraction, isAlive, isHurt } from '../combat/health';
 import { FX, bloodSplat, deadBarAlpha, type Blob } from '../combat/effects';
@@ -29,6 +30,8 @@ export class CombatLayer {
   private hitT = new Map<number, number>();
   private floats: Float[] = [];
   private targetMarks: { id: number; t: number }[] = [];
+  private swings: { x: number; y: number; dir: number; t: number; hit: boolean }[] = []; // baton strikes
+  private downT = new Map<number, number>(); // s since each unit was knocked down (its bar fades out)
   private deadT = new Map<number, number>(); // s since each unit died (its health bar fades out)
 
   constructor(private scene: Phaser.Scene, private combat: Combat, private sprite: (id: number) => Phaser.GameObjects.Image | undefined) {
@@ -43,10 +46,17 @@ export class CombatLayer {
 
   onShots(shots: ShotEvent[], units: Unit[]) {
     for (const s of shots) {
-      this.tracers.push({ from: s.from, to: s.to, t: 0 });
-      this.flashes.push({ x: s.from.x, y: s.from.y, t: 0 });
       const t = units.find(u => u.id === s.target);
       const dir = Math.atan2(s.to.y - s.from.y, s.to.x - s.from.x);
+      if (s.kind === 'melee') {                         // a swing: a quick arc, a blue flash and number on a hit
+        const sh = units.find(u => u.id === s.shooter);
+        if (sh) this.swings.push({ x: sh.x, y: sh.y, dir: Math.atan2(s.to.y - sh.y, s.to.x - sh.x), t: 0, hit: s.hit });
+        if (s.hit) { this.hitT.set(s.target, -FX.hitFlash); if (t) this.float(t.x, t.y - t.r - 8, s.downed ? 'down' : `+${s.subdual}`, FX.subdual.text); }
+        else if (t) this.float(t.x, t.y - t.r - 8, 'miss', '#d8d8c8');
+        continue;
+      }
+      this.tracers.push({ from: s.from, to: s.to, t: 0 });
+      this.flashes.push({ x: s.from.x, y: s.from.y, t: 0 });
       if (s.hit) {
         this.blobs.push(...bloodSplat(s.to, dir, Math.random, s.killed ? 1.6 : 1));
         if (this.blobs.length > FX.maxDecals) this.blobs.splice(0, this.blobs.length - FX.maxDecals);
@@ -79,10 +89,12 @@ export class CombatLayer {
     for (const u of units) {
       const s = this.sprite(u.id);
       if (!s) continue;
-      const ht = (this.hitT.get(u.id) ?? 0) - dt;
-      if (ht > 0) this.hitT.set(u.id, ht); else this.hitT.delete(u.id);
+      // hitT > 0: red flash (wound); < 0: blue flash (non-lethal hit)
+      const h0 = this.hitT.get(u.id) ?? 0, blue = h0 < 0, ht = Math.abs(h0) - dt;
+      if (ht > 0) this.hitT.set(u.id, blue ? -ht : ht); else this.hitT.delete(u.id);
       if (!isAlive(u)) { s.setTint(0x6a6a6a).setRotation(u.heading + 1.2).setDepth(1.6); continue; }
-      if (ht > 0) s.setTint(0xff5040); else s.clearTint();
+      if (isDown(this.combat, u)) { s.setTint(ht > 0 ? FX.subdual.flash : 0xb8b8b8).setRotation(u.heading - 1.3).setDepth(1.6); continue; } // knocked down: lies on its side
+      if (ht > 0) s.setTint(blue ? FX.subdual.flash : 0xff5040); else s.clearTint();
     }
 
     const g = this.g; g.clear();
@@ -90,10 +102,12 @@ export class CombatLayer {
     for (const [id, a] of this.combat.arms) {
       const u = units.find(x => x.id === id);
       let img = this.weapons.get(id);
-      if (!img) { img = this.scene.add.image(0, 0, `weapon-${a.weapon}`).setOrigin(1 / (weaponDef(a).look.length + 2), 0.5).setScale(1 / WEAPON_SCALE); this.weapons.set(id, img); }
-      if (!u || !onMap(u)) { img.setVisible(false); continue; }
+      if (!img) { img = this.scene.add.image(0, 0, `weapon-${a.weapon}`).setScale(1 / WEAPON_SCALE); this.weapons.set(id, img); }
+      if (img.texture.key !== `weapon-${a.weapon}`) img.setTexture(`weapon-${a.weapon}`); // switched lethal / non-lethal
+      img.setOrigin(1 / (weaponDef(a).look.length + 2), 0.5);
+      if (!u || !onMap(u) || !isAlive(u) || isDown(this.combat, u)) { img.setVisible(false); continue; }
       const sp = this.sprite(id);
-      const p = weaponPose(a.raise), c = Math.cos(u.heading), sn = Math.sin(u.heading);
+      const p = weaponPose(a.raise, weaponDef(a), swingOf(a)), c = Math.cos(u.heading), sn = Math.sin(u.heading);
       const rot = sp ? sp.rotation : u.heading;
       img.setVisible(true).setPosition(u.x + c * p.x - sn * p.y, u.y + sn * p.x + c * p.y).setRotation(rot + p.angle)
         .setDepth((sp?.depth ?? 2) + 0.00001);
@@ -123,6 +137,14 @@ export class CombatLayer {
     this.puffs = this.puffs.filter(p => p.t < p.life);
     for (const p of this.puffs) { const k = p.t / p.life; g.fillStyle(FX.impactDust.color, 0.6 * (1 - k)).fillCircle(p.x, p.y, 1.2 + k * 2.5); }
 
+    for (const sw of this.swings) sw.t += dt;
+    this.swings = this.swings.filter(sw => sw.t < 0.18);
+    for (const sw of this.swings) {                     // the baton's sweep, in front of the swinger
+      const k = sw.t / 0.18, r = 20;
+      g.lineStyle(2.2 * css, FX.subdual.swingArc, (sw.hit ? 0.9 : 0.5) * (1 - k));
+      g.beginPath(); g.arc(sw.x, sw.y, r, sw.dir - 0.9, sw.dir - 0.9 + 1.5 * Math.min(1, k * 2.5)); g.strokePath();
+    }
+
     for (const m of this.targetMarks) m.t += dt;
     this.targetMarks = this.targetMarks.filter(m => m.t < 0.9);
     for (const m of this.targetMarks) {
@@ -145,6 +167,22 @@ export class CombatLayer {
       const w = 24, x = u.x - w / 2, y = u.y - u.r - 12;
       g.fillStyle(0x000000, 0.85 * alpha).fillRect(x - 1, y - 1, w + 2, 6);
       g.fillStyle(isAlive(u) ? 0xe0463a : 0x555555, alpha).fillRect(x, y, w * healthFraction(u), 4);
+    }
+    // the blue resistance bar on anyone hit with non-lethal force (under the health bar if both show);
+    // full when they drop, then it fades like a dead unit's health bar
+    for (const [id, res] of this.combat.resist) {
+      const u = units.find(x => x.id === id);
+      if (!u || !onMap(u) || !isAlive(u) || res.value <= 0) continue;
+      let alpha = 1;
+      if (isDown(this.combat, u)) {
+        const t = (this.downT.get(id) ?? 0) + dt;
+        this.downT.set(id, t);
+        alpha = deadBarAlpha(t);
+        if (alpha <= 0) continue;
+      }
+      const w = 24, x = u.x - w / 2, y = u.y - u.r - 12 + (isHurt(u) || u.selected ? 6 : 0);
+      g.fillStyle(0x000000, 0.85 * alpha).fillRect(x - 1, y - 1, w + 2, 6);
+      g.fillStyle(FX.subdual.color, alpha).fillRect(x, y, w * resistanceFraction(res), 4);
     }
 
     for (const f of this.floats) { f.t += dt; f.text.setPosition(f.x, f.y - FX.floatText.rise * (f.t / FX.floatText.life)).setAlpha(1 - (f.t / FX.floatText.life) ** 2); }

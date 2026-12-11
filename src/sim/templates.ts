@@ -80,6 +80,11 @@ const traveller = (palette: Partial<PersonPalette>) =>
 
 export const TYPES = {
   ranger: personTemplate({ name: 'Ranger' }),
+  // border guards: police-style blue-grey uniform and peaked cap; baton on the belt, pistol on the hip
+  guard: personTemplate({
+    name: 'Guard', speed: 62,
+    palette: { outline: '#22303d', jacket: '#4a5f73', hat: '#1b2530', skin: '#c99a76', gear: null },
+  }),
   jeep: vehicleTemplate({ name: 'Jeep' }),
   inspector: personTemplate({
     name: 'Inspector', controllable: false,
