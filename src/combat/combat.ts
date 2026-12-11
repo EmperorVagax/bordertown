@@ -14,8 +14,8 @@ import { canStand, findPath, type Pt } from '../sim/pathfinding';
 import { TS } from '../config';
 import { cellCenter } from '../world/map';
 import { TYPES } from '../sim/templates';
-import type { Unit } from '../sim/units';
-import { PURSUIT, STAGGER } from './tactics';
+import { layerOf, type Unit } from '../sim/units';
+import { PURSUIT, STAGGER, rangeBonus } from './tactics';
 import { WEAPONS, loadoutOf, DEFAULT_FORCE, type WeaponDef, type WeaponId, type WeaponPose, type Loadout, type ForceMode } from './weapons';
 import { applySubdual, isSubdued, newResistance, type Resistance } from './subdual';
 import { applyDamage, isAlive, rollDamage } from './health';
@@ -185,11 +185,13 @@ export function forgetPost(c: Combat, list: Unit[]) {
 }
 
 /**
- * Chance that a shot hits. Today it is just the weapon's accuracy; this is the place for range
- * falloff, cover, shooter skill, target movement, ...
+ * Chance that a shot hits: the weapon's accuracy, better up close and worse far off for guns
+ * (RANGE_ACCURACY), and better against someone staggered. The place for cover, shooter skill,
+ * target movement, ...
  */
-export function hitChance(w: WeaponDef, _shooter: Unit, _target: Unit, _dist: number, staggered = false): number {
-  return Math.max(0, Math.min(1, w.accuracy + (staggered ? STAGGER.hitBonus : 0)));
+export function hitChance(w: WeaponDef, _shooter: Unit, _target: Unit, dist: number, staggered = false): number {
+  const range = w.kind === 'ranged' ? rangeBonus(dist, w.range) : 0;
+  return Math.max(0, Math.min(1, w.accuracy + range + (staggered ? STAGGER.hitBonus : 0)));
 }
 
 /** Current half-angle of the aim cone (rad), or null when not aiming. */
@@ -241,18 +243,18 @@ export function approachPath(u: Unit, t: Unit, range: number, units: Unit[] = []
   for (let cy = tcy - n; cy <= tcy + n; cy++) for (let cx = tcx - n; cx <= tcx + n; cx++) {
     const x = cellCenter(cx), y = cellCenter(cy);
     const dt = Math.hypot(x - t.x, y - t.y);
-    if (dt > reach || dt < TS * 1.5 || !canStand(x, y, u.r)) continue;
+    if (dt > reach || dt < TS * 1.5 || !canStand(x, y, u.r, layerOf(u))) continue;
     cand.push({ x, y, score: Math.hypot(x - u.x, y - u.y) });
   }
   cand.sort((a, b) => a.score - b.score);
   let tries = 0;
   for (const c of cand) {
     if (!clearShot(u, t, units, c)) continue;
-    const path = findPath(u.x, u.y, u.r, c.x, c.y);
+    const path = findPath(u.x, u.y, u.r, c.x, c.y, layerOf(u));
     if (path) return path;
     if (++tries > 12) break;
   }
-  return findPath(u.x, u.y, u.r, t.x, t.y) ?? [];
+  return findPath(u.x, u.y, u.r, t.x, t.y, layerOf(u)) ?? [];
 }
 
 /** Within arm's (and baton's) reach: the weapon's reach past both bodies' edges. */
@@ -328,7 +330,7 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
         const d = Math.hypot(u.x - a.post.x, u.y - a.post.y);
         if (d <= RETURN_CLOSE) { a.post = null; a.returning = false; }
         else if (!a.returning || !u.path.length) {
-          const back = findPath(u.x, u.y, u.r, a.post.x, a.post.y);
+          const back = findPath(u.x, u.y, u.r, a.post.x, a.post.y, layerOf(u));
           if (back) { u.path = back; u.bestD = Infinity; u.noProg = 0; a.returning = true; } else { a.post = null; a.returning = false; }
         }
       }
@@ -362,7 +364,7 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
         if (a.repath <= 0 || !u.path.length) {
           // aim a little ahead of a runner
           const lead = Math.min(0.4, dist / 300), lx = t.x + Math.cos(t.heading) * t.speedNow * lead, ly = t.y + Math.sin(t.heading) * t.speedNow * lead;
-          u.path = findPath(u.x, u.y, u.r, lx, ly) ?? findPath(u.x, u.y, u.r, t.x, t.y) ?? [];
+          u.path = findPath(u.x, u.y, u.r, lx, ly, layerOf(u)) ?? findPath(u.x, u.y, u.r, t.x, t.y, layerOf(u)) ?? [];
           u.bestD = Infinity; u.noProg = 0; a.repath = MELEE_REPATH;
         }
       } else if (u.path.length) u.path = [];

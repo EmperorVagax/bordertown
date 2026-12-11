@@ -1,4 +1,4 @@
-import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y, HUT_X, HUT_Y, HUT_W, HUT_H } from '../config';
+import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y, STAFF_X, HUT_X, HUT_Y, HUT_W, HUT_H } from '../config';
 import { PRISON_LAYOUT as PL } from '../prison/prison';
 
 /** `label` names the building; only those with `showLabel` (Ranger HQ) print it on the map. */
@@ -25,7 +25,7 @@ export function buildWorld(): World {
 
   // Border wall with a gate gap
   for (let x = 0; x < W; x++) {
-    if ((x >= GATE_X0 && x <= GATE_X1) || x === FOOT_X) continue; // road gate + footpath gap
+    if ((x >= GATE_X0 && x <= GATE_X1) || x === FOOT_X || x === STAFF_X) continue; // road gate, footpath gap, staff gate
     setBlocked(x, WALL_Y0, 1, 2);
   }
   addBuilding(27, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
@@ -61,10 +61,16 @@ export function buildWorld(): World {
 export const world: World = buildWorld();
 
 /**
- * Who is moving: people on foot, or vehicles. Some cells stop vehicles but let people through:
- * the footpath's gap in the wall (always) and the road gate while its barrier is down.
+ * Who is moving: people on foot, staff on foot (rangers and guards), or vehicles. Some cells stop
+ * vehicles but let people through: the footpath's gap in the wall (always) and the road gate while its
+ * barrier is down. The staff gate lets staff through and nobody else.
  */
-export type Layer = 'foot' | 'vehicle';
+export type Layer = 'foot' | 'staff' | 'vehicle';
+
+/** Cells only staff may enter: the staff gate in the wall. */
+const staffOnly = new Uint8Array(W * H);
+for (let y = WALL_Y0; y < WALL_Y0 + 2; y++) staffOnly[y * W + STAFF_X] = 1;
+export const isStaffOnly = (cx: number, cy: number) => cx >= 0 && cy >= 0 && cx < W && cy < H && staffOnly[cy * W + cx] === 1;
 
 /** Cells closed to vehicles only. Counts, so several sources can block the same cell. */
 const vehicleBlock = new Uint8Array(W * H);
@@ -82,6 +88,6 @@ export function setVehicleBlock(cells: [number, number][], on: boolean) {
 
 export const isBlockedCell = (cx: number, cy: number, layer: Layer = 'foot'): boolean =>
   cx < 0 || cy < 0 || cx >= W || cy >= H || world.blocked[cy * W + cx] === 1 ||
-  (layer === 'vehicle' && vehicleBlock[cy * W + cx] > 0);
+  (layer === 'vehicle' && vehicleBlock[cy * W + cx] > 0) || (layer !== 'staff' && staffOnly[cy * W + cx] === 1);
 export const cellOf = (v: number): number => Math.floor(v / TS);
 export const cellCenter = (c: number): number => c * TS + TS / 2;

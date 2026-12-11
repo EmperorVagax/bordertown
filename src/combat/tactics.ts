@@ -34,3 +34,21 @@ export const WOUND = {
 /** Speed factor for a unit's health: 1 at full health, down to WOUND.minSpeedMul near zero. */
 export const woundMul = (hp: number, maxHp: number): number =>
   maxHp > 0 ? WOUND.minSpeedMul + (1 - WOUND.minSpeedMul) * Math.max(0, Math.min(1, hp / maxHp)) : 1;
+
+/**
+ * Guns hit more often up close: a bonus (or penalty) on the weapon's accuracy by distance, as a
+ * fraction of the weapon's range. Points are [distance / range, bonus]; straight lines in between,
+ * flat beyond the ends. The weapon's own `accuracy` is what it gets at half range.
+ */
+export const RANGE_ACCURACY: [number, number][] = [[0, 0.3], [0.15, 0.22], [0.5, 0], [1, -0.2]];
+
+/** The accuracy bonus for a shot at `dist` px with a gun of `range` px. */
+export function rangeBonus(dist: number, range: number, curve: [number, number][] = RANGE_ACCURACY): number {
+  const f = range > 0 ? dist / range : 1;
+  if (f <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    const [f0, b0] = curve[i - 1], [f1, b1] = curve[i];
+    if (f <= f1) return b0 + (b1 - b0) * ((f - f0) / (f1 - f0));
+  }
+  return curve[curve.length - 1][1];
+}

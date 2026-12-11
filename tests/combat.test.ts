@@ -126,8 +126,8 @@ describe('attack orders', () => {
     expect(firstShot!.hit).toBe(true);
   });
 
-  it('a roll under 60% hits (damage, health drops), a roll over misses (no damage)', () => {
-    for (const [roll, hit] of [[0.59, true], [0.61, false]] as const) {
+  it('a roll under the hit chance hits (damage, health drops), a roll over misses (no damage)', () => {
+    for (const [roll, hit] of [[0.01, true], [0.99, false]] as const) {
       const { units, combat, ranger, soldier } = setup();
       orderAttack(combat, [ranger], soldier);
       let shot: ShotEvent | undefined;
@@ -139,15 +139,27 @@ describe('attack orders', () => {
     }
   });
 
-  it('hits land about 60% of the time over many shots', () => {
+  it('hits land as often as the hit chance at that distance says, over many shots', () => {
     const { units, combat, ranger, soldier } = setup();
     soldier.hp = soldier.maxHp = 1e9;
     orderAttack(combat, [ranger], soldier);
     const shots = run(units, combat, 400, lcg(42));
     expect(shots.length).toBeGreaterThan(100);
     const rate = shots.filter(s => s.hit).length / shots.length;
-    expect(rate).toBeGreaterThan(0.5); expect(rate).toBeLessThan(0.7);
-    expect(hitChance(WEAPONS.rifle, ranger, soldier, 100)).toBe(0.6);
+    const want = hitChance(WEAPONS.rifle, ranger, soldier, Math.hypot(ranger.x - soldier.x, ranger.y - soldier.y));
+    expect(Math.abs(rate - want)).toBeLessThan(0.08);
+    expect(hitChance(WEAPONS.rifle, ranger, soldier, WEAPONS.rifle.range / 2)).toBeCloseTo(0.6); // the weapon's accuracy at half range
+  });
+
+  it('guns hit more often the closer they are; batons do not care', () => {
+    const { ranger, soldier } = setup();
+    const r = WEAPONS.rifle, at = (d: number) => hitChance(r, ranger, soldier, d);
+    expect(at(20)).toBeGreaterThan(at(r.range * 0.3));
+    expect(at(r.range * 0.3)).toBeGreaterThan(at(r.range * 0.7));
+    expect(at(r.range * 0.7)).toBeGreaterThan(at(r.range));
+    for (let d = 0; d <= r.range * 1.2; d += 7) { expect(at(d)).toBeLessThanOrEqual(1); expect(at(d)).toBeGreaterThanOrEqual(0); }
+    expect(at(r.range * 2)).toBeCloseTo(at(r.range));               // flat past the end
+    expect(hitChance(WEAPONS.baton, ranger, soldier, 2)).toBe(hitChance(WEAPONS.baton, ranger, soldier, 9));
   });
 
   it('keeps firing until the target dies, then slings the weapon', () => {
