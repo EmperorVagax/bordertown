@@ -33,6 +33,7 @@ export interface MoverTemplate {
   gait: number;         // 0..1 how much speed pulses with each step (0 = smooth)
   dust: boolean;        // kicks up dust when stepping
   controllable: boolean; // the player can select and order it (false for townsfolk going about their day)
+  roads?: boolean;      // keeps to the paved road when it drives (the game's own service vehicles)
   sprite: Sprite;
 }
 
@@ -122,7 +123,7 @@ export const TYPES = {
     name: 'Cleanup crew', speed: 58, controllable: false,
     palette: { outline: '#08080a', jacket: '#1c1d21', hat: '#0f0f12', skin: '#c99a76', gear: null },
   }),
-  cleanupVan: vehicleTemplate({ name: 'Cleanup van', look: 'van', r: 15, speed: 125, accel: 55, brake: 105, controllable: false }),
+  cleanupVan: vehicleTemplate({ name: 'Cleanup van', look: 'van', r: 15, speed: 125, accel: 55, brake: 105, controllable: false, roads: true }),
   // Union soldier across the border: for now a static target for the first combat test (no AI, unarmed)
   soldier: personTemplate({
     name: 'Union soldier', controllable: false,
