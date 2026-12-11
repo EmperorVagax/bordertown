@@ -30,8 +30,8 @@ export const ARM_LEN = (GATE_X1 + 1 - GATE_X0) * TS;
 export const reach = (b: Barrier) => Math.max(8, ARM_LEN * Math.cos(b.k * (Math.PI / 2)));
 
 export function createBarrier(open = true): Barrier {
-  const b: Barrier = { open, k: open ? 1 : 0, blocking: false };
-  setBlocking(b, !open);
+  const b: Barrier = { open, k: open ? 1 : 0, blocking: !open };
+  setVehicleBlock(GATE_CELLS, !open); // set either way: a new barrier owns the gate row
   return b;
 }
 

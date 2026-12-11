@@ -101,7 +101,7 @@ export function createCheckpoint(units: Unit[], opts: Partial<CheckpointOptions>
 }
 
 /** Send `u` to `p` (re-plans only when the target changes, or when it got pushed off and stopped). */
-function walkTo(u: Unit, tr: { target: Pt | null; retry: number }, p: Pt, dt: number) {
+export function walkTo(u: Unit, tr: { target: Pt | null; retry: number }, p: Pt, dt: number) {
   const changed = !tr.target || tr.target.x !== p.x || tr.target.y !== p.y;
   tr.retry -= dt;
   const off = Math.hypot(u.x - p.x, u.y - p.y) > ARRIVE;
@@ -112,10 +112,10 @@ function walkTo(u: Unit, tr: { target: Pt | null; retry: number }, p: Pt, dt: nu
   }
 }
 
-const standing = (u: Unit, p: Pt) => !u.path.length && Math.hypot(u.x - p.x, u.y - p.y) <= ARRIVE;
+export const standing = (u: Unit, p: Pt) => !u.path.length && Math.hypot(u.x - p.x, u.y - p.y) <= ARRIVE;
 
 /** Turn a standing person toward `a` at their walking turn rate. */
-function face(u: Unit, a: number, dt: number) {
+export function face(u: Unit, a: number, dt: number) {
   const d = wrap(a - u.heading), step = 3 * dt;
   u.heading = wrap(u.heading + Math.max(-step, Math.min(step, d)));
 }

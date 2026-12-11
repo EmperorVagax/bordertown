@@ -5,10 +5,10 @@ import { CITIZEN_SPAWNS, newWander, updateWander, type Wander } from './citizens
 import { woundMul } from '../combat/tactics';
 import type { Faction } from '../combat/factions';
 
-export { TYPES, TRAVELLER_TYPES, type UnitType } from './templates';
+export { TYPES, TRAVELLER_TYPES, CAR_TYPES, type UnitType } from './templates';
 
 /** What a unit is doing in the world: the player's own, townsfolk, or people at the border checkpoint. */
-export type Role = 'player' | 'citizen' | 'traveller' | 'inspector' | 'enemy';
+export type Role = 'player' | 'citizen' | 'traveller' | 'inspector' | 'enemy' | 'motorist' | 'officer';
 
 export interface Unit {
   id: number; type: UnitType; role: Role; r: number; speed: number; hp: number; maxHp: number;

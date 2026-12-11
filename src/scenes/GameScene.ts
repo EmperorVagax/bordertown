@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
 import { WORLD_W, WORLD_H } from '../config';
 import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
-import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
+import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { personHtml, itemsHtml } from '../ui/personPanel';
+import { createTraffic, updateTraffic, carById, carStatus, STOP_ZONE, type Traffic } from '../sim/traffic';
 import { createBarrier, updateBarrier, toggleBarrier, hitBarrier, reach as barrierReach, PIVOT, ARM_LEN, type Barrier } from '../sim/barrier';
 import { TS, BOOTH_X, BOOTH_Y } from '../config';
 import { View } from '../input/view';
@@ -40,6 +41,7 @@ export class GameScene extends Phaser.Scene {
   units: Unit[] = createUnits();
   checkpoint: Checkpoint = createCheckpoint(this.units);
   barrier: Barrier = createBarrier(true); // road gate starts open
+  traffic: Traffic = createTraffic(this.units); // cars at the road checkpoint (debug spawns only for now)
   private inspecting: number | null = null; // traveller shown in the info panel
   private radial!: RadialMenu;
   private radialFor: { id: number; list: CaptiveAction[]; sig: string } | null = null; // who the radial menu is open on
@@ -72,7 +74,7 @@ export class GameScene extends Phaser.Scene {
     for (const [key, t] of Object.entries(TYPES))
       this.textures.addCanvas(key, t.sprite.kind === 'person'  // armed types carry a separate weapon sprite (CombatLayer)
         ? renderPersonSprite(weaponOf(key as keyof typeof TYPES) ? { ...t.sprite.palette, gear: null } : t.sprite.palette, SPRITE_SCALE)
-        : renderVehicleSprite(SPRITE_SCALE));
+        : t.sprite.look === 'car' ? renderCarSprite(t.sprite.paint ?? '#888', SPRITE_SCALE) : renderVehicleSprite(SPRITE_SCALE));
     for (const [key, t] of Object.entries(TYPES))   // the dead and knocked out lie flat (CombatLayer swaps them in)
       if (t.sprite.kind === 'person') this.textures.addCanvas(`${key}-lying`, renderPersonLyingSprite({ ...t.sprite.palette, gear: null }, SPRITE_SCALE));
     this.add.image(0, 0, 'terrain').setOrigin(0, 0).setScale(WORLD_W / terrain.width, WORLD_H / terrain.height).setDepth(0);
@@ -120,11 +122,11 @@ export class GameScene extends Phaser.Scene {
       ? 'Tap a ranger, then tap the ground to move, a jeep to get in, or an enemy to attack. Drag to pan, pinch to zoom.'
       : 'Click/drag to select, right-click to move (on a jeep: get in, on an enemy: attack), E to get out, wheel to zoom, WASD to scroll.', 5500);
 
-    new DebugMenu(() => ({ economy: this.economy, checkpoint: this.checkpoint, units: this.units }), m => this.hud.toast(m));
+    new DebugMenu(() => ({ economy: this.economy, checkpoint: this.checkpoint, traffic: this.traffic, units: this.units }), m => this.hud.toast(m));
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, combat: this.combat, detention: this.detention, economy: this.economy, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, traffic: this.traffic, combat: this.combat, detention: this.detention, economy: this.economy, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
   }
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
@@ -141,9 +143,10 @@ export class GameScene extends Phaser.Scene {
   private pickTraveller(x: number, y: number, pad: number): string | null {
     let best: string | null = null, bd = Infinity;
     for (const u of this.units) {
-      if (u.role !== 'traveller') continue;
+      const isCar = u.role === 'motorist' && isVehicle(u);
+      if (u.role !== 'traveller' && !isCar) continue;
       const d = Math.hypot(u.x - x, u.y - y);
-      if (d <= u.r + pad && d < bd) { bd = d; best = `traveller:${u.id}`; }
+      if (d <= u.r + pad && d < bd) { bd = d; best = `traveller:${u.id}`; } // a car opens its driver's papers
     }
     return best;
   }
@@ -170,12 +173,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** Where someone is held, for the info panel (undefined when they are free). */
-  private custody(id: number): string | undefined {
+  private custody(id: number): { text: string; tone: 'bad' } | undefined {
     const u = this.units.find(x => x.id === id), j = jobFor(this.detention, id);
+    const bad = (text: string) => ({ text, tone: 'bad' as const });
     if (!u) return undefined;
-    if (j) return j.kind === 'deport' ? 'Being deported: taken north of the wall' : 'Being taken to prison';
-    if (u.captive === 'jailed') return `In prison, cell ${(cellOf(this.detention.prison, id)?.index ?? 0) + 1}`;
-    if (u.down) return 'Knocked out';
+    if (j) return bad(j.kind === 'deport' ? 'Being deported: taken north of the wall' : 'Being taken to prison');
+    if (u.captive === 'jailed') return bad(`In prison, cell ${(cellOf(this.detention.prison, id)?.index ?? 0) + 1}`);
+    if (u.down) return bad('Knocked out');
     return undefined;
   }
 
@@ -269,6 +273,72 @@ export class GameScene extends Phaser.Scene {
     a.fillStyle(0x000000, 0.5).fillCircle(lx, ly, 4.5);
     a.fillStyle(cp.closed ? 0xff3a2a : 0x5aff4a, 1).fillCircle(lx, ly, 3.2);
     this.drawBoom(a, FOOT_GATE.x, FOOT_GATE.y, FOOT_GATE.len, cp.gateK, cp.closed, 0.6);
+  }
+
+  /** The painted stopping zone on the road in front of the barrier: yellow hatched box and a stop bar. */
+  private drawStopZone(b: Phaser.GameObjects.Graphics) {
+    const z = STOP_ZONE;
+    b.lineStyle(2, 0xe8c040, 0.55).strokeRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
+    b.lineStyle(1.5, 0xe8c040, 0.22);
+    for (let x = z.x0 - (z.y1 - z.y0); x < z.x1; x += 10) {
+      const x0 = Math.max(z.x0, x), y0 = z.y1 - (x0 - x), x1 = Math.min(z.x1, x + (z.y1 - z.y0)), y1 = z.y1 - (x1 - x);
+      b.lineBetween(x0, y0, x1, y1);
+    }
+    b.fillStyle(0xf2f2f2, 0.7).fillRect(z.x0, z.y1 - 3, z.x1 - z.x0, 4);
+  }
+
+  /** A small progress bar over a world point. */
+  private bar(a: Phaser.GameObjects.Graphics, cx: number, y: number, k: number, css: number, color = 0xffd34d) {
+    const w = 26, h = 5, x = cx - w / 2;
+    a.fillStyle(0x000000, 0.65).fillRect(x - 1.5, y - 1.5, w + 3, h + 3);
+    a.fillStyle(0x3a3f33, 1).fillRect(x, y, w, h);
+    a.fillStyle(color, 1).fillRect(x, y, w * k, h);
+    a.lineStyle(1 * css, 0xffffff, 0.35).strokeRect(x - 1.5, y - 1.5, w + 3, h + 3);
+  }
+
+  /**
+   * The road checkpoint: the officer's passport and bar at the driver's window, and the customs guard's
+   * under-car mirror with the loop he has walked so far (the loop is the search progress).
+   */
+  private drawTraffic(a: Phaser.GameObjects.Graphics, css: number) {
+    const t = this.traffic, by = (id: number) => this.units.find(u => u.id === id);
+    for (const c of t.cars) {
+      const car = by(c.id);
+      if (!car) continue;
+      if (c.phase === 'papers' && c.driver.checkT > 0) {
+        const off = by(t.officerId);
+        if (off) {
+          const mx = (car.x + off.x) / 2 + 4, my = (car.y + off.y) / 2;
+          a.fillStyle(0x000000, 0.3).fillRect(mx - 3, my - 3.5, 7, 9);
+          a.fillStyle(0x7a2a2a, 1).fillRect(mx - 4, my - 5, 7, 9);
+          a.fillStyle(0xe8d9a8, 1).fillRect(mx - 2.5, my - 3, 4, 2);
+        }
+        this.bar(a, car.x, car.y - 30, c.driver.seen, css);
+      }
+      if (c.phase === 'search' && c.loop.length) {
+        // the full loop faintly, the walked part bright: a ring that closes as the search finishes
+        const pts = c.loop, total = pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - pts[i].x, p.y - pts[i].y), 0);
+        a.lineStyle(1.6 * css, 0x9fc4ff, 0.28);
+        for (let i = 1; i < pts.length; i++) a.lineBetween(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y);
+        let left = c.search * total;
+        a.lineStyle(2.6 * css, 0x7dff6a, 0.9);
+        for (let i = 1; i < pts.length && left > 0; i++) {
+          const p0 = pts[i - 1], p1 = pts[i], len = Math.hypot(p1.x - p0.x, p1.y - p0.y), k = Math.min(1, left / len);
+          a.lineBetween(p0.x, p0.y, p0.x + (p1.x - p0.x) * k, p0.y + (p1.y - p0.y) * k);
+          left -= len;
+        }
+        const gd = by(t.guardId);
+        if (gd) { // pole from the guard's hands to a round mirror pushed under the car's edge
+          const dx = car.x - gd.x, dy = car.y - gd.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+          const hx = gd.x + ux * 6, hy = gd.y + uy * 6, mx = gd.x + ux * 19, my = gd.y + uy * 19;
+          a.lineStyle(1.6, 0x2a2a2a, 1).lineBetween(hx, hy, mx, my);
+          a.fillStyle(0x1e2226, 1).fillCircle(mx, my, 4.6);
+          a.fillStyle(0xbfe0f0, 1).fillCircle(mx, my, 3.4);
+          a.fillStyle(0xffffff, 0.8).fillCircle(mx - 1, my - 1, 1.1);
+        }
+        this.bar(a, car.x, car.y - 30, c.search, css, 0x7dff6a);
+      }
+    }
   }
 
   /** Paperwork in hand and a progress bar over the traveller being checked; a tick when they are cleared. */
@@ -463,6 +533,9 @@ export class GameScene extends Phaser.Scene {
     const shots = updateCombat(this.combat, this.units, dt);
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
+    const wasOpen = this.barrier.open;
+    updateTraffic(this.traffic, this.units, this.barrier, dt);
+    if (this.barrier.open !== wasOpen) this.hud.setGate(!this.barrier.open); // raised or lowered for a car
     updateUnits(this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);
     this.syncSprites();
@@ -473,6 +546,7 @@ export class GameScene extends Phaser.Scene {
     const css = DPR / v.zoom; // world units per CSS pixel
 
     const b = this.below; b.clear();
+    this.drawStopZone(b);
     this.drawDust(b, dt);
     for (const u of this.units) {
       const s = this.sprites.get(u.id)!;
@@ -513,6 +587,7 @@ export class GameScene extends Phaser.Scene {
     const a = this.above; a.clear();
     this.drawSmoke(a, dt);
     this.drawCheckpoint(a, dt, css);
+    this.drawTraffic(a, css);
     this.drawBarrier(a);
     this.drawBoothState(a);
     this.drawPrison(a);
@@ -543,8 +618,10 @@ export class GameScene extends Phaser.Scene {
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.08;
       this.hud.render(this.units, v, this.soldierState());
-      const tr = this.inspecting !== null ? travellerById(this.checkpoint, this.inspecting) : undefined;
-      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, this.custody(tr.id)) : null, tr ? itemsHtml(tr) : '');
+      const live = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
+      const car = this.inspecting !== null && (!live || live.role === 'motorist') ? carById(this.traffic, this.inspecting) : undefined;
+      const tr = car ? car.driver : this.inspecting !== null ? travellerById(this.checkpoint, this.inspecting) : undefined;
+      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : this.custody(tr.id), car ? 'driver' : 'traveller') : null, tr ? itemsHtml(tr) : '');
       this.updateRadial();
     }
   }
