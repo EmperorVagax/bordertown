@@ -22,6 +22,7 @@ import { createEconomy, onTransaction, tickEconomy, transact, formatMoney } from
 import { travellerAdmitted, carAdmitted } from '../economy/income';
 import { Music } from '../audio/music';
 import { Sfx } from '../audio/sfx';
+import { PaperChecks, PAPER } from '../audio/paperSound';
 import { createClimbers, updateClimbers, type Climbers } from '../sim/climbers';
 import { ClimbLayer } from '../climb/ClimbLayer';
 import { DebugMenu } from '../debug/debugMenu';
@@ -93,6 +94,7 @@ export class GameScene extends Phaser.Scene {
   private cleanupLayer!: CleanupLayer;
   private coarse = false;         // a touch screen (no mouse pointer to preview with)
 
+  paper!: PaperChecks;            // quiet paper rustle while papers are checked
   sfx!: Sfx;                      // positional gunshots
   music!: Music;                  // looping background track (pause()/resume() for menus)
 
@@ -103,6 +105,12 @@ export class GameScene extends Phaser.Scene {
   create() {
     this.music = new Music(this);
     this.sfx = new Sfx(this, () => this.music.muted);
+    this.paper = new PaperChecks((id, onEnd) => {
+      const insp = this.units.find(u => u.id === this.checkpoint.inspectorId), off = this.units.find(u => u.id === this.traffic.officerId);
+      const who = this.traffic.cars.some(c => c.id === id) ? off : insp; // a driver's papers: the road officer; a walker's: the booth inspector
+      return who ? this.sfx.playPaperAt(who.x, who.y, PAPER.volume, onEnd) : null;
+    });
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.paper.stopAll());
     this.music.start();           // plays once the browser unlocks audio (first tap or key)
     this.input.keyboard?.on('keydown-M', () => this.music.toggleMute());
     const terrain = renderTerrain(TERRAIN_SCALE);
@@ -747,6 +755,11 @@ export class GameScene extends Phaser.Scene {
       carAdmitted(this.economy, car ? { x: car.x, y: car.y - car.r - 6 } : null);
     }
     if (this.roadGate.open !== gateWas) this.hud.setGate(!this.roadGate.open);
+    const checking: number[] = []; // ids whose papers are being read right now: the foot traveller at the booth, drivers at the window
+    const fp = checkProgress(this.checkpoint);
+    if (fp) checking.push(fp.id);
+    for (const c of this.traffic.cars) if (c.phase === 'papers' && c.driver.checkT > 0) checking.push(c.id);
+    this.paper.update(checking, dt);
     updateUnits(this.units, dt);
     updateStaffGate(this.staffGate, this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);
