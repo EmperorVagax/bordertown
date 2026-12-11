@@ -2,10 +2,13 @@ import { cellOf, cellCenter, isBlockedCell } from '../world/map';
 import { canStand, findPath, freeCellsNear, type Pt } from './pathfinding';
 import { TYPES, type UnitType } from './templates';
 
-export { TYPES, type UnitType } from './templates';
+export { TYPES, TRAVELLER_TYPES, type UnitType } from './templates';
+
+/** Who controls a unit: the player, or the game (people at the border checkpoint). */
+export type Role = 'player' | 'traveller' | 'inspector';
 
 export interface Unit {
-  id: number; type: UnitType; r: number; speed: number; hp: number; maxHp: number;
+  id: number; type: UnitType; role: Role; r: number; speed: number; hp: number; maxHp: number;
   x: number; y: number; heading: number; path: Pt[]; selected: boolean; stuck: number;
   speedNow: number;   // current forward speed (px/s), ramps with accel
   gaitPhase: number;  // advances pi per footstep
@@ -24,16 +27,25 @@ export interface Unit {
   unload: boolean;         // crew gets out as soon as the vehicle has rolled to a stop
 }
 
+/** A fresh unit of `type` standing at world position (x, y). */
+export function makeUnit(id: number, type: UnitType, x: number, y: number, role: Role = 'player'): Unit {
+  const t = TYPES[type];
+  return { id, type, role, r: t.r, speed: t.speed, hp: t.hp, maxHp: t.hp,
+    x, y, heading: -Math.PI / 2, path: [], selected: false, stuck: 0,
+    speedNow: 0, gaitPhase: 0, stepSide: 1, stepped: false, bestD: Infinity, noProg: 0,
+    vehicle: null, boarding: null, boardTries: 0, crew: [], engine: 'off', engineT: 0, started: false, unload: false };
+}
+
+/** Next free unit id. */
+export const nextId = (units: Unit[]) => units.reduce((m, u) => Math.max(m, u.id), 0) + 1;
+
+/** Units the player can select and command. */
+export const isPlayer = (u: Unit) => u.role === 'player';
+
 export function createUnits(): Unit[] {
   const units: Unit[] = [];
   let id = 1;
-  const spawn = (type: UnitType, cx: number, cy: number) => {
-    const t = TYPES[type];
-    units.push({ id: id++, type, r: t.r, speed: t.speed, hp: t.hp, maxHp: t.hp,
-      x: cellCenter(cx), y: cellCenter(cy), heading: -Math.PI / 2, path: [], selected: false, stuck: 0,
-      speedNow: 0, gaitPhase: 0, stepSide: 1, stepped: false, bestD: Infinity, noProg: 0,
-      vehicle: null, boarding: null, boardTries: 0, crew: [], engine: 'off', engineT: 0, started: false, unload: false });
-  };
+  const spawn = (type: UnitType, cx: number, cy: number) => units.push(makeUnit(id++, type, cellCenter(cx), cellCenter(cy)));
   for (let i = 0; i < 4; i++) spawn('ranger', 25 + i, 24);
   spawn('jeep', 38, 24);
   spawn('jeep', 40, 24);

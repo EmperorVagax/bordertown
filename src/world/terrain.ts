@@ -1,4 +1,4 @@
-import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1 } from '../config';
+import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, LANE_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
 import { world } from './map';
 
 /** Pre-renders the whole map to a canvas (world units * scale pixels). */
@@ -47,6 +47,13 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   g.fillStyle = '#e8e8e8'; g.fillRect(GATE_X0 * TS + 6, WALL_Y0 * TS - 10, 18, 4);
   g.fillStyle = '#c4392f'; g.fillRect(GATE_X0 * TS + 12, WALL_Y0 * TS - 10, 6, 4);
 
+  // checkpoint: stop line across the inbound lane, with STOP painted just past it
+  g.fillStyle = 'rgba(245,245,240,.9)';
+  g.fillRect(LANE_X * TS, STOP_LINE_Y * TS - 3, 2 * TS - 2, 5);
+  g.font = 'bold 11px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
+  g.fillStyle = 'rgba(245,245,240,.75)';
+  g.fillText('STOP', (LANE_X + 1) * TS - 1, STOP_LINE_Y * TS + 5);
+
   for (const t of world.trees) {
     const cx = cc(t.x), cy = cc(t.y);
     g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(cx + 3, cy + 5, t.r, t.r * .8, 0, 0, 7); g.fill();
@@ -66,6 +73,12 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(b.label, px + w / 2, py + h / 2);
     }
+  }
+  // booth: a window facing the lane and a roof vent
+  {
+    const px = BOOTH_X * TS, py = BOOTH_Y * TS;
+    g.fillStyle = '#9ec0d4'; g.fillRect(px + TS - 8, py + 8, 5, TS * 2 - 16);
+    g.fillStyle = '#5a6670'; g.fillRect(px + 4, py + 4, TS - 8, 3);
   }
   g.fillStyle = 'rgba(255,255,255,.75)'; g.font = 'bold 13px system-ui,sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';

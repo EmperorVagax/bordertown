@@ -31,6 +31,14 @@ slowly and builds speed, can't turn on the spot, and brakes gently ahead of corn
 destination. Stop makes it coast to a halt. Tuning lives in the template: `accel`, `brake`,
 `turnRate`, `startTime`, `seats`.
 
+## Border checkpoint
+Travellers arrive from the north edge every few seconds and walk down the inbound lane. They wait in
+line behind the **stop line**, and the one at the front is called forward to the **inspector's booth**
+when it is free. The inspector checks their papers (a yellow progress bar over the traveller; each
+check takes 3 to 7 seconds), then the traveller walks on through the gate and into town. When all six
+waiting spots are taken, nobody new arrives until the line moves. Travellers and the inspector are run
+by the game and can't be selected. Logic lives in `src/sim/checkpoint.ts`, layout in `src/config.ts`.
+
 ## Develop
 ```bash
 npm install

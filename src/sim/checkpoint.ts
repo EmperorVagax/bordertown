@@ -1,0 +1,166 @@
+/**
+ * The border checkpoint: travellers arrive from the north, wait in line behind the stop line, are
+ * called forward one at a time to the inspector's booth, get their paperwork checked (a few seconds,
+ * different per person) and then walk on through the gate into town.
+ * Pure game logic, no Phaser: the scene draws the booth, stop line and progress bar from this state.
+ */
+import { TS, H, LANE_X, BOOTH_X, CHECK_Y, QUEUE_Y0 } from '../config';
+import { cellCenter } from '../world/map';
+import { findPath, type Pt } from './pathfinding';
+import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
+
+export type Stage = 'queue' | 'called' | 'checking' | 'leaving';
+
+export interface Traveller {
+  id: number;
+  stage: Stage;
+  checkTime: number; // s the inspector needs for this person's papers
+  checkT: number;    // s spent checking so far
+  target: Pt | null; // where we last sent them
+  retry: number;     // s until we may re-plan a path to `target`
+  tries: number;     // re-plans while leaving (gives up and despawns when stuck for good)
+}
+
+export interface CheckpointOptions {
+  maxQueue: number;              // waiting spots behind the stop line
+  spawnEvery: [number, number];  // s between arrivals (random in range)
+  checkTime: [number, number];   // s per check (random in range)
+}
+
+export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: 6, spawnEvery: [4, 9], checkTime: [3, 7] };
+
+export interface Checkpoint {
+  inspectorId: number;
+  inspectorNav: { target: Pt | null; retry: number };
+  travellers: Map<number, Traveller>;
+  line: number[];          // waiting, front first
+  current: number | null;  // called forward or being checked
+  spawnT: number;          // s until the next arrival
+  served: number;          // travellers cleared so far
+  opts: CheckpointOptions;
+  rnd: () => number;
+}
+
+// travellers keep to the middle of the inbound lane (two cells wide), clear of the booth
+const LANE_MID = (LANE_X + 1) * TS;
+export const CHECK_SPOT: Pt = { x: LANE_MID, y: cellCenter(CHECK_Y) };
+export const INSPECTOR_SPOT: Pt = { x: cellCenter(BOOTH_X), y: cellCenter(CHECK_Y) };
+export const SPAWN_SPOT: Pt = { x: LANE_MID, y: cellCenter(0) };
+export const EXIT_SPOT: Pt = { x: LANE_MID, y: cellCenter(H - 1) };
+/** Waiting spot `i` in the line (0 = right behind the stop line). */
+export const queueSpot = (i: number): Pt => ({ x: LANE_MID, y: cellCenter(QUEUE_Y0 - i) });
+
+const ARRIVE = 3;   // px: close enough to a spot to count as standing on it
+const between = (r: () => number, [a, b]: [number, number]) => a + r() * (b - a);
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Sets up the checkpoint and adds its inspector to `units`. */
+export function createCheckpoint(units: Unit[], opts: Partial<CheckpointOptions> = {}, rnd: () => number = Math.random): Checkpoint {
+  const o = { ...DEFAULT_OPTIONS, ...opts };
+  // the line can't run off the top of the map
+  o.maxQueue = Math.max(1, Math.min(o.maxQueue, QUEUE_Y0));
+  const insp = makeUnit(nextId(units), 'inspector', INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 'inspector');
+  insp.heading = 0; // faces the lane
+  units.push(insp);
+  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), line: [], current: null, spawnT: 1, served: 0, opts: o, rnd };
+}
+
+/** Send `u` to `p` (re-plans only when the target changes, or when it got pushed off and stopped). */
+function walkTo(u: Unit, tr: { target: Pt | null; retry: number }, p: Pt, dt: number) {
+  const changed = !tr.target || tr.target.x !== p.x || tr.target.y !== p.y;
+  tr.retry -= dt;
+  const off = Math.hypot(u.x - p.x, u.y - p.y) > ARRIVE;
+  if (changed || (!u.path.length && off && tr.retry <= 0)) {
+    tr.target = p; tr.retry = 1;
+    u.path = off ? findPath(u.x, u.y, u.r, p.x, p.y) ?? [] : [];
+    u.stuck = 0; u.bestD = Infinity; u.noProg = 0;
+  }
+}
+
+const standing = (u: Unit, p: Pt) => !u.path.length && Math.hypot(u.x - p.x, u.y - p.y) <= ARRIVE;
+
+/** Turn a standing person toward `a` at their walking turn rate. */
+function face(u: Unit, a: number, dt: number) {
+  const d = wrap(a - u.heading), step = 3 * dt;
+  u.heading = wrap(u.heading + Math.max(-step, Math.min(step, d)));
+}
+
+/**
+ * One tick of the checkpoint. Call before `updateUnits` each frame. Adds arriving travellers to
+ * `units` and removes the ones that have walked off the map. Returns the ids cleared this tick.
+ */
+export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): number[] {
+  const byId = new Map(units.map(u => [u.id, u]));
+  const cleared: number[] = [];
+
+  // arrivals: one at a time from the north edge, while there is room in the line
+  cp.spawnT -= dt;
+  if (cp.spawnT <= 0) {
+    const spawnFree = units.every(u => Math.hypot(u.x - SPAWN_SPOT.x, u.y - SPAWN_SPOT.y) > u.r * 2 + 12);
+    if (cp.line.length < cp.opts.maxQueue && spawnFree) {
+      const type = TRAVELLER_TYPES[Math.floor(cp.rnd() * TRAVELLER_TYPES.length) % TRAVELLER_TYPES.length];
+      const u = makeUnit(nextId(units), type, SPAWN_SPOT.x, SPAWN_SPOT.y, 'traveller');
+      u.heading = Math.PI / 2;
+      units.push(u); byId.set(u.id, u);
+      cp.travellers.set(u.id, { id: u.id, stage: 'queue', checkTime: between(cp.rnd, cp.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0 });
+      cp.line.push(u.id);
+      cp.spawnT = between(cp.rnd, cp.opts.spawnEvery);
+    } else cp.spawnT = 0.5; // line full or someone in the way: look again shortly
+  }
+
+  // the line: everyone shuffles up to their spot
+  cp.line.forEach((id, i) => walkTo(byId.get(id)!, cp.travellers.get(id)!, queueSpot(i), dt));
+
+  // booth free and the front of the line is standing at the stop line: call them forward
+  if (cp.current === null && cp.line.length) {
+    const front = byId.get(cp.line[0])!;
+    if (standing(front, queueSpot(0))) {
+      cp.current = cp.line.shift()!;
+      cp.travellers.get(cp.current)!.stage = 'called';
+    }
+  }
+
+  const inspector = byId.get(cp.inspectorId);
+  if (inspector) {
+    walkTo(inspector, cp.inspectorNav, INSPECTOR_SPOT, dt); // back to the booth if someone shoved them
+    if (standing(inspector, INSPECTOR_SPOT)) face(inspector, 0, dt);
+  }
+
+  // the one at the booth
+  if (cp.current !== null) {
+    const u = byId.get(cp.current)!, tr = cp.travellers.get(cp.current)!;
+    walkTo(u, tr, CHECK_SPOT, dt);
+    if (standing(u, CHECK_SPOT)) {
+      tr.stage = 'checking';
+      face(u, Math.PI, dt); // faces the booth
+      if (!inspector || standing(inspector, INSPECTOR_SPOT)) tr.checkT += dt; // paused if the inspector got shoved away
+      if (tr.checkT >= tr.checkTime) {
+        tr.stage = 'leaving'; tr.checkT = tr.checkTime;
+        cp.current = null; cp.served++;
+        cleared.push(u.id);
+      }
+    } else if (tr.stage === 'checking') tr.stage = 'called'; // pushed off the spot: walk back, then carry on
+  }
+
+  // cleared: on through the gate and down the road; gone once they reach the south edge
+  for (const tr of cp.travellers.values()) {
+    if (tr.stage !== 'leaving') continue;
+    const u = byId.get(tr.id)!;
+    const hadPath = u.path.length > 0;
+    walkTo(u, tr, EXIT_SPOT, dt);
+    if (!hadPath && u.path.length) tr.tries++;
+    if (Math.hypot(u.x - EXIT_SPOT.x, u.y - EXIT_SPOT.y) <= 12 || tr.tries > 6) {
+      cp.travellers.delete(tr.id);
+      const i = units.indexOf(u);
+      if (i >= 0) units.splice(i, 1);
+    }
+  }
+  return cleared;
+}
+
+/** The check in progress: who, and how far along (0..1). */
+export function checkProgress(cp: Checkpoint): { id: number; k: number } | null {
+  if (cp.current === null) return null;
+  const tr = cp.travellers.get(cp.current)!;
+  return tr.stage === 'checking' ? { id: tr.id, k: Math.min(1, tr.checkT / tr.checkTime) } : null;
+}

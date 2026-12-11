@@ -3,6 +3,7 @@ import { WORLD_W, WORLD_H } from '../config';
 import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, onMap, freeSeats, type Unit } from '../sim/units';
 import { renderTerrain, renderPersonSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
+import { createCheckpoint, updateCheckpoint, checkProgress, type Checkpoint } from '../sim/checkpoint';
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
 import { Hud } from '../ui/hud';
@@ -18,6 +19,7 @@ const MAX_SMOKE = 300;
 
 export class GameScene extends Phaser.Scene {
   units: Unit[] = createUnits();
+  checkpoint: Checkpoint = createCheckpoint(this.units);
   view = new View();
   controls!: Controls;
   hud!: Hud;
@@ -29,6 +31,7 @@ export class GameScene extends Phaser.Scene {
   private smoke: Smoke[] = [];
   private exhaustT = new Map<number, number>(); // per vehicle: time until the next wisp
   private hudTimer = 0;
+  private clearedFx: { x: number; y: number; t: number }[] = []; // green tick when someone is let through
 
   constructor() { super('game'); }
 
@@ -42,16 +45,16 @@ export class GameScene extends Phaser.Scene {
     this.add.image(0, 0, 'terrain').setOrigin(0, 0).setScale(WORLD_W / terrain.width, WORLD_H / terrain.height).setDepth(0);
     this.below = this.add.graphics().setDepth(1);
     this.above = this.add.graphics().setDepth(100);
-    for (const u of this.units)
-      this.sprites.set(u.id, this.add.image(u.x, u.y, u.type).setScale(1 / SPRITE_SCALE).setDepth(2));
+    this.syncSprites();
 
     const cam = this.cameras.main;
     cam.setOrigin(0, 0);
     this.view.resize(this.scale.width, this.scale.height);
     this.view.maxZoom = 2.5 * DPR;
     this.view.zoom = 1.15 * DPR;
-    const cx = this.units.reduce((a, u) => a + u.x, 0) / this.units.length;
-    const cy = this.units.reduce((a, u) => a + u.y, 0) / this.units.length;
+    const own = this.units.filter(u => u.role === 'player');
+    const cx = own.reduce((a, u) => a + u.x, 0) / own.length;
+    const cy = own.reduce((a, u) => a + u.y, 0) / own.length;
     this.view.centerOn(cx, cy - 60);
 
     this.hud = new Hud(terrain);
@@ -66,7 +69,45 @@ export class GameScene extends Phaser.Scene {
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; } };
+  }
+
+  /** Sprites for units that arrived, and none left over for units that left the map for good. */
+  private syncSprites() {
+    for (const u of this.units) if (!this.sprites.has(u.id))
+      this.sprites.set(u.id, this.add.image(u.x, u.y, u.type).setScale(1 / SPRITE_SCALE).setDepth(2));
+    if (this.sprites.size > this.units.length) {
+      const live = new Set(this.units.map(u => u.id));
+      for (const [id, s] of this.sprites) if (!live.has(id)) { s.destroy(); this.sprites.delete(id); }
+    }
+  }
+
+  /** Paperwork in hand and a progress bar over the traveller being checked; a tick when they are cleared. */
+  private drawCheckpoint(a: Phaser.GameObjects.Graphics, dt: number, css: number) {
+    const p = checkProgress(this.checkpoint);
+    if (p) {
+      const u = this.units.find(x => x.id === p.id), insp = this.units.find(x => x.id === this.checkpoint.inspectorId);
+      if (u) {
+        if (insp) { // the passport, halfway between them
+          const mx = (u.x + insp.x) / 2, my = (u.y + insp.y) / 2;
+          a.fillStyle(0x000000, 0.3).fillRect(mx - 3, my - 3.5, 7, 9);
+          a.fillStyle(0x7a2a2a, 1).fillRect(mx - 4, my - 5, 7, 9);
+          a.fillStyle(0xe8d9a8, 1).fillRect(mx - 2.5, my - 3, 4, 2);
+        }
+        const w = 26, h = 5, x = u.x - w / 2, y = u.y - u.r - 13;
+        a.fillStyle(0x000000, 0.65).fillRect(x - 1.5, y - 1.5, w + 3, h + 3);
+        a.fillStyle(0x3a3f33, 1).fillRect(x, y, w, h);
+        a.fillStyle(0xffd34d, 1).fillRect(x, y, w * p.k, h);
+        a.lineStyle(1 * css, 0xffffff, 0.35).strokeRect(x - 1.5, y - 1.5, w + 3, h + 3);
+      }
+    }
+    for (const f of this.clearedFx) f.t += dt;
+    this.clearedFx = this.clearedFx.filter(f => f.t < 0.9);
+    for (const f of this.clearedFx) {
+      const k = f.t / 0.9, x = f.x, y = f.y - 18 - k * 10;
+      a.lineStyle(3, 0x7dff6a, 1 - k);
+      a.beginPath(); a.moveTo(x - 5, y); a.lineTo(x - 1, y + 4); a.lineTo(x + 6, y - 5); a.strokePath();
+    }
   }
 
   private command(wx: number, wy: number) {
@@ -157,7 +198,12 @@ export class GameScene extends Phaser.Scene {
   update(_t: number, delta: number) {
     const dt = Math.min(0.05, delta / 1000);
     this.controls.update(dt);
+    for (const id of updateCheckpoint(this.checkpoint, this.units, dt)) {
+      const u = this.units.find(x => x.id === id);
+      if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0 });
+    }
     updateUnits(this.units, dt);
+    this.syncSprites();
     this.spawnDust();
     this.spawnSmoke(dt);
     const v = this.view, cam = this.cameras.main;
@@ -197,6 +243,7 @@ export class GameScene extends Phaser.Scene {
 
     const a = this.above; a.clear();
     this.drawSmoke(a, dt);
+    this.drawCheckpoint(a, dt, css);
     for (const u of this.units) if (u.selected) {
       a.fillStyle(0x000000, 0.6).fillRect(u.x - 12, u.y - u.r - 12, 24, 4);
       a.fillStyle(0x7dff6a, 1).fillRect(u.x - 12, u.y - u.r - 12, 24 * u.hp / u.maxHp, 4);

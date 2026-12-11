@@ -72,9 +72,21 @@ export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { na
   };
 }
 
+/** Civilians crossing the border: no gear, a bit slower than rangers. Three looks for variety. */
+const traveller = (palette: Partial<PersonPalette>) =>
+  personTemplate({ name: 'Traveller', speed: 52, palette: { gear: null, ...palette } });
+
 export const TYPES = {
   ranger: personTemplate({ name: 'Ranger' }),
   jeep: vehicleTemplate({ name: 'Jeep' }),
+  inspector: personTemplate({
+    name: 'Inspector',
+    palette: { outline: '#1f2c44', jacket: '#3d5a8a', hat: '#e9e4d4', skin: '#d4a985', gear: null },
+  }),
+  travellerA: traveller({ outline: '#4a3a2a', jacket: '#9a6b3f', hat: '#3a2a1c', skin: '#c99a76' }),
+  travellerB: traveller({ outline: '#5a2e2e', jacket: '#b0503e', hat: '#1e1a16', skin: '#8d6248' }),
+  travellerC: traveller({ outline: '#3f4a52', jacket: '#7d8f9c', hat: '#b9a27a', skin: '#e0b896' }),
 } satisfies Record<string, MoverTemplate>;
 
 export type UnitType = keyof typeof TYPES;
+export const TRAVELLER_TYPES = ['travellerA', 'travellerB', 'travellerC'] as const satisfies readonly UnitType[];

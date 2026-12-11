@@ -79,7 +79,7 @@ export class Hud {
     m.drawImage(this.terrain, 0, 0, w, h);
     for (const u of units) {
       if (!onMap(u)) continue;
-      m.fillStyle = u.selected ? '#7dff6a' : '#e8e8a0';
+      m.fillStyle = u.selected ? '#7dff6a' : u.role === 'player' ? '#e8e8a0' : '#9fc4ff';
       m.fillRect(u.x * sx - 1.5, u.y * sy - 1.5, 3, 3);
     }
     m.strokeStyle = '#fff'; m.lineWidth = 1;

@@ -1,4 +1,4 @@
-import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0 } from '../config';
+import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, BOOTH_X, BOOTH_Y } from '../config';
 
 export interface Building { x: number; y: number; w: number; h: number; color: string; label: string }
 export interface Tree { x: number; y: number; r: number; rock: boolean }
@@ -28,6 +28,7 @@ export function buildWorld(): World {
   }
   addBuilding(27, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
   addBuilding(35, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
+  addBuilding(BOOTH_X, BOOTH_Y, 1, 2, '#d6dbe0', ''); // inspection booth on the approach road
   addBuilding(22, 26, 5, 4, '#4f6f9a', 'Ranger HQ');
   addBuilding(36, 26, 5, 4, '#8a6a3a', 'Garage');
   addBuilding(22, 31, 5, 3, '#9a5a4a', 'Store');
