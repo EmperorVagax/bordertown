@@ -9,6 +9,7 @@ const TRACK = 'music-border-watch';
 export class Music {
   private state: MusicState = loadMusicState();
   private sound?: Phaser.Sound.BaseSound;
+  onMuteChange: () => void = () => {};
   private wanted = false;     // start() was called; play as soon as audio is unlocked
 
   constructor(private scene: Phaser.Scene) {}
@@ -40,5 +41,6 @@ export class Music {
   private apply() {
     (this.sound as Phaser.Sound.WebAudioSound | Phaser.Sound.HTML5AudioSound | undefined)?.setVolume(effectiveVolume(this.state));
     saveMusicState(this.state);
+    this.onMuteChange();
   }
 }
