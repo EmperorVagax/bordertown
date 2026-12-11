@@ -356,7 +356,7 @@ export function replanVehicles(units: Unit[]): void {
   for (const v of units) {
     if (!isVehicle(v) || !onMap(v) || !v.path.length) continue;
     const goal = v.path[v.path.length - 1];
-    v.path = findPath(v.x, v.y, v.r, goal.x, goal.y, 'vehicle') ?? [];
+    v.path = findPath(v.x, v.y, v.r, goal.x, goal.y, 'vehicle', !!TYPES[v.type].roads) ?? [];
     v.stuck = 0; v.bestD = Infinity; v.noProg = 0;
   }
 }

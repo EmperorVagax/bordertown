@@ -321,14 +321,14 @@ const inBox = (u: Unit, b: typeof BOOM_NEAR) => u.x > b.x0 && u.x < b.x1 && u.y 
 
 /**
  * The boom runs itself: down by default, up while a cleared car is going through or one of the player's
- * vehicles is driving for the gate, and down again once they are clear (it won't come down on anyone).
+ * crewed vehicles (or the cleanup van) is near it, and down again once they are clear (it won't come down on anyone).
  */
 function autoBarrier(t: Traffic, units: Unit[], barrier: Barrier, byId: Map<number, Unit>) {
   const clearY = (BARRIER_Y + 1) * TS + 8;
   const want = t.cars.some(c => {
     const car = byId.get(c.id);
     return car && (c.phase === 'release' || c.phase === 'leaving') && car.y - car.r < clearY;
-  }) || units.some(u => isVehicle(u) && onMap(u) && u.role !== 'motorist' && u.crew.length > 0 && (u.path.length > 0 || u.speedNow > 1) && inBox(u, BOOM_NEAR));
+  }) || units.some(u => isVehicle(u) && onMap(u) && u.role !== 'motorist' && u.crew.length > 0 && inBox(u, BOOM_NEAR)); // anyone of ours at the wheel near it
   if (want !== barrier.open) toggleBarrier(barrier, units); // lowering is refused while a vehicle is under it: tried again next tick
 }
 

@@ -49,7 +49,7 @@ export class CleanupLayer {
     const g = this.g; g.clear();
     this.clock += dt;
     const byId = new Map(units.map(u => [u.id, u]));
-    const r = this.cleanup.opts.radius;
+    const r = this.cleanup.opts.sight; // what they see from the spot at first (they search on from there)
     if (preview) {
       g.fillStyle(LOOK.area, 0.08).fillCircle(preview.x, preview.y, r);
       g.lineStyle(2 * css, LOOK.area, 0.85); dashedCircle(g, preview.x, preview.y, r, 10 * css);
@@ -60,7 +60,11 @@ export class CleanupLayer {
         g.lineStyle(1.5 * css, LOOK.area, 0.35 + 0.15 * Math.sin(this.clock * 3)); dashedCircle(g, job.spot.x, job.spot.y, r, 10 * css);
       }
       const van = byId.get(job.vanId);
-      if (van) this.drawDoors(g, van, job);
+      if (van) {
+        this.drawDoors(g, van, job);
+        for (const side of ['left', 'right'] as const)   // a side door slides open while a body goes in there
+          if (job.workers.some(w => w.dock === side && (w.task === 'carry' || w.task === 'load'))) this.drawSideDoor(g, van, side);
+      }
       for (const w of job.workers) {
         const u = byId.get(w.id);
         if (!u || u.vehicle !== null) continue;
@@ -99,6 +103,17 @@ export class CleanupLayer {
       g.lineStyle(3.2, LOOK.doorEdge, 1).lineBetween(hinge.x, hinge.y, tip.x, tip.y);
       g.lineStyle(2, LOOK.door, 1).lineBetween(hinge.x, hinge.y, tip.x, tip.y);
     }
+  }
+
+  /** A side door slid back along the cargo box, showing the dark inside. */
+  private drawSideDoor(g: Phaser.GameObjects.Graphics, van: Unit, side: 'left' | 'right') {
+    if (van.vehicle !== null) return;
+    const k = side === 'left' ? -1 : 1, edge = VAN.width / 2;
+    const hole = [vanPt(van, -12, k * (edge - 0.5)), vanPt(van, 0, k * (edge - 0.5)), vanPt(van, 0, k * (edge - 4)), vanPt(van, -12, k * (edge - 4))];
+    g.fillStyle(LOOK.hold, 0.95).fillPoints(hole, true);
+    const a = vanPt(van, -22, k * (edge + 1.2)), b = vanPt(van, -10, k * (edge + 1.2)); // the door, slid back outside the box
+    g.lineStyle(3, LOOK.doorEdge, 1).lineBetween(a.x, a.y, b.x, b.y);
+    g.lineStyle(1.8, LOOK.door, 1).lineBetween(a.x, a.y, b.x, b.y);
   }
 
   /** Two arms from the worker's shoulders to the shoulders of the body they are dragging. */
