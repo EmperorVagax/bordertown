@@ -22,6 +22,8 @@ import { DebugMenu } from '../debug/debugMenu';
 import { createPrison, cellDoorLine } from '../prison/prison';
 import { createDetention, updateDetention } from '../prison/detention';
 import { MoneyLayer } from './MoneyLayer';
+import { createIdle, updateIdle, idleTurn } from '../idle/idle';
+import { IdleLayer } from '../idle/IdleLayer';
 
 export const DPR = Math.min(window.devicePixelRatio || 1, 2);
 const TERRAIN_SCALE = 1.5;
@@ -55,6 +57,8 @@ export class GameScene extends Phaser.Scene {
   detention = createDetention(createPrison());
   private knockedOutBy = new Map<number, number>(); // prisoner id -> who knocked them out (they take them in)
   private moneyLayer!: MoneyLayer;
+  idle = createIdle();
+  private idleLayer!: IdleLayer;
 
   constructor() { super('game'); }
 
@@ -94,6 +98,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.setFunds(this.economy.funds);
     onTransaction(this.economy, tx => this.hud.setFunds(tx.balance, tx.amount));
     this.moneyLayer = new MoneyLayer(this, this.economy);
+    this.idleLayer = new IdleLayer(this, this.idle);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id));
     // the barrier arm is cover only while it lies across the road (COVER.barrier decides if it stops bullets)
     registerCover('barrier', () => this.barrier.k > 0.5 ? [] :
@@ -391,6 +396,7 @@ export class GameScene extends Phaser.Scene {
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
     updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy);
     updateUnits(this.units, dt);
+    updateIdle(this.idle, this.units, this.combat, dt);
     this.syncSprites();
     this.spawnDust();
     this.spawnSmoke(dt);
@@ -406,8 +412,10 @@ export class GameScene extends Phaser.Scene {
       if (!onMap(u)) continue;
       const tpl = TYPES[u.type];
       const sway = tpl.gait ? Math.sin(u.gaitPhase) * 0.1 * Math.min(1, u.speedNow / u.speed) : 0; // body rocks with each step
-      s.setPosition(u.x, u.y).setRotation(u.heading + sway).setDepth(2 + u.y / 10000);
+      s.setPosition(u.x, u.y).setRotation(u.heading + sway + idleTurn(this.idle, u.id)).setDepth(2 + u.y / 10000);
       b.fillStyle(0x000000, 0.28).fillEllipse(u.x + 2, u.y + 3, (u.r + 1) * 2, u.r * 1.7);
+      // yours: a faint grey ring on the ground, always there (the green one replaces it when selected)
+      if (!u.selected && tpl.controllable && u.hp > 0) b.lineStyle(1.4 * css, 0xd8d8d8, 0.22).strokeEllipse(u.x, u.y, (u.r + 5) * 2, (u.r + 5) * 1.7);
       if (u.selected) {
         b.lineStyle(2.2 * css, 0x7dff6a, 1).strokeEllipse(u.x, u.y, (u.r + 5) * 2, (u.r + 5) * 1.7);
         b.lineStyle(1.5 * css, 0x7dff6a, 0.55);
@@ -432,6 +440,7 @@ export class GameScene extends Phaser.Scene {
     this.combatLayer.onShots(shots, this.units);
     this.combatLayer.update(this.units, dt, css);
     this.moneyLayer.update(dt);
+    this.idleLayer.update(this.units, dt, u => this.sprites.get(u.id)?.rotation ?? u.heading);
 
     const a = this.above; a.clear();
     this.drawSmoke(a, dt);
