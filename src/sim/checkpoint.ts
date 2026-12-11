@@ -9,6 +9,7 @@ import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
 import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
 import { generateIdentity, DEFAULT_PAPERS, GAME_DATE, type Identity, type PapersOptions, type GameDate } from './papers';
+import { steer, type Unstick } from './unstick';
 import { inspect } from './inspection';
 import { TRAVELLER_BEHAVIORS, FLEE, type TravellerBehaviorId, type TravellerBehavior } from './travellerBehaviors';
 
@@ -27,6 +28,7 @@ export interface Traveller {
   outcome: Outcome | null;
   reasons: string[]; // why they were denied
   behavior: TravellerBehaviorId; // how they act (see travellerBehaviors.ts)
+  unstick?: Unstick; // set for wall climbers: detours round obstacles that snag them (see unstick.ts)
 }
 
 /**
@@ -192,7 +194,7 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
         tr.stage = 'caught'; tr.outcome = 'caught'; cp.caught++; u.speedMul = 1; u.path = [];
         continue;
       }
-      walkTo(u, tr, EXIT_SPOT, dt);
+      walkTo(u, tr, tr.unstick ? steer(u, tr.unstick, EXIT_SPOT, dt, cp.rnd) : EXIT_SPOT, dt);
       if (Math.hypot(u.x - EXIT_SPOT.x, u.y - EXIT_SPOT.y) <= 12) {
         tr.outcome = 'escaped'; cp.escaped++;
         cp.travellers.delete(tr.id); tr.stage = 'gone'; cp.gone.set(tr.id, tr);
