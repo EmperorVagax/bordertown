@@ -155,12 +155,12 @@ anything yet. Passport fields live in `src/sim/papers.ts`, item kinds in `ITEM_K
 Migrants can also arrive by car. For now a car only comes from the debug menu (**Spawn → Vehicle**).
 - The car drives south down the west lane with the same driving as the jeep (engine catches, slow
   pull-away, gentle braking) and stops in the yellow **stopping zone** just north of the barrier.
-  Further cars queue behind it (up to 3).
+  Further cars queue behind it (up to 3). Migrants' cars show no seat dots (those are for your own vehicles).
 - A road **officer** (blue) walks from the east verge to the driver's window and reads the driver's
   passport: same papers, same progress bar and the same reveal in the info panel as on foot. Tap the
   car to open the driver's panel.
-- A **customs guard** (green) then walks once round the car with an under-car mirror. The ring he
-  draws round the car fills in as he goes: that loop is the search progress.
+- A **customs guard** (green) then walks once round the car with an under-car mirror. His walk
+  round the car is the search; a small bar over the car shows how far he has got.
 - When he is back at the driver's door the car is cleared. If the barrier is down it goes up for the
   car and comes down again once it is through; the car drives into town and off the map.
 - No car is refused yet: drivers carry valid papers, and `decideCar` in `src/sim/traffic.ts` is the

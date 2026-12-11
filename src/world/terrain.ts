@@ -111,9 +111,8 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
     g.fillStyle = '#c4392f'; g.fillRect(px + t, py + t, w - 2 * t, 3);                    // red trim along the top wall
   }
   drawPrison(g);
-  g.fillStyle = 'rgba(255,255,255,.75)'; g.font = 'bold 13px system-ui,sans-serif';
+  g.font = 'bold 13px system-ui,sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  g.fillText('BORDER CROSSING', 32 * TS, WALL_Y0 * TS - 22);
   g.fillStyle = 'rgba(255,255,255,.35)';
   g.fillText('NEIGHBOURING LAND', 12 * TS, 6 * TS);
   g.fillText('OUR COUNTRY', 12 * TS, (WALL_Y1 + 3) * TS);
