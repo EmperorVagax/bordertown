@@ -26,8 +26,8 @@ export function buildWorld(): World {
     if (x >= GATE_X0 && x <= GATE_X1) continue;
     setBlocked(x, WALL_Y0, 1, 2);
   }
-  addBuilding(27, 16, 2, 6, '#7a6a52', 'Guard');
-  addBuilding(35, 16, 2, 6, '#7a6a52', 'Guard');
+  addBuilding(27, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
+  addBuilding(35, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
   addBuilding(22, 26, 5, 4, '#4f6f9a', 'Ranger HQ');
   addBuilding(36, 26, 5, 4, '#8a6a3a', 'Garage');
   addBuilding(22, 31, 5, 3, '#9a5a4a', 'Store');
@@ -36,7 +36,7 @@ export function buildWorld(): World {
     addBuilding(x, y, 4, 3, ['#a0705a', '#8e8068', '#b08a60', '#7f6f74'][(x + y) % 4], '');
 
   for (let i = 0; i < 90; i++) {
-    const x = (rnd() * W) | 0, y = (rnd() * 16) | 0;
+    const x = (rnd() * W) | 0, y = (rnd() * (WALL_Y0 - 2)) | 0;
     if (x >= 27 && x <= 36) continue;
     if (blocked[y * W + x]) continue;
     blocked[y * W + x] = 1;

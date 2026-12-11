@@ -6,7 +6,7 @@ import { GATE_X0, GATE_X1, WALL_Y0, WALL_Y1 } from '../src/config';
 
 describe('pathfinding', () => {
   it('returns null for a blocked goal', () => {
-    expect(astar(24, 24, 22, 27)).toBeNull(); // inside Ranger HQ
+    expect(astar(25, 24, 22, 27)).toBeNull(); // inside Ranger HQ
   });
   it('routes through the border gate only', () => {
     const cells = astar(24, 24, 20, 8)!;

@@ -6,5 +6,6 @@ export const WORLD_H = H * TS;
 
 export const GATE_X0 = 30;
 export const GATE_X1 = 33;
-export const WALL_Y0 = 18;
-export const WALL_Y1 = 19;
+// border wall rows: kept a few rows north of the town's main road so there is open ground between them
+export const WALL_Y0 = 16;
+export const WALL_Y1 = 17;
