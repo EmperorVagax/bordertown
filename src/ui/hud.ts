@@ -15,6 +15,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 export class Hud {
   selectMode = false;
   onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {}; onGate = () => {}; onReady = () => {};
+  onCleanup = () => {};
   onStance = (_s: StanceId) => {};
   onForce = () => {};
   onMinimap = (_wx: number, _wy: number) => {};
@@ -34,6 +35,7 @@ export class Hud {
   private soldierGroup = $('soldier-tools');
   private stanceBtns = new Map<StanceId, HTMLButtonElement>();
   private gateBtn = $<HTMLButtonElement>('btn-gate');
+  private cleanupBtn = $<HTMLButtonElement>('btn-cleanup');
   private ctxBar = $('ctxbar'); // contextual actions, shown above the main bar when they apply
   private toastEl = $('toast');
   private toastTimer = 0;
@@ -60,6 +62,7 @@ export class Hud {
       group.appendChild(b); this.stanceBtns.set(id, b);
     }
     this.gateBtn.addEventListener('click', () => this.onGate());
+    this.cleanupBtn.addEventListener('click', () => this.onCleanup());
     let dragging = false;
     const move = (e: PointerEvent) => {
       const r = this.mini.getBoundingClientRect();
@@ -85,6 +88,20 @@ export class Hud {
     this.gateBtn.setAttribute('aria-pressed', String(down));
     this.gateBtn.lastChild!.textContent = down ? 'Open' : 'Close';
     this.gateBtn.title = down ? 'Raise the road barrier (G)' : 'Lower the road barrier: stops vehicles (G)';
+  }
+
+  /**
+   * The cleanup button: `placing` (pressed look: the next tap on the map picks the spot), `out` (the crew
+   * is on a job) or `ready`.
+   */
+  setCleanup(state: 'ready' | 'placing' | 'out') {
+    const b = this.cleanupBtn;
+    if (b.dataset.state === state) return;
+    b.dataset.state = state;
+    b.classList.toggle('active', state === 'placing');
+    b.classList.toggle('busy', state === 'out');
+    b.setAttribute('aria-pressed', String(state === 'placing'));
+    b.lastChild!.textContent = state === 'placing' ? 'Cancel' : state === 'out' ? 'Crew out' : 'Cleanup';
   }
 
   /** The traveller info panel on the right (passport, then an items window under it); null hides it. */

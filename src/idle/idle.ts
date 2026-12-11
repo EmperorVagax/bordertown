@@ -25,6 +25,7 @@ export interface IdleUnit {
   calm: number;          // s it has stood calm
   harm: number;          // damage + subdual taken, last tick (any new hit cancels)
   run: IdleRun | null;   // the animation playing now
+  scripted?: boolean;    // started on purpose by another system (playIdle), not by the random schedule
 }
 
 export interface Idle { units: Map<number, IdleUnit> }
@@ -37,8 +38,8 @@ const between = (r: [number, number], rnd: () => number) => r[0] + (r[1] - r[0])
  * Standing still with nothing to do: on foot, alive and on its feet, no path, not boarding,
  * not attacking, weapon slung.
  */
-export function isCalm(u: Unit, combat?: Combat): boolean {
-  if (!IDLE_TYPES.includes(u.type) || u.vehicle !== null || u.hp <= 0 || u.down) return false;
+export function isCalm(u: Unit, combat?: Combat, anyType = false): boolean {
+  if ((!anyType && !IDLE_TYPES.includes(u.type)) || u.vehicle !== null || u.hp <= 0 || u.down) return false;
   if (u.path.length || u.boarding !== null || u.speedNow > 0.5 || u.wander) return false;
   const a = combat?.arms.get(u.id);
   if (a && (a.target !== null || a.raise > 0 || a.ready)) return false;
@@ -62,19 +63,21 @@ export function pickAnim(u: Unit, rnd: () => number, list: readonly IdleAnimDef[
 export function updateIdle(idle: Idle, units: Unit[], combat: Combat | undefined, dt: number, rnd: () => number = Math.random) {
   const live = new Set<number>();
   for (const u of units) {
-    if (!IDLE_TYPES.includes(u.type)) continue;
+    const scripted = !!idle.units.get(u.id)?.scripted;
+    if (!IDLE_TYPES.includes(u.type) && !scripted) continue;
     live.add(u.id);
     let s = idle.units.get(u.id);
     if (!s) { s = { wait: between(FIRST_GAP, rnd), calm: 0, harm: harmOf(u, combat), run: null }; idle.units.set(u.id, s); }
     const harm = harmOf(u, combat), hit = harm > s.harm;
     s.harm = harm;
-    if (hit || !isCalm(u, combat)) { s.run = null; s.calm = 0; continue; }    // busy: stop at once
+    if (hit || !isCalm(u, combat, scripted)) { s.run = null; s.calm = 0; s.scripted = false; continue; } // busy: stop at once
     s.calm += dt;
     if (s.run) {
       s.run.t += dt;
-      if (s.run.t >= s.run.dur) { s.run = null; s.wait = between(GAP, rnd); }
+      if (s.run.t >= s.run.dur) { s.run = null; s.scripted = false; s.wait = between(GAP, rnd); }
       continue;
     }
+    if (!IDLE_TYPES.includes(u.type)) continue; // played its scripted animation; no random ones of its own
     s.wait -= dt;
     if (s.wait > 0 || s.calm < SETTLE) continue;
     const def = pickAnim(u, rnd);
@@ -82,6 +85,20 @@ export function updateIdle(idle: Idle, units: Unit[], combat: Combat | undefined
     s.run = { def, t: 0, dur: between(def.duration, rnd), seed: rnd() };
   }
   for (const id of idle.units.keys()) if (!live.has(id)) idle.units.delete(id);
+}
+
+/**
+ * Play the animation `animId` on `u` now, for anyone (also types without idle animations of their own,
+ * such as the cleanup crew). It plays while the unit stays calm, like any idle animation, and is
+ * cancelled the same way. Returns the run, or null if there is no such animation.
+ */
+export function playIdle(idle: Idle, u: Unit, animId: string, rnd: () => number = Math.random, list: readonly IdleAnimDef[] = IDLE_ANIMS): IdleRun | null {
+  const def = list.find(d => d.id === animId);
+  if (!def) return null;
+  const run: IdleRun = { def, t: 0, dur: between(def.duration, rnd), seed: rnd() };
+  const prev = idle.units.get(u.id);
+  idle.units.set(u.id, { wait: prev?.wait ?? between(GAP, rnd), calm: prev?.calm ?? 0, harm: Math.max(prev?.harm ?? 0, harmOf(u)), run, scripted: true });
+  return run;
 }
 
 /** The animation a unit is playing, or null. */

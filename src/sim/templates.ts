@@ -13,7 +13,10 @@ export interface PersonPalette {
 
 export type Sprite =
   | { kind: 'person'; palette: PersonPalette }
-  | { kind: 'vehicle'; look?: 'jeep' | 'car'; paint?: string }; // car: a civilian saloon in `paint`
+  | { kind: 'vehicle'; look?: VehicleLook; paint?: string }; // car: a civilian saloon in `paint`
+
+/** jeep: the rangers' open jeep; car: a civilian saloon; van: the cleanup crew's box van. */
+export type VehicleLook = 'jeep' | 'car' | 'van';
 
 export interface MoverTemplate {
   name: string;
@@ -66,7 +69,7 @@ export function personTemplate(
  * moment to catch, it pulls away slowly, gathers speed, and brakes gently (it plans its braking
  * ahead of corners and the destination).
  */
-export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { name: string; look?: 'jeep' | 'car'; paint?: string }): MoverTemplate {
+export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { name: string; look?: VehicleLook; paint?: string }): MoverTemplate {
   const { look, paint, ...rest } = o;
   return {
     r: 14, speed: 145, hp: 180, steer: 'drive', turnRate: 3.8, accel: 70, brake: 115, seats: 2, startTime: 0.7,
@@ -114,6 +117,12 @@ export const TYPES = {
     name: 'Citizen', speed: 38, stride: 12, controllable: false,
     palette: { outline: '#4a3f36', jacket: '#a8825a', hat: '#4b3526', skin: '#c99a76', gear: null },
   }),
+  // the cleanup crew (src/cleanup): two people in black and their box van, run by the game, not the player
+  cleaner: personTemplate({
+    name: 'Cleanup crew', speed: 58, controllable: false,
+    palette: { outline: '#08080a', jacket: '#1c1d21', hat: '#0f0f12', skin: '#c99a76', gear: null },
+  }),
+  cleanupVan: vehicleTemplate({ name: 'Cleanup van', look: 'van', r: 15, speed: 125, accel: 55, brake: 105, controllable: false }),
   // Union soldier across the border: for now a static target for the first combat test (no AI, unarmed)
   soldier: personTemplate({
     name: 'Union soldier', controllable: false,

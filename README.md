@@ -36,6 +36,7 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 | Pan | one-finger drag | WASD / arrows / middle-drag |
 | Zoom | pinch | wheel |
 | Other | All / Clear / Stop buttons, minimap | Ctrl+A, Esc, X (stop), minimap |
+| Cleanup crew | **Cleanup** button, then tap the spot | button / C, then click the spot (right-click / Esc cancels) |
 | Debug menu | small **DBG** tab on the left edge | DBG tab / ` (backquote) |
 
 ## Units
@@ -216,6 +217,23 @@ crossing); it swings open as they come near (`src/world/staffGate.ts`).
 whole ring, n options split it evenly. Tap a slice to pick it, the centre or anywhere else to close;
 greyed-out options say why when tapped. On phones in portrait it docks low and centred, clear of the
 info panel. The geometry (`src/ui/radial.ts`) is pure and tested.
+
+## Cleanup crew
+`src/cleanup/` is a service the Warden calls in to clear away the dead and the blood. Press **Cleanup** in
+the bottom bar, then tap (or click) a spot on the map; on desktop a dashed ring follows the pointer and
+shows the area. A charcoal box van drives in from the west edge of town on the town road, with the same
+driving as every vehicle, and stops at the edge of the area. Two people in black get out and the rear
+doors swing open. Every body lying within **4 cells (128 px)** of the spot is dragged, one per worker, to
+the back of the van and loaded in; once all bodies are in, they sweep the blood away patch by patch with a
+push broom (each patch fades as it is swept). Then they climb back in, the doors shut and the van drives
+back off the west edge with the bodies. If there is nothing to clean when they get out, they look around
+(the idle look-around), get back in and leave. One crew is out at a time; the button reads **Crew out**
+until they are gone.
+
+Tuning lives in `CLEANUP` (radius, parking distance, lift / load / sweep times). Blood is shared data
+(`src/combat/blood.ts`): combat adds it, the crew removes it, CombatLayer draws it. `updateCleanup`
+returns events (`arrived`, `loaded`, `swept`, `done`, `departed`) and `GameScene.onCleanupEvents` is the one
+place that reacts, so a price for the service can hook into the economy there later. No cost yet.
 
 ## Debug menu
 For testing, a small **DBG** tab on the left edge (or the ` key) opens a menu: add or take $100 (through

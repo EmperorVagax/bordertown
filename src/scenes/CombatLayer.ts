@@ -5,7 +5,8 @@ import { type Combat, type ShotEvent, aimCone, muzzle, weaponDef, weaponPose, sw
 import { resistanceFraction } from '../combat/subdual';
 import { WEAPONS } from '../combat/weapons';
 import { healthFraction, isAlive, isHurt } from '../combat/health';
-import { FX, bloodSplat, deadBarAlpha, dizzyStars, type Blob } from '../combat/effects';
+import { FX, bloodSplat, deadBarAlpha, dizzyStars } from '../combat/effects';
+import { addBlood, type Blood } from '../combat/blood';
 import { renderWeaponSprite } from '../combat/render';
 
 interface Tracer { from: { x: number; y: number }; to: { x: number; y: number }; t: number }
@@ -26,8 +27,7 @@ function star(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, c
 
 export class CombatLayer {
   private decals: Phaser.GameObjects.Graphics;   // blood on the ground, redrawn only when it changes
-  private blobs: Blob[] = [];
-  private decalsDirty = false;
+  private drawnVersion = -1;                      // blood.version last drawn
   private g: Phaser.GameObjects.Graphics;        // per-frame overlay: cones, tracers, bars
   private weapons = new Map<number, Phaser.GameObjects.Image>();
   private tracers: Tracer[] = [];
@@ -41,7 +41,8 @@ export class CombatLayer {
   private clock = 0; // s, drives looping effects
   private deadT = new Map<number, number>(); // s since each unit died (its health bar fades out)
 
-  constructor(private scene: Phaser.Scene, private combat: Combat, private sprite: (id: number) => Phaser.GameObjects.Image | undefined) {
+  constructor(private scene: Phaser.Scene, private combat: Combat, private sprite: (id: number) => Phaser.GameObjects.Image | undefined,
+    private blood: Blood) {
     for (const [id, w] of Object.entries(WEAPONS))
       scene.textures.addCanvas(`weapon-${id}`, renderWeaponSprite(w.look, WEAPON_SCALE));
     this.decals = scene.add.graphics().setDepth(1.5);
@@ -65,9 +66,7 @@ export class CombatLayer {
       this.tracers.push({ from: s.from, to: s.to, t: 0 });
       this.flashes.push({ x: s.from.x, y: s.from.y, t: 0 });
       if (s.hit) {
-        this.blobs.push(...bloodSplat(s.to, dir, Math.random, s.killed ? 1.6 : 1));
-        if (this.blobs.length > FX.maxDecals) this.blobs.splice(0, this.blobs.length - FX.maxDecals);
-        this.decalsDirty = true;
+        addBlood(this.blood, bloodSplat(s.to, dir, Math.random, s.killed ? 1.6 : 1));
         this.hitT.set(s.target, FX.hitFlash);
         if (t) this.float(t.x, t.y - t.r - 8, `-${s.damage}`, '#ff6a5a');
       } else {
@@ -87,10 +86,10 @@ export class CombatLayer {
   }
 
   update(units: Unit[], dt: number, css: number) {
-    if (this.decalsDirty) {
+    if (this.drawnVersion !== this.blood.version) {  // new blood, or some swept away
       this.decals.clear();
-      for (const b of this.blobs) this.decals.fillStyle(b.color, b.alpha).fillCircle(b.x, b.y, b.r);
-      this.decalsDirty = false;
+      for (const b of this.blood.blobs) if (b.alpha > 0) this.decals.fillStyle(b.color, b.alpha).fillCircle(b.x, b.y, b.r);
+      this.drawnVersion = this.blood.version;
     }
     // dead bodies lie still, darkened and turned; a hit makes the sprite blink red
     for (const u of units) {

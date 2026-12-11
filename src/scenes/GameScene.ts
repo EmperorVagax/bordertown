@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { WORLD_W, WORLD_H } from '../config';
 import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
-import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, EXHAUST } from '../world/terrain';
+import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, renderVanSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { personHtml, itemsHtml } from '../ui/personPanel';
@@ -28,6 +28,10 @@ import { createDetention, updateDetention, jobFor, redirectable } from '../priso
 import { MoneyLayer } from './MoneyLayer';
 import { createIdle, updateIdle, idleTurn } from '../idle/idle';
 import { IdleLayer } from '../idle/IdleLayer';
+import { createBlood } from '../combat/blood';
+import { createCleanup, callCleanup, cleanupBlocked, updateCleanup, sweepSwing, type CleanupEvent } from '../cleanup/cleanup';
+import { CleanupLayer } from '../cleanup/CleanupLayer';
+import { VAN } from '../cleanup/van';
 
 export const DPR = Math.min(window.devicePixelRatio || 1, 2);
 const TERRAIN_SCALE = 1.5;
@@ -67,6 +71,10 @@ export class GameScene extends Phaser.Scene {
   private moneyLayer!: MoneyLayer;
   idle = createIdle();
   private idleLayer!: IdleLayer;
+  blood = createBlood();          // blood on the ground: combat splashes it, the cleanup crew sweeps it
+  cleanup = createCleanup();
+  private cleanupLayer!: CleanupLayer;
+  private coarse = false;         // a touch screen (no mouse pointer to preview with)
 
   constructor() { super('game'); }
 
@@ -76,7 +84,8 @@ export class GameScene extends Phaser.Scene {
     for (const [key, t] of Object.entries(TYPES))
       this.textures.addCanvas(key, t.sprite.kind === 'person'  // armed types carry a separate weapon sprite (CombatLayer)
         ? renderPersonSprite(weaponOf(key as keyof typeof TYPES) ? { ...t.sprite.palette, gear: null } : t.sprite.palette, SPRITE_SCALE)
-        : t.sprite.look === 'car' ? renderCarSprite(t.sprite.paint ?? '#888', SPRITE_SCALE) : renderVehicleSprite(SPRITE_SCALE));
+        : t.sprite.look === 'car' ? renderCarSprite(t.sprite.paint ?? '#888', SPRITE_SCALE)
+        : t.sprite.look === 'van' ? renderVanSprite(SPRITE_SCALE) : renderVehicleSprite(SPRITE_SCALE));
     for (const [key, t] of Object.entries(TYPES))   // the dead and knocked out lie flat (CombatLayer swaps them in)
       if (t.sprite.kind === 'person') this.textures.addCanvas(`${key}-lying`, renderPersonLyingSprite({ ...t.sprite.palette, gear: null }, SPRITE_SCALE));
     this.add.image(0, 0, 'terrain').setOrigin(0, 0).setScale(WORLD_W / terrain.width, WORLD_H / terrain.height).setDepth(0);
@@ -113,13 +122,17 @@ export class GameScene extends Phaser.Scene {
     onTransaction(this.economy, tx => this.hud.setFunds(tx.balance, tx.amount));
     this.moneyLayer = new MoneyLayer(this, this.economy);
     this.idleLayer = new IdleLayer(this, this.idle);
-    this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id));
+    this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id), this.blood);
+    this.cleanupLayer = new CleanupLayer(this, this.cleanup);
+    this.hud.onCleanup = () => this.toggleCleanupPlacing();
+    this.controls.onCancelPlacing = () => this.stopCleanupPlacing('Cleanup crew not called.');
+    this.hud.setCleanup('ready');
     // the barrier arm is cover only while it lies across the road (COVER.barrier decides if it stops bullets)
     registerCover('barrier', () => this.barrier.k > 0.5 ? [] :
       [{ kind: 'barrier', rect: { x0: PIVOT.x, y0: PIVOT.y - 2, x1: PIVOT.x + barrierReach(this.barrier), y1: PIVOT.y + 2 } }]);
     this.scale.on('resize', (s: Phaser.Structs.Size) => this.view.resize(s.width, s.height));
 
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const coarse = this.coarse = window.matchMedia('(pointer: coarse)').matches;
     this.hud.toast(coarse
       ? 'Tap a ranger, then tap the ground to move, a jeep to get in, or an enemy to attack. Drag to pan, pinch to zoom.'
       : 'Click/drag to select, right-click to move (on a jeep: get in, on an enemy: attack), E to get out, wheel to zoom, WASD to scroll.', 5500);
@@ -128,7 +141,7 @@ export class GameScene extends Phaser.Scene {
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, traffic: this.traffic, combat: this.combat, detention: this.detention, economy: this.economy, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, traffic: this.traffic, combat: this.combat, detention: this.detention, economy: this.economy, cleanup: this.cleanup, blood: this.blood, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
   }
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
@@ -220,6 +233,41 @@ export class GameScene extends Phaser.Scene {
     if (sig !== rf.sig) { this.openRadial(u, rf.list); return; }
     const s = this.view.toScreen(u.x, u.y);
     this.radial.place(s.x / DPR, s.y / DPR);
+  }
+
+  /** The cleanup button: start picking a spot for the crew, or cancel picking. */
+  private toggleCleanupPlacing() {
+    if (this.controls.placing) { this.stopCleanupPlacing('Cleanup crew not called.'); return; }
+    const why = cleanupBlocked(this.cleanup, this.units);
+    if (why) { this.hud.toast(why); return; }
+    this.controls.placing = (x, y) => this.sendCleanup(x, y);
+    this.hud.setCleanup('placing');
+    this.hud.toast(this.coarse ? 'Tap the map where the cleanup crew should clear bodies and blood.'
+      : 'Click where the cleanup crew should clear bodies and blood (right-click or Esc to cancel).', 4000);
+  }
+
+  private stopCleanupPlacing(msg?: string) {
+    this.controls.placing = null;
+    this.hud.setCleanup(this.cleanup.jobs.length ? 'out' : 'ready');
+    if (msg) this.hud.toast(msg, 1800);
+  }
+
+  /** The spot was picked: the van sets off from the west edge of town. */
+  private sendCleanup(x: number, y: number) {
+    const r = callCleanup(this.cleanup, this.units, { x, y });
+    this.stopCleanupPlacing();
+    if (!r.ok) { this.hud.toast(r.reason); return; }
+    this.markers.push({ x, y, t: 0 });
+    this.hud.toast('Cleanup crew on the way: their van is coming in from the west edge of town.');
+  }
+
+  /** What the crew did. The one place to react to it (later: what the service costs). */
+  private onCleanupEvents(events: CleanupEvent[]) {
+    for (const e of events) {
+      if (e.kind !== 'done') continue;
+      this.hud.toast(!e.bodies && !e.patches ? 'Cleanup crew found nothing to clean up and is heading back.'
+        : `Cleanup crew done${e.bodies ? `: ${e.bodies} bod${e.bodies > 1 ? 'ies' : 'y'} taken away` : ''}${e.patches ? `${e.bodies ? ',' : ':'} blood swept up` : ''}.`);
+    }
   }
 
   /** Raise or lower the road barrier (vehicles only). */
@@ -471,7 +519,9 @@ export class GameScene extends Phaser.Scene {
     for (const u of this.units) {
       if (!isVehicle(u) || !onMap(u)) continue;
       const c = Math.cos(u.heading), s = Math.sin(u.heading);
-      const ex = u.x + c * EXHAUST.x - s * EXHAUST.y, ey = u.y + s * EXHAUST.x + c * EXHAUST.y;
+      const spr = TYPES[u.type].sprite;
+      const pipe = spr.kind === 'vehicle' && spr.look === 'van' ? VAN.exhaust : EXHAUST;
+      const ex = u.x + c * pipe.x - s * pipe.y, ey = u.y + s * pipe.x + c * pipe.y;
       const emit = (n: number, sp: number, r0: number, a0: number, life: number) => {
         for (let i = 0; i < n && this.smoke.length < MAX_SMOKE; i++) {
           const a = u.heading + Math.PI + (Math.random() - 0.5) * 1.3, v = sp * (0.6 + Math.random() * 0.7);
@@ -543,6 +593,8 @@ export class GameScene extends Phaser.Scene {
     const shots = updateCombat(this.combat, this.units, dt);
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
+    this.onCleanupEvents(updateCleanup(this.cleanup, this.units, this.blood, dt, { idle: this.idle }));
+    if (!this.controls.placing) this.hud.setCleanup(this.cleanup.jobs.length ? 'out' : 'ready');
     updateTraffic(this.traffic, this.units, this.barrier, dt);
     updateUnits(this.units, dt);
     updateStaffGate(this.staffGate, this.units, dt);
@@ -563,7 +615,7 @@ export class GameScene extends Phaser.Scene {
       if (!onMap(u)) continue;
       const tpl = TYPES[u.type];
       const sway = tpl.gait ? Math.sin(u.gaitPhase) * 0.1 * Math.min(1, u.speedNow / u.speed) : 0; // body rocks with each step
-      s.setPosition(u.x, u.y).setRotation(u.heading + sway + idleTurn(this.idle, u.id)).setDepth(2 + u.y / 10000);
+      s.setPosition(u.x, u.y).setRotation(u.heading + sway + idleTurn(this.idle, u.id) + sweepSwing(this.cleanup, u.id)).setDepth(2 + u.y / 10000);
       b.fillStyle(0x000000, 0.28).fillEllipse(u.x + 2, u.y + 3, (u.r + 1) * 2, u.r * 1.7);
       // yours: a faint grey ring on the ground, always there (the green one replaces it when selected)
       if (!u.selected && tpl.controllable && u.hp > 0) b.lineStyle(1.4 * css, 0xd8d8d8, 0.22).strokeEllipse(u.x, u.y, (u.r + 5) * 2, (u.r + 5) * 1.7);
@@ -592,6 +644,7 @@ export class GameScene extends Phaser.Scene {
     this.combatLayer.update(this.units, dt, css);
     this.moneyLayer.update(dt);
     this.idleLayer.update(this.units, dt, u => this.sprites.get(u.id)?.rotation ?? u.heading);
+    this.cleanupLayer.update(this.units, dt, css, this.controls.placing && !this.coarse ? this.controls.hover : null); // touch has no pointer to follow
 
     const a = this.above; a.clear();
     this.drawSmoke(a, dt);
