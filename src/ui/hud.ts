@@ -12,7 +12,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 /** DOM overlay: action buttons, selection readout, minimap, hints. */
 export class Hud {
   selectMode = false;
-  onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {}; onReady = () => {};
+  onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {}; onGate = () => {}; onReady = () => {};
   onStance = (_s: StanceId) => {};
   onMinimap = (_wx: number, _wy: number) => {};
   private mini = $<HTMLCanvasElement>('mini');
@@ -23,6 +23,7 @@ export class Hud {
   private readyBtn = $<HTMLButtonElement>('btn-ready');
   private soldierGroup = $('soldier-tools');
   private stanceBtns = new Map<StanceId, HTMLButtonElement>();
+  private gateBtn = $<HTMLButtonElement>('btn-gate');
   private ctxBar = $('ctxbar'); // contextual actions, shown above the main bar when they apply
   private toastEl = $('toast');
   private toastTimer = 0;
@@ -44,6 +45,7 @@ export class Hud {
       b.addEventListener('click', () => this.onStance(id));
       group.appendChild(b); this.stanceBtns.set(id, b);
     }
+    this.gateBtn.addEventListener('click', () => this.onGate());
     let dragging = false;
     const move = (e: PointerEvent) => {
       const r = this.mini.getBoundingClientRect();
@@ -61,6 +63,14 @@ export class Hud {
     this.modeBtn.classList.toggle('active', on);
     this.modeBtn.setAttribute('aria-pressed', String(on));
     this.toast(on ? 'Select mode: tap or drag to add units. Ground taps do nothing.' : 'Move mode: tap ground to move, drag to pan.');
+  }
+
+  /** Show the road barrier's state on its button (pressed look while it is down). */
+  setGate(down: boolean) {
+    this.gateBtn.classList.toggle('closed', down);
+    this.gateBtn.setAttribute('aria-pressed', String(down));
+    this.gateBtn.lastChild!.textContent = down ? 'Open' : 'Close';
+    this.gateBtn.title = down ? 'Raise the road barrier (G)' : 'Lower the road barrier: stops vehicles (G)';
   }
 
   toast(msg: string, ms = 3200) {

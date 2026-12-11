@@ -59,8 +59,8 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   for (const gx of [GATE_X0 * TS - 6, (GATE_X1 + 1) * TS - 2]) {
     g.fillStyle = '#c4392f'; g.fillRect(gx, WALL_Y0 * TS - 2, 8, TS * 2 + 4);
   }
-  g.fillStyle = '#e8e8e8'; g.fillRect(GATE_X0 * TS + 6, WALL_Y0 * TS - 10, 18, 4);
-  g.fillStyle = '#c4392f'; g.fillRect(GATE_X0 * TS + 12, WALL_Y0 * TS - 10, 6, 4);
+  // rest post on the east side where the road barrier's arm lies when it is down (the arm is drawn live)
+  g.fillStyle = '#222'; g.fillRect((GATE_X1 + 1) * TS - 6, WALL_Y0 * TS + 4, 8, 8);
 
   // checkpoint: stop line across the footpath (a painted plank), with STOP just past it
   g.fillStyle = 'rgba(245,245,240,.92)';
@@ -135,20 +135,71 @@ export function renderPersonSprite(p: PersonPalette, scale: number): HTMLCanvasE
 }
 
 /** Where the exhaust pipe opens, in sprite-local world px (x forward, y to the right). */
-export const EXHAUST = { x: -21, y: 6.25 };
+export const EXHAUST = { x: -21.5, y: 7.5 };
 
+/**
+ * Open-top military jeep seen from above, facing +x: chunky tyres, flared front wings, long flat hood
+ * with a slatted grille, folded-flat windscreen, two bucket seats behind a roll bar, spare wheel on the
+ * tailgate. Original art; drawn on a 44x32 world-px canvas.
+ */
 export function renderVehicleSprite(scale: number): HTMLCanvasElement {
   const w = 44, h = 32;
   const c = document.createElement('canvas');
   c.width = w * scale; c.height = h * scale;
   const g = c.getContext('2d')!;
   g.scale(scale, scale); g.translate(w / 2, h / 2);
-  g.fillStyle = '#1a1a1a'; g.fillRect(-21, 5, 4, 2.5);   // exhaust pipe sticking out the back
-  g.fillStyle = '#2b2f26'; g.fillRect(-18, -11, 36, 22);
-  g.fillStyle = '#6a7d4a'; g.fillRect(-16, -9, 32, 18);
-  g.fillStyle = '#9ec0d4'; g.fillRect(4, -7, 8, 14);
-  g.fillStyle = '#222';
-  g.fillRect(-18, -12, 8, 4); g.fillRect(-18, 8, 8, 4); g.fillRect(10, -12, 8, 4); g.fillRect(10, 8, 8, 4);
+  const rr = (x: number, y: number, rw: number, rh: number, r: number) => {
+    g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + rw, y, x + rw, y + rh, r); g.arcTo(x + rw, y + rh, x, y + rh, r);
+    g.arcTo(x, y + rh, x, y, r); g.arcTo(x, y, x + rw, y, r); g.closePath();
+  };
+  const OLIVE = '#5f6f3c', OLIVE_LIGHT = '#74864a', OLIVE_DARK = '#46532b', EDGE = '#262b1b';
+
+  // exhaust pipe (rear right)
+  g.fillStyle = '#151515'; g.fillRect(-22, 6.5, 5, 2);
+  // tyres: chunky, sticking out past the body, with tread marks
+  for (const [tx, ty] of [[-15, -14], [-15, 9], [9, -14], [9, 9]]) {
+    g.fillStyle = '#161616'; rr(tx, ty, 9, 5, 1.6); g.fill();
+    g.fillStyle = '#333'; for (let i = 1; i < 9; i += 2) g.fillRect(tx + i, ty + 0.6, 0.9, 3.8);
+  }
+  // body tub
+  g.fillStyle = EDGE; rr(-19, -11, 37, 22, 3); g.fill();
+  g.fillStyle = OLIVE; rr(-18, -10, 35, 20, 2.5); g.fill();
+  // flared front wings over the front tyres
+  g.fillStyle = EDGE; rr(6, -12.5, 13, 5, 2); g.fill(); rr(6, 7.5, 13, 5, 2); g.fill();
+  g.fillStyle = OLIVE_DARK; rr(6.8, -11.8, 11.4, 3.6, 1.6); g.fill(); rr(6.8, 8.2, 11.4, 3.6, 1.6); g.fill();
+  // hood: lighter panel with a centre crease
+  g.fillStyle = OLIVE_LIGHT; rr(4, -7.5, 13, 15, 1.5); g.fill();
+  g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(4, -0.4, 13, 0.8);
+  // grille + headlamps at the nose
+  g.fillStyle = EDGE; g.fillRect(17, -7, 2, 14);
+  g.fillStyle = '#8c8c7a'; for (let y = -5.5; y <= 4.5; y += 2) g.fillRect(17.4, y, 1.4, 1);
+  g.fillStyle = '#f2e7b0'; g.beginPath(); g.arc(18, -8.6, 1.5, 0, 7); g.arc(18, 8.6, 1.5, 0, 7); g.fill();
+  // folded-flat windscreen frame across the cowl
+  g.fillStyle = '#2f3524'; g.fillRect(1.5, -10, 2.5, 20);
+  g.fillStyle = 'rgba(160,200,220,.55)'; g.fillRect(2, -8.5, 1.5, 17);
+  // open cabin floor
+  g.fillStyle = '#3a4426'; rr(-12, -8.5, 13, 17, 1.5); g.fill();
+  // two bucket seats (driver on the left of the direction of travel)
+  for (const sy of [-7.5, 1.5]) {
+    g.fillStyle = '#2b2b25'; rr(-9, sy, 7, 6, 1.4); g.fill();
+    g.fillStyle = '#4a463a'; rr(-8.2, sy + 0.8, 4.2, 4.4, 1); g.fill();
+  }
+  // steering wheel in front of the driver
+  g.strokeStyle = '#111'; g.lineWidth = 1.1; g.beginPath(); g.arc(-0.6, -4.5, 2.2, 0, 7); g.stroke();
+  // roll bar behind the seats
+  g.fillStyle = '#20241a'; g.fillRect(-11.5, -10, 1.8, 20);
+  // rear bed + tailgate
+  g.fillStyle = OLIVE_DARK; rr(-17.5, -8.5, 5.5, 17, 1); g.fill();
+  // spare wheel on the tailgate
+  g.fillStyle = '#161616'; g.beginPath(); g.arc(-18.6, 0, 3.3, 0, 7); g.fill();
+  g.fillStyle = '#4a4a44'; g.beginPath(); g.arc(-18.6, 0, 1.3, 0, 7); g.fill();
+  // white star on the hood for a military look
+  g.fillStyle = 'rgba(235,235,220,.85)'; g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 1.3 : 3.1;
+    g.lineTo(10.5 + Math.sin(a) * r, Math.cos(a) * r);
+  }
+  g.closePath(); g.fill();
   return c;
 }
 

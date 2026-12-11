@@ -4,12 +4,12 @@
  * different per person) and then walk on through the gate into town.
  * Pure game logic, no Phaser: the scene draws the booth, stop line and progress bar from this state.
  */
-import { H, FOOT_X, BOOTH_X, CHECK_Y, QUEUE_Y0 } from '../config';
+import { TS, H, FOOT_X, BOOTH_X, BOOTH_Y, CHECK_Y, QUEUE_Y0 } from '../config';
 import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
 import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
 
-export type Stage = 'queue' | 'called' | 'checking' | 'leaving';
+export type Stage = 'queue' | 'called' | 'checking' | 'leaving' | 'turnedBack';
 
 export interface Traveller {
   id: number;
@@ -38,6 +38,8 @@ export interface Checkpoint {
   current: number | null;  // called forward or being checked
   spawnT: number;          // s until the next arrival
   served: number;          // travellers cleared so far
+  turnedBack: number;      // travellers sent back north (booth closed on them)
+  closed: boolean;         // booth closed: nobody is called forward; the line waits
   opts: CheckpointOptions;
   rnd: () => number;
 }
@@ -48,6 +50,8 @@ export const CHECK_SPOT: Pt = { x: PATH_X, y: cellCenter(CHECK_Y) };
 export const INSPECTOR_SPOT: Pt = { x: cellCenter(BOOTH_X), y: cellCenter(CHECK_Y) };
 export const SPAWN_SPOT: Pt = { x: PATH_X, y: cellCenter(0) };
 export const EXIT_SPOT: Pt = { x: PATH_X, y: cellCenter(H - 1) };
+/** Where someone who is turned back heads: north, on the grass beside the path, past the people in line. */
+export const RETURN_SPOT: Pt = { x: cellCenter(BOOTH_X), y: cellCenter(0) };
 /** Waiting spot `i` in the line (0 = right behind the stop line). */
 export const queueSpot = (i: number): Pt => ({ x: PATH_X, y: cellCenter(QUEUE_Y0 - i) });
 
@@ -65,7 +69,7 @@ export function createCheckpoint(units: Unit[], opts: Partial<CheckpointOptions>
   const insp = makeUnit(nextId(units), 'inspector', INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 'inspector');
   insp.heading = 0; // faces the lane
   units.push(insp);
-  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), line: [], current: null, spawnT: 1, served: 0, opts: o, rnd };
+  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, closed: false, opts: o, rnd };
 }
 
 /** Send `u` to `p` (re-plans only when the target changes, or when it got pushed off and stopped). */
@@ -114,8 +118,8 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): num
   // the line: everyone shuffles up to their spot
   cp.line.forEach((id, i) => walkTo(byId.get(id)!, cp.travellers.get(id)!, queueSpot(i), dt));
 
-  // booth free and the front of the line is standing at the stop line: call them forward
-  if (cp.current === null && cp.line.length) {
+  // booth open and free, and the front of the line is standing at the stop line: call them forward
+  if (!cp.closed && cp.current === null && cp.line.length) {
     const front = byId.get(cp.line[0])!;
     if (standing(front, queueSpot(0))) {
       cp.current = cp.line.shift()!;
@@ -145,20 +149,43 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): num
     } else if (tr.stage === 'checking') tr.stage = 'called'; // pushed off the spot: walk back, then carry on
   }
 
-  // cleared: on through the gate and down the road; gone once they reach the south edge
+  // cleared: on through the gate and down the path; gone once they reach the south edge.
+  // turned back: back north to their own country; gone at the north edge.
   for (const tr of cp.travellers.values()) {
-    if (tr.stage !== 'leaving') continue;
+    if (tr.stage !== 'leaving' && tr.stage !== 'turnedBack') continue;
     const u = byId.get(tr.id)!;
+    const dest = tr.stage === 'leaving' ? EXIT_SPOT : RETURN_SPOT;
     const hadPath = u.path.length > 0;
-    walkTo(u, tr, EXIT_SPOT, dt);
+    walkTo(u, tr, dest, dt);
     if (!hadPath && u.path.length) tr.tries++;
-    if (Math.hypot(u.x - EXIT_SPOT.x, u.y - EXIT_SPOT.y) <= 12 || tr.tries > 6) {
+    if (Math.hypot(u.x - dest.x, u.y - dest.y) <= 12 || tr.tries > 6) {
       cp.travellers.delete(tr.id);
       const i = units.indexOf(u);
       if (i >= 0) units.splice(i, 1);
     }
   }
   return cleared;
+}
+
+/**
+ * Close or reopen the booth. Closing cancels a check in progress: that traveller is sent back north.
+ * The people in line stay and wait for it to open again. Returns the id of anyone turned back.
+ */
+export function toggleCheckpoint(cp: Checkpoint): { closed: boolean; turnedBack: number | null } {
+  cp.closed = !cp.closed;
+  let sent: number | null = null;
+  if (cp.closed && cp.current !== null) {
+    const tr = cp.travellers.get(cp.current)!;
+    tr.stage = 'turnedBack'; tr.checkT = 0; tr.tries = 0;
+    sent = cp.current; cp.current = null; cp.turnedBack++;
+  }
+  return { closed: cp.closed, turnedBack: sent };
+}
+
+/** Is world point (x, y) on the booth, within `pad` px? For taps. */
+export function hitBooth(x: number, y: number, pad: number): boolean {
+  const x0 = BOOTH_X * TS, y0 = BOOTH_Y * TS;
+  return x >= x0 - pad && x <= x0 + TS + pad && y >= y0 - pad && y <= y0 + 2 * TS + pad;
 }
 
 /** The check in progress: who, and how far along (0..1). */

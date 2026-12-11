@@ -42,7 +42,7 @@ deliberate walk, limited turn rate, acceleration, a stride whose speed pulses wi
 dust at the feet. Rangers are one use of it; civilians, smugglers or guards are a name, a palette and
 a few stat overrides away. `vehicleTemplate()` is the same idea for jeeps.
 
-Vehicles start empty and only move with someone inside (the first one in drives; a jeep seats 4).
+Vehicles start empty and only move with someone inside (the first one in drives; a jeep seats 2: driver and passenger).
 Riders are hidden and carried along; the seat pips under a vehicle show who is in. When ordered to
 move, the engine takes a moment to catch (black smoke puff from the exhaust), the jeep pulls away
 slowly and builds speed, can't turn on the spot, and brakes gently ahead of corners and its
@@ -94,6 +94,16 @@ Built to be extended, each piece in its own file under `src/combat/`:
 - `src/scenes/CombatLayer.ts` draws it all (weapon sprites, cone, tracers, blood, health bars).
 
 For now the target does not fire back, and people do not block shots.
+
+### Barrier and booth controls
+- **Road barrier**: a boom across the road at the gate. Tap it, press the **Close/Open** button, or press **G**.
+  Down, it stops vehicles; people on foot duck under it. It won't come down on a vehicle standing in the
+  gate, and vehicles already driving for the gate stop short and re-plan. The footpath's wall gap is
+  always too narrow for vehicles. (Cells can be closed to vehicles only: `setVehicleBlock` in
+  `src/world/map.ts`; pathfinding takes a `'foot' | 'vehicle'` layer.) Logic: `src/sim/barrier.ts`.
+- **Booth**: tap it (or press **B**) to close or open the foot checkpoint. Closing it during a check
+  cancels the check and sends that traveller back north to their own country. The rest of the line
+  waits behind a rope at the stop line until you open it again. A lamp on the booth shows its state.
 
 ## Develop
 ```bash

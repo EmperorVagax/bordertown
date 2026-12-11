@@ -68,7 +68,7 @@ export function personTemplate(
  */
 export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { name: string }): MoverTemplate {
   return {
-    r: 14, speed: 170, hp: 180, steer: 'drive', turnRate: 3.8, accel: 75, brake: 120, seats: 4, startTime: 0.7,
+    r: 14, speed: 145, hp: 180, steer: 'drive', turnRate: 3.8, accel: 70, brake: 115, seats: 2, startTime: 0.7,
     stride: 20, gait: 0, dust: false, controllable: true,
     ...o, sprite: { kind: 'vehicle' },
   };

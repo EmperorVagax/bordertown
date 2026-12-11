@@ -410,3 +410,34 @@ describe('stances', () => {
     expect(combat.arms.get(ranger.id)!.target).toBe(soldier.id);
   });
 });
+
+import { segmentHitsHull, registerCover, unregisterCover } from '../src/combat/lineOfFire';
+import { BOOTH_X, BOOTH_Y } from '../src/config';
+
+describe('line of fire: jeep hull, booth, barrier', () => {
+  it('the jeep blocks along its full length and turns with it', () => {
+    const v = { x: 0, y: 0, heading: 0 };
+    // a shot crossing 17 px ahead of the centre: inside the long hull, outside the old 14 px circle
+    expect(segmentHitsHull({ x: 17, y: -50 }, { x: 17, y: 50 }, v)).toBe(true);
+    expect(segmentHitsHull({ x: 0, y: -50 }, { x: 0, y: 50 }, v)).toBe(true);
+    expect(segmentHitsHull({ x: -50, y: 17 }, { x: 50, y: 17 }, v)).toBe(false); // past its side
+    expect(segmentHitsHull({ x: -50, y: 17 }, { x: 50, y: 17 }, { ...v, heading: Math.PI / 2 })).toBe(true); // turned
+  });
+
+  it('the inspection booth blocks', () => {
+    const y = (BOOTH_Y + 1) * TS;
+    expect(blockerBetween({ x: (BOOTH_X - 3) * TS, y }, { x: (BOOTH_X + 1) * TS + 4, y })?.kind).toBe('booth');
+  });
+
+  it('registered cover (the barrier arm) is checked, and COVER decides whether it stops bullets', () => {
+    const a = { x: 0, y: 100 }, b = { x: 200, y: 100 };
+    registerCover('test-arm', () => [{ kind: 'barrier', rect: { x0: 90, y0: 0, x1: 110, y1: 200 } }]);
+    try {
+      expect(COVER.barrier).toBe(false);
+      expect(blockerBetween(a, b)).toBeNull();          // a thin boom: shot past by default
+      COVER.barrier = true;
+      expect(blockerBetween(a, b)?.kind).toBe('barrier');
+    } finally { COVER.barrier = false; unregisterCover('test-arm'); }
+    expect(blockerBetween(a, b)).toBeNull();
+  });
+});

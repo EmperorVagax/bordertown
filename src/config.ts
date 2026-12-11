@@ -19,3 +19,6 @@ export const BOOTH_Y = WALL_Y0 - 4;         // two cells tall: BOOTH_Y, BOOTH_Y 
 export const CHECK_Y = BOOTH_Y + 1;         // row where the traveller stands at the window (inspector seated beside them)
 export const STOP_LINE_Y = BOOTH_Y;         // the stop line is painted along the top edge of this row
 export const QUEUE_Y0 = STOP_LINE_Y - 1;    // first waiting spot, right behind the stop line; the queue grows north
+
+// Road barrier (boom gate) across the vehicle gate, hinged on the west post. Stops vehicles only.
+export const BARRIER_Y = WALL_Y0;           // the row of gate cells it closes to vehicles

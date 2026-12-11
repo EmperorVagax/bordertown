@@ -48,8 +48,8 @@ describe('vehicle crew', () => {
   it('only as many people board as there are seats', () => {
     const units = createUnits();
     const rangers = units.filter(u => u.type === 'ranger'), j = units.find(u => u.type === 'jeep')!;
-    j.crew = [901, 902];                                  // two seats already taken
-    const free = TYPES.jeep.seats - 2;
+    j.crew = [901];                                       // one seat already taken
+    const free = TYPES.jeep.seats - 1;
     expect(rangers.length).toBeGreaterThan(free);
     expect(orderBoard(rangers, j)).toBe(free);
     run(units, 20);
@@ -179,5 +179,14 @@ describe('vehicle turning', () => {
     let turnT = 0;
     while (Math.abs(Math.atan2(Math.sin(j.heading - west), Math.cos(j.heading - west))) > 0.1 && turnT < 5) { updateUnits(units, DT); turnT += DT; }
     expect(turnT).toBeLessThan(0.75); // was ~0.9 s before the faster steering
+  });
+});
+
+describe('jeep stats', () => {
+  it('seats a driver and one passenger, and is a touch slower than before (170 px/s)', () => {
+    expect(TYPES.jeep.seats).toBe(2);
+    expect(TYPES.jeep.speed).toBeLessThan(170);
+    expect(TYPES.jeep.speed).toBeGreaterThan(120);
+    expect(TYPES.jeep.speed).toBeGreaterThan(TYPES.ranger.speed * 1.8); // still far quicker than walking
   });
 });

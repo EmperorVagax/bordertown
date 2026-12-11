@@ -33,7 +33,11 @@ export class Controls {
     private onMove: (wx: number, wy: number) => void, dpr: number,
     private onBoard: (vehicle: Unit) => void = () => {}, private onExit: () => void = () => {},
     private combat: Combat | null = null, private onAttack: (target: Unit) => void = () => {},
-    private onStop: () => void = () => {}, private onReady: () => void = () => {}, private onCycleStance: () => void = () => {},
+    private onStop: () => void = () => {},
+    /** A tappable fixture (barrier, booth) under world point (x, y) within `pad` px, or null. */
+    private pickFixture: (x: number, y: number, pad: number) => string | null = () => null,
+    private onFixture: (name: string) => void = () => {},
+    private onReady: () => void = () => {}, private onCycleStance: () => void = () => {},
   ) {
     this.dpr = dpr;
     const input = scene.input;
@@ -55,6 +59,8 @@ export class Controls {
       if (k === 'e') this.onExit();
       if (k === 'r') this.onReady();
       if (k === 't') this.onCycleStance();
+      if (k === 'g') this.onFixture('barrier');
+      if (k === 'b') this.onFixture('booth');
       this.keys.add(k);
     });
     window.addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase()));
@@ -113,6 +119,11 @@ export class Controls {
       if (d <= u.r + pad && d < bd) { best = u; bd = d; }
     }
     return best;
+  }
+
+  private fixtureAt(px: number, py: number, touch: boolean): string | null {
+    const w = this.view.toWorld(px, py);
+    return this.pickFixture(w.x, w.y, ((touch ? 12 : 4) * this.dpr) / this.view.zoom);
   }
 
   private applyBox(b: Box, additive: boolean) {
@@ -204,6 +215,8 @@ export class Controls {
     const l = this.mouseLeft; this.mouseLeft = null;
     if (this.box) { this.applyBox(this.box, l.shift); this.box = null; return; }
     const hit = this.pickUnit(l.sx, l.sy, false);
+    const fx = hit ? null : this.fixtureAt(l.sx, l.sy, false);
+    if (fx) { this.onFixture(fx); return; } // clicking the barrier or booth works it, and keeps the selection
     if (!l.shift) this.clear();
     if (hit) hit.selected = l.shift ? !hit.selected : true;
   }
@@ -212,6 +225,8 @@ export class Controls {
     const hit = this.pickUnit(px, py, true);
     if (this.hud.selectMode) { if (hit) hit.selected = !hit.selected; return; }
     if (this.wantsBoard(hit)) { this.onBoard(hit!); return; }
+    const fx = hit ? null : this.fixtureAt(px, py, true);
+    if (fx) { this.onFixture(fx); return; }
     const enemy = hit ? null : this.pickEnemy(px, py, true);
     if (enemy) { this.onAttack(enemy); return; }
     if (hit) {
