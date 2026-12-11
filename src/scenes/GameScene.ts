@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { WORLD_W, WORLD_H } from '../config';
 import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
-import { renderTerrain, renderPersonSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
+import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { personHtml, itemsHtml } from '../ui/personPanel';
@@ -69,6 +69,8 @@ export class GameScene extends Phaser.Scene {
       this.textures.addCanvas(key, t.sprite.kind === 'person'  // armed types carry a separate weapon sprite (CombatLayer)
         ? renderPersonSprite(weaponOf(key as keyof typeof TYPES) ? { ...t.sprite.palette, gear: null } : t.sprite.palette, SPRITE_SCALE)
         : renderVehicleSprite(SPRITE_SCALE));
+    for (const [key, t] of Object.entries(TYPES))   // the dead and knocked out lie flat (CombatLayer swaps them in)
+      if (t.sprite.kind === 'person') this.textures.addCanvas(`${key}-lying`, renderPersonLyingSprite({ ...t.sprite.palette, gear: null }, SPRITE_SCALE));
     this.add.image(0, 0, 'terrain').setOrigin(0, 0).setScale(WORLD_W / terrain.width, WORLD_H / terrain.height).setDepth(0);
     this.below = this.add.graphics().setDepth(1);
     this.above = this.add.graphics().setDepth(100);

@@ -6,6 +6,7 @@ import { WEAPONS, LOADOUTS, weaponOf } from '../src/combat/weapons';
 import { applyDamage, isAlive, healthFraction, rollDamage } from '../src/combat/health';
 import { areHostile, factionOf } from '../src/combat/factions';
 import { bloodSplat, FX } from '../src/combat/effects';
+import * as effects from '../src/combat/effects';
 import { TYPES } from '../src/sim/templates';
 import { WALL_Y0, TS } from '../src/config';
 
@@ -567,3 +568,17 @@ describe('non-lethal force', () => {
     expect(shots[0].kind).toBe('melee');
   });
 });
+
+describe('dizzy stars', () => {
+  it('circle evenly on a flat ellipse over the head, half of them in front', () => {
+    const { dizzyStars, FX } = effects;
+    const a = dizzyStars(0), b = dizzyStars(0.3);
+    expect(a.length).toBe(FX.dizzy.stars);
+    for (const s of a) { expect(Math.abs(s.x)).toBeLessThanOrEqual(FX.dizzy.rx + 1e-9); expect(Math.abs(s.y)).toBeLessThanOrEqual(FX.dizzy.ry + 1e-9); }
+    expect(b[0].x).not.toBeCloseTo(a[0].x); // they move
+    const ang = a.map(s => Math.atan2(s.y / FX.dizzy.ry, s.x / FX.dizzy.rx));
+    const gap = (Math.PI * 2) / FX.dizzy.stars;
+    expect(Math.abs(Math.abs(wrapA(ang[1] - ang[0])) - gap)).toBeLessThan(1e-6);
+  });
+});
+const wrapA = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

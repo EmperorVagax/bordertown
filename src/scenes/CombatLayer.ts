@@ -5,7 +5,7 @@ import { type Combat, type ShotEvent, aimCone, muzzle, weaponDef, weaponPose, sw
 import { resistanceFraction } from '../combat/subdual';
 import { WEAPONS } from '../combat/weapons';
 import { healthFraction, isAlive, isHurt } from '../combat/health';
-import { FX, bloodSplat, deadBarAlpha, type Blob } from '../combat/effects';
+import { FX, bloodSplat, deadBarAlpha, dizzyStars, type Blob } from '../combat/effects';
 import { renderWeaponSprite } from '../combat/render';
 
 interface Tracer { from: { x: number; y: number }; to: { x: number; y: number }; t: number }
@@ -18,6 +18,12 @@ const WEAPON_SCALE = 3;
  * Draws combat: weapons on the soldiers (slung or raised), the aim cone, tracers, muzzle flash,
  * blood on the ground, hit flashes, floating damage and health bars on the wounded.
  */
+/** A small four-pointed star. */
+function star(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number, alpha: number) {
+  g.fillStyle(color, alpha).fillTriangle(x - r, y, x + r, y, x, y - r * 1.6).fillTriangle(x - r, y, x + r, y, x, y + r * 1.6)
+    .fillTriangle(x, y - r, x, y + r, x - r * 1.6, y).fillTriangle(x, y - r, x, y + r, x + r * 1.6, y);
+}
+
 export class CombatLayer {
   private decals: Phaser.GameObjects.Graphics;   // blood on the ground, redrawn only when it changes
   private blobs: Blob[] = [];
@@ -32,6 +38,7 @@ export class CombatLayer {
   private targetMarks: { id: number; t: number }[] = [];
   private swings: { x: number; y: number; dir: number; t: number; hit: boolean }[] = []; // baton strikes
   private downT = new Map<number, number>(); // s since each unit was knocked down (its bar fades out)
+  private clock = 0; // s, drives looping effects
   private deadT = new Map<number, number>(); // s since each unit died (its health bar fades out)
 
   constructor(private scene: Phaser.Scene, private combat: Combat, private sprite: (id: number) => Phaser.GameObjects.Image | undefined) {
@@ -92,9 +99,13 @@ export class CombatLayer {
       // hitT > 0: red flash (wound); < 0: blue flash (non-lethal hit)
       const h0 = this.hitT.get(u.id) ?? 0, blue = h0 < 0, ht = Math.abs(h0) - dt;
       if (ht > 0) this.hitT.set(u.id, blue ? -ht : ht); else this.hitT.delete(u.id);
-      if (!isAlive(u)) { s.setTint(0x6a6a6a).setRotation(u.heading + 1.2).setDepth(1.6); continue; }
-      if (u.captive) { s.clearTint(); continue; } // taken prisoner: back on their feet, in cuffs
-      if (isDown(this.combat, u)) { s.setTint(ht > 0 ? FX.subdual.flash : 0xb8b8b8).setRotation(u.heading - 1.3).setDepth(1.6); continue; } // knocked down: lies on its side
+      // the dead and the knocked out lie flat (their own sprite); prisoners in cuffs are back on their feet
+      const lying = !isAlive(u) || (isDown(this.combat, u) && !u.captive);
+      const key = lying && this.scene.textures.exists(`${u.type}-lying`) ? `${u.type}-lying` : u.type;
+      if (s.texture.key !== key) s.setTexture(key);
+      if (!isAlive(u)) { s.setTint(0x8a8a8a).setRotation(u.heading + 0.5).setDepth(1.6); continue; }
+      if (u.captive) { s.clearTint(); continue; }
+      if (lying) { if (ht > 0) s.setTint(FX.subdual.flash); else s.clearTint(); s.setRotation(u.heading - 0.4).setDepth(1.6); continue; }
       if (ht > 0) s.setTint(blue ? FX.subdual.flash : 0xff5040); else s.clearTint();
     }
 
@@ -168,6 +179,13 @@ export class CombatLayer {
       const w = 24, x = u.x - w / 2, y = u.y - u.r - 12;
       g.fillStyle(0x000000, 0.85 * alpha).fillRect(x - 1, y - 1, w + 2, 6);
       g.fillStyle(isAlive(u) ? 0xe0463a : 0x555555, alpha).fillRect(x, y, w * healthFraction(u), 4);
+    }
+    // dizzy stars circling over anyone knocked out (until they are cuffed)
+    this.clock += dt;
+    for (const u of units) {
+      if (!onMap(u) || !isAlive(u) || !isDown(this.combat, u) || u.captive) continue;
+      const d = FX.dizzy, cx = u.x, cy = u.y - u.r - d.above;
+      for (const st of dizzyStars(this.clock + u.id * 0.7)) star(g, cx + st.x, cy + st.y, d.size * (st.front ? 1 : 0.7), d.color, st.front ? 1 : 0.55);
     }
     // the blue resistance bar on anyone hit with non-lethal force (under the health bar if both show);
     // full when they drop, then it fades like a dead unit's health bar

@@ -170,6 +170,33 @@ export function renderPersonSprite(p: PersonPalette, scale: number): HTMLCanvasE
   return c;
 }
 
+/**
+ * The same person lying flat on their back, seen from above, head toward +x: legs and boots behind,
+ * arms out to the sides. Same canvas size and centre as the standing sprite, so it swaps in place.
+ * Used for the dead and the knocked out.
+ */
+export function renderPersonLyingSprite(p: PersonPalette, scale: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 32 * scale; c.height = 32 * scale;
+  const g = c.getContext('2d')!;
+  g.scale(scale, scale); g.translate(16, 16);
+  const limb = (x0: number, y0: number, x1: number, y1: number, w: number, col: string) => {
+    g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  };
+  limb(-4, -2.2, -13, -4.5, 3.6, p.outline); limb(-4, 2.2, -13, 5.5, 3.6, p.outline);      // legs, a little apart
+  limb(-4, -2.2, -12.6, -4.4, 2.2, '#3a3a34'); limb(-4, 2.2, -12.6, 5.4, 2.2, '#3a3a34');
+  g.fillStyle = '#1f1f1c'; g.beginPath(); g.arc(-13.6, -4.7, 1.7, 0, 7); g.arc(-13.6, 5.8, 1.7, 0, 7); g.fill(); // boots
+  limb(5, -4.6, 1, -11.5, 3, p.outline); limb(5, 4.6, 7.5, 11, 3, p.outline);             // arms flung out
+  limb(5, -4.6, 1.3, -11, 1.8, p.jacket); limb(5, 4.6, 7.2, 10.5, 1.8, p.jacket);
+  g.fillStyle = p.skin; g.beginPath(); g.arc(0.8, -12, 1.6, 0, 7); g.arc(7.8, 11.6, 1.6, 0, 7); g.fill(); // hands
+  g.fillStyle = p.outline; g.beginPath(); g.ellipse(1, 0, 7.4, 5.8, 0, 0, 7); g.fill();    // torso
+  g.fillStyle = p.jacket; g.beginPath(); g.ellipse(1, 0, 6, 4.4, 0, 0, 7); g.fill();
+  g.fillStyle = p.skin; g.beginPath(); g.arc(10.5, 0.6, 3.8, 0, 7); g.fill();              // head, turned a little
+  g.fillStyle = p.hat; g.beginPath(); g.arc(11.6, 0.6, 3.9, -Math.PI * 0.5, Math.PI * 0.5); g.fill(); // hair / cap
+  return c;
+}
+
 /** Where the exhaust pipe opens, in sprite-local world px (x forward, y to the right). */
 export const EXHAUST = { x: -21.5, y: 7.5 };
 

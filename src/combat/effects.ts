@@ -16,6 +16,7 @@ export const FX = {
   subdual: { color: 0x4aa3ff, text: '#7cc0ff', flash: 0x6aa8ff, swingArc: 0xe8eef8 }, // non-lethal: blue bar, blue numbers          // s the target's sprite blinks red on a hit
   floatText: { life: 0.9, rise: 16 },
   deadBarFade: [1.2, 0.5] as [number, number], // s a dead unit's health bar stays, then s to fade out
+  dizzy: { stars: 3, rx: 7, ry: 2.6, above: 5, speed: 3.2, size: 2.2, color: 0xffe066 }, // circling stars over the knocked out
   maxDecals: 600,          // oldest blood blobs are dropped past this
 } as const;
 
@@ -41,4 +42,18 @@ export function bloodSplat(at: Pt, dir: number, rnd: () => number = Math.random,
 export function deadBarAlpha(t: number): number {
   const [stay, fade] = FX.deadBarFade;
   return 1 - Math.max(0, Math.min(1, (t - stay) / fade));
+}
+
+/**
+ * Where the dizzy stars over a knocked-out person are at time `t` (s), relative to the spot above
+ * their head: evenly spaced on a flat ellipse, circling. `front` is true for stars on the near side
+ * (drawn bigger and brighter).
+ */
+export function dizzyStars(t: number, d = FX.dizzy): { x: number; y: number; front: boolean }[] {
+  const out = [];
+  for (let i = 0; i < d.stars; i++) {
+    const a = t * d.speed + (i * Math.PI * 2) / d.stars;
+    out.push({ x: Math.cos(a) * d.rx, y: Math.sin(a) * d.ry, front: Math.sin(a) > 0 });
+  }
+  return out;
 }
