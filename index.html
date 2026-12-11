@@ -28,7 +28,54 @@
   #bar button.busy{background:rgba(40,42,48,.92);border-color:rgba(200,200,210,.45);color:rgba(232,239,224,.75)}
   @media (max-width:400px){ #bar{gap:5px;padding:6px} #bar button{min-width:46px;padding:4px 6px;font-size:12px} }
   #mini{right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));width:192px;height:120px;touch-action:none;cursor:pointer;background:#000;padding:0}
-  #funds{right:calc(10px + var(--sar));top:calc(10px + var(--sat));padding:6px 12px;font:700 18px system-ui,sans-serif;
+  /* top-right cluster: the Orders button sits beside the funds counter */
+  #corner{position:fixed;right:calc(10px + var(--sar));top:calc(10px + var(--sat));z-index:4}
+  #corner-row{display:flex;align-items:stretch;gap:8px}
+  #orders-btn{border-radius:8px;border:1px solid rgba(180,210,150,.45);background:rgba(40,60,30,.9);color:#e8efe0;
+    font:700 13px system-ui,sans-serif;padding:0 12px;touch-action:manipulation}
+  #orders-btn.active{background:#7dff6a;color:#10200a;border-color:#fff}
+  /* full-screen phosphor terminal: a 1988 checkpoint computer, green on black */
+  #orders{position:fixed;inset:0;z-index:30;margin:0;box-sizing:border-box;display:flex;flex-direction:column;
+    padding:calc(16px + var(--sat)) calc(22px + var(--sar)) calc(14px + var(--sab)) calc(22px + var(--sal));
+    background:#06210e;color:#8dff6a;border:0;border-radius:0;
+    font:16px/1.45 ui-monospace,"Cascadia Mono","Courier New",monospace;letter-spacing:.03em;
+    text-shadow:0 0 6px rgba(110,255,80,.4);touch-action:manipulation;
+    box-shadow:inset 0 0 0 2px #0c3a16, inset 0 0 120px rgba(0,0,0,.72)}
+  #orders[hidden]{display:none}
+  #orders::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;
+    background:repeating-linear-gradient(to bottom, rgba(0,0,0,.45) 0 1px, transparent 1px 3px)}
+  #orders > *{position:relative;z-index:1}
+  #orders .crt-head .top{display:flex;justify-content:space-between;gap:16px;text-transform:uppercase}
+  #orders .crt-head .sub{margin-top:2px;color:#3f9a4a;text-transform:uppercase}
+  #orders .rule{height:1px;margin:10px 0;background:#1c6b32;box-shadow:0 0 6px rgba(110,255,80,.35)}
+  #orders .tabs{display:flex;gap:10px}
+  #orders .tabs button{flex:1;min-height:48px;padding:8px 10px;border:1px solid #1c6b32;border-radius:0;background:transparent;
+    color:#8dff6a;font:inherit;letter-spacing:.08em;text-transform:uppercase;text-shadow:inherit;touch-action:manipulation}
+  #orders .tabs button[aria-selected="true"]{background:#8dff6a;color:#031207;text-shadow:none;border-color:#8dff6a}
+  #orders .pane{flex:1;overflow:auto;margin-top:16px;touch-action:pan-y}
+  #orders .pane[hidden]{display:none}
+  #orders .lead{margin:0 0 12px;color:#3f9a4a;text-transform:uppercase}
+  #orders ul{margin:0;padding:0;list-style:none}
+  #orders li{display:grid;grid-template-columns:2.6em 1fr auto;gap:12px;align-items:baseline;
+    padding:12px 0;border-top:1px solid rgba(28,107,50,.85);text-transform:uppercase}
+  #orders li .num{color:#3f9a4a}
+  #orders li .st{color:#031207;background:#8dff6a;text-shadow:none;padding:1px 6px;font-size:.8em}
+  #orders .prompt{margin-top:14px;color:#3f9a4a}
+  #orders .prompt i{display:inline-block;width:.6em;height:1em;margin-left:4px;background:#8dff6a;vertical-align:-2px;
+    box-shadow:0 0 6px rgba(110,255,80,.8);animation:crt-blink 1.15s steps(1) infinite}
+  @keyframes crt-blink{50%{opacity:0}}
+  #orders .foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+  #orders .hint{color:#3f9a4a;text-transform:uppercase;font-size:.85em}
+  #orders .close{min-height:48px;padding:8px 16px;border:1px solid #8dff6a;border-radius:0;background:transparent;
+    color:#8dff6a;font:inherit;letter-spacing:.08em;text-transform:uppercase;text-shadow:inherit;touch-action:manipulation}
+  #orders .close:active{background:#8dff6a;color:#031207;text-shadow:none}
+  @media (max-width:480px){
+    #orders{font-size:14px;padding:calc(12px + var(--sat)) calc(12px + var(--sar)) calc(10px + var(--sab)) calc(12px + var(--sal))}
+    #orders .foot{flex-direction:column;align-items:stretch}
+    #orders .close{width:100%}
+  }
+  @media (pointer:coarse){ #orders .hint{display:none} }
+  #funds{position:static;padding:6px 12px;font:700 18px system-ui,sans-serif;
     font-variant-numeric:tabular-nums;pointer-events:none;display:flex;align-items:center;gap:6px}
   #funds .lbl{font:600 10px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.65)}
   #funds.debt #funds-val{color:#ff8a7a}
@@ -122,7 +169,13 @@
 <div id="app"></div>
 <div class="panel" id="selinfo">No units selected</div>
 <div class="panel" id="toast"></div>
-<div class="panel" id="funds" aria-live="polite"><span class="lbl">Funds</span><span id="funds-val">$0</span></div>
+<div id="corner">
+  <div id="corner-row">
+    <button type="button" id="orders-btn" aria-expanded="false" aria-controls="orders">Orders</button>
+    <div class="panel" id="funds" aria-live="polite"><span class="lbl">Funds</span><span id="funds-val">$0</span></div>
+  </div>
+  <div id="orders" hidden role="dialog" aria-modal="true" aria-labelledby="orders-btn"></div>
+</div>
 <div class="panel" id="bar">
   <button id="btn-mode" aria-pressed="false" title="Select mode: taps and drags add units"><span class="ic">▢</span>Select</button>
   <button id="btn-all"><span class="ic">★</span>All</button>
