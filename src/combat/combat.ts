@@ -6,7 +6,8 @@
  *   1. walks until the target is within the weapon's range (weapon slung while walking),
  *   2. stops, turns to face the target and raises the weapon (`raise` 0 -> 1 over readyTime),
  *   3. aims: the aim cone closes (`aim` 0 -> 1 over aimTime),
- *   4. fires: one roll against `hitChance`, damage on a hit, then a short cooldown and back to 3,
+ *   4. fires: one roll against `hitChance`, damage on a hit (a burst weapon fires `burst` shots
+ *      `burstGap` apart, each rolled on its own), then a short cooldown and back to 3,
  * until the target is dead or the order is cancelled; then the weapon is slung again.
  * `updateCombat` returns what happened (shots) so the renderer can draw tracers, blood, etc.
  */
@@ -30,7 +31,8 @@ export interface Arms {
   target: number | null; // unit id being attacked
   raise: number;         // 0 = slung on the back, 1 = raised to the shoulder
   aim: number;           // 0..1 progress of the current aim (cone fully closed at 1)
-  cooldown: number;      // s left before the next aim can start
+  cooldown: number;      // s left before the next aim can start (or, mid-burst, the next shot)
+  burstLeft: number;     // shots still to come in the current burst (0 = next shot needs a fresh aim)
   repath: number;        // s until the path to a firing spot is recomputed
   ready: boolean;        // player's choice: carry the weapon raised even when not attacking (walks slower)
   blocked: number;       // s the target has been in range but hidden behind cover
@@ -81,7 +83,7 @@ export function syncArms(c: Combat, units: Unit[]) {
   for (const u of units) {
     if (c.arms.has(u.id)) continue;
     const l = loadoutOf(u.type);
-    if (l) c.arms.set(u.id, { loadout: l, mode: DEFAULT_FORCE, weapon: l[DEFAULT_FORCE], target: null, raise: 0, aim: 0, cooldown: 0, repath: 0, ready: false, blocked: 0, stance: DEFAULT_STANCE, scan: 0, auto: false, post: null, returning: false });
+    if (l) c.arms.set(u.id, { loadout: l, mode: DEFAULT_FORCE, weapon: l[DEFAULT_FORCE], target: null, raise: 0, aim: 0, cooldown: 0, burstLeft: 0, repath: 0, ready: false, blocked: 0, stance: DEFAULT_STANCE, scan: 0, auto: false, post: null, returning: false });
   }
   if (c.arms.size || c.resist.size) {
     const live = new Set(units.map(u => u.id));
@@ -110,7 +112,7 @@ export function setForce(c: Combat, list: Unit[], mode: ForceMode): number {
     if (!a) continue;
     n++;
     if (a.mode === mode) continue;
-    a.mode = mode; a.weapon = a.loadout[mode]; a.raise = 0; a.aim = 0; a.cooldown = 0; a.repath = 0;
+    a.mode = mode; a.weapon = a.loadout[mode]; a.raise = 0; a.aim = 0; a.cooldown = 0; a.burstLeft = 0; a.repath = 0;
   }
   return n;
 }
@@ -318,7 +320,7 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
     // walking with the weapon up is slower
     u.speed = base * (a.raise > 0.5 ? w.readyWalkSpeed : 1);
     u.speedMul = 1;                                     // sprinting is set below, only while closing in
-    const lower = () => { a.aim = 0; a.blocked = 0; raiseTo(a.ready ? 1 : 0); };
+    const lower = () => { a.aim = 0; a.burstLeft = 0; a.blocked = 0; raiseTo(a.ready ? 1 : 0); };
     if (u.busy) { a.target = null; a.auto = false; lower(); continue; } // on another job (taking a prisoner in)
     a.cooldown = Math.max(0, a.cooldown - dt);
     const t = a.target === null ? undefined : byId.get(a.target);
@@ -388,7 +390,7 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
       // once engaged, follow them (at a run, no sprint) to keep them in range and in sight, within reason
       if (a.auto && dist > PURSUIT.lethalGiveUpAt) { a.target = null; a.auto = false; a.scan = 0; lower(); continue; }
       // out of range, or something solid in the way: go to a firing spot (weapon slung unless ready)
-      a.aim = 0;
+      a.aim = 0; a.burstLeft = 0;
       if (dist <= w.range) { a.blocked += dt; raiseTo(1); } else { a.blocked = 0; raiseTo(a.ready ? 1 : 0); }
       if (dist <= w.range && a.blocked < BLOCKED_GRACE && !u.path.length) continue; // a jeep driving past: wait a moment
       a.repath -= dt;
@@ -406,12 +408,17 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
     if (a.raise < 1) { a.raise = Math.min(1, a.raise + dt / w.readyTime); continue; }
     if (a.cooldown > 0) continue;
     if (Math.abs(wrap(Math.atan2(dy, dx) - u.heading)) > FACING_TOLERANCE) continue;
-    a.aim = Math.min(1, a.aim + dt / w.aimTime);
-    if (a.aim < 1) continue;
+    const followUp = a.burstLeft > 0;                  // mid-burst: the aim already closed, fire again
+    if (!followUp) {
+      a.aim = Math.min(1, a.aim + dt / w.aimTime);
+      if (a.aim < 1) continue;
+    }
     shots.push(fire(c, u, a, t, rnd));
     if (canFight(c, t)) notifyAttacked(c, t, u);
-    a.aim = 0; a.cooldown = w.cooldown;
-    if (!canFight(c, t)) a.target = null;
+    a.burstLeft = followUp ? a.burstLeft - 1 : Math.max(1, w.burst) - 1;
+    if (a.burstLeft > 0) { a.aim = 1; a.cooldown = w.burstGap; }
+    else { a.aim = 0; a.cooldown = w.cooldown; }
+    if (!canFight(c, t)) { a.target = null; a.burstLeft = 0; }
   }
   return shots;
 }

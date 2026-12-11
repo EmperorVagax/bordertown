@@ -1,4 +1,4 @@
-import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y, STAFF_X, HUT_X, HUT_Y, HUT_W, HUT_H } from '../config';
+import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y, STAFF_X, HUT_X, HUT_Y, HUT_W, HUT_H, HQ } from '../config';
 import { PRISON_LAYOUT as PL } from '../prison/prison';
 
 /** `label` names the building; only those with `showLabel` (Ranger HQ) print it on the map. */
@@ -31,7 +31,7 @@ export function buildWorld(): World {
   addBuilding(27, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
   addBuilding(35, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
   setBlocked(BOOTH_X, BOOTH_Y, 1, 2); // inspection booth (open-topped, drawn in terrain; the inspector sits inside)
-  addBuilding(22, 26, 5, 4, '#4f6f9a', 'Ranger HQ', true);
+  addBuilding(HQ.x, HQ.y, HQ.w, HQ.h, '#4f6f9a', 'Ranger HQ', true);
   addBuilding(36, 26, 5, 4, '#8a6a3a', 'Garage');
   addBuilding(22, 31, 5, 3, '#9a5a4a', 'Store');
   addBuilding(36, 31, 5, 3, '#6e8a4a', 'Clinic');
