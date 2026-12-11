@@ -5,6 +5,9 @@ import { tapDeselects } from './tapRules';
 import type { Hud } from '../ui/hud';
 import { canAttack, type Combat } from '../combat/combat';
 
+/** Facing drag: hold this long (s) on the ground before dragging; drags shorter than minDrag (css px) are plain moves. */
+export const FACING = { holdTime: 0.35, minDrag: 18 };
+
 export interface Box { sx: number; sy: number; cx: number; cy: number }
 interface Touch { x: number; y: number; sx: number; sy: number }
 
@@ -37,6 +40,12 @@ export class Controls {
   /** A tap or click that did not land on a fixture (traveller, car, cell, booth, ...): whatever was
    *  being looked at (info panel, radial menu) is let go. */
   onTapAway = () => {};
+  /** Move the selection to world (x, y) and face `angle` there (a hold-and-drag on the ground). */
+  onFace = (_wx: number, _wy: number, _angle: number) => {};
+  /** A facing drag in progress, screen px: from where it was pressed to where the pointer is now. */
+  facing: Box | null = null;
+  private holdT = 0;                    // s the single finger has been held still on the ground
+  private rightDown: { sx: number; sy: number } | null = null; // right mouse pressed on the ground with units selected
 
   constructor(
     scene: Phaser.Scene, private view: View, private units: Unit[], private hud: Hud,
@@ -95,6 +104,12 @@ export class Controls {
   }
 
   update(dt: number) {
+    // touch: a finger held still on open ground, with units selected, starts a facing drag
+    if (this.touches.size === 1 && !this.multi && !this.dragging && !this.ignoreUntilUp && !this.facing && !this.hud.selectMode && !this.placing) {
+      const t = [...this.touches.values()][0];
+      this.holdT += dt;
+      if (this.holdT >= FACING.holdTime && this.canFaceAt(t.sx, t.sy)) this.facing = { sx: t.sx, sy: t.sy, cx: t.x, cy: t.y };
+    }
     const sp = (520 * dt * this.view.zoom) / this.dpr; // device px/frame
     const k = this.keys;
     let dx = 0, dy = 0;
@@ -159,7 +174,8 @@ export class Controls {
       if (this.touches.size >= 2) {
         this.multi = true; this.box = null; this.dragging = false;
         this.lastPinch = this.pinchState();
-      } else { this.dragging = false; }
+      } else { this.dragging = false; this.holdT = 0; }
+      if (this.touches.size >= 2) this.facing = null;
       return;
     }
     const btn = (p.event as MouseEvent).button;
@@ -171,8 +187,7 @@ export class Controls {
       if (enemy) { this.onAttack(enemy); return; }
       const hit = this.pickUnit(p.x, p.y, false);
       if (this.wantsBoard(hit)) { this.onBoard(hit!); return; }
-      const w = this.view.toWorld(p.x, p.y);
-      if (this.selected.length) this.onMove(w.x, w.y);
+      if (this.selected.length) this.rightDown = { sx: p.x, sy: p.y }; // a move on release; dragged first, a facing move
     }
   }
 
@@ -189,6 +204,7 @@ export class Controls {
         return;
       }
       if (this.ignoreUntilUp || this.touches.size !== 1) return;
+      if (this.facing) { this.facing.cx = t.x; this.facing.cy = t.y; return; } // aiming the facing arrow, not panning
       const slop = 10 * this.dpr;
       if (!this.dragging && Math.hypot(t.x - t.sx, t.y - t.sy) > slop) this.dragging = true;
       if (this.dragging) {
@@ -198,6 +214,11 @@ export class Controls {
       return;
     }
     this.hover = this.view.toWorld(p.x, p.y);
+    if (this.rightDown) {
+      if (!this.facing && Math.hypot(p.x - this.rightDown.sx, p.y - this.rightDown.sy) > 6 * this.dpr)
+        this.facing = { sx: this.rightDown.sx, sy: this.rightDown.sy, cx: p.x, cy: p.y };
+      if (this.facing) { this.facing.cx = p.x; this.facing.cy = p.y; }
+    }
     if (this.mousePan) {
       this.view.panBy(p.x - this.mousePan.x, p.y - this.mousePan.y);
       this.mousePan = { x: p.x, y: p.y };
@@ -216,7 +237,8 @@ export class Controls {
         else if (this.touches.size >= 2) this.lastPinch = this.pinchState();
         return;
       }
-      if (!t || this.ignoreUntilUp) { this.ignoreUntilUp = false; return; }
+      if (!t || this.ignoreUntilUp) { this.ignoreUntilUp = false; this.facing = null; return; }
+      if (this.facing) { this.finishFacing(); return; }
       if (this.dragging) {
         if (this.box) this.applyBox(this.box, true);
         this.box = null; this.dragging = false;
@@ -225,6 +247,12 @@ export class Controls {
     }
     const btn = (p.event as MouseEvent).button;
     if (btn === 1) { this.mousePan = null; return; }
+    if (btn === 2) {
+      const r = this.rightDown; this.rightDown = null;
+      if (this.facing) { this.finishFacing(); return; }
+      if (r && this.selected.length) { const w = this.view.toWorld(r.sx, r.sy); this.onMove(w.x, w.y); }
+      return;
+    }
     if (btn !== 0 || !this.mouseLeft) return;
     const l = this.mouseLeft; this.mouseLeft = null;
     if (this.box) { this.applyBox(this.box, l.shift); this.box = null; return; }
@@ -235,6 +263,22 @@ export class Controls {
     this.onTapAway();
     if (!l.shift) this.clear();
     if (hit) hit.selected = l.shift ? !hit.selected : true;
+  }
+
+  /** A facing drag may start here: units that can move are selected and the spot is open ground. */
+  private canFaceAt(px: number, py: number): boolean {
+    if (!this.selected.some(u => onMap(u) && !isVehicle(u))) return false;
+    if (this.pickUnit(px, py, true) || this.pickEnemy(px, py, true) || this.fixtureAt(px, py, true)) return false;
+    const w = this.view.toWorld(px, py);
+    return !tapDeselects(w.x, w.y);
+  }
+
+  /** Release a facing drag: move there facing the drag; too short a drag is a plain move. */
+  private finishFacing() {
+    const f = this.facing!; this.facing = null;
+    const a = this.view.toWorld(f.sx, f.sy), b = this.view.toWorld(f.cx, f.cy);
+    if (Math.hypot(f.cx - f.sx, f.cy - f.sy) < FACING.minDrag * this.dpr) this.onMove(a.x, a.y);
+    else this.onFace(a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x));
   }
 
   private tap(px: number, py: number) {

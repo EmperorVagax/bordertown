@@ -5,7 +5,7 @@ import { type Combat, type ShotEvent, aimCone, muzzle, weaponDef, weaponPose, sw
 import { resistanceFraction } from '../combat/subdual';
 import { WEAPONS } from '../combat/weapons';
 import { healthFraction, isAlive, isHurt } from '../combat/health';
-import { FX, bloodSplat, deadBarAlpha, dizzyStars } from '../combat/effects';
+import { FX, bloodSplat, deadBarAlpha, dizzyStars, bloodLook } from '../combat/effects';
 import { addBlood, type Blood } from '../combat/blood';
 import { renderWeaponSprite } from '../combat/render';
 
@@ -88,7 +88,7 @@ export class CombatLayer {
   update(units: Unit[], dt: number, css: number) {
     if (this.drawnVersion !== this.blood.version) {  // new blood, or some swept away
       this.decals.clear();
-      for (const b of this.blood.blobs) if (b.alpha > 0) this.decals.fillStyle(b.color, b.alpha).fillCircle(b.x, b.y, b.r);
+      for (const b of this.blood.blobs) { const l = bloodLook(b); if (l.alpha > 0.005) this.decals.fillStyle(l.color, l.alpha).fillCircle(b.x, b.y, b.r); } // drying with age
       this.drawnVersion = this.blood.version;
     }
     // dead bodies lie still, darkened and turned; a hit makes the sprite blink red

@@ -27,6 +27,7 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 |---|---|---|
 | Select | tap a unit; **Select** mode: tap/drag to add | click, drag a box, Shift to add |
 | Move | tap the ground | right-click |
+| Move and face | hold a finger on the ground, then drag the way they should face | right-drag the way they should face |
 | Deselect | tap a building, the wall or a tree; Clear | click empty ground; Esc |
 | Close info / radial menu | tap anywhere else | click anywhere else |
 | Get in a vehicle | select rangers, tap the jeep | select rangers, right-click the jeep |
@@ -79,6 +80,8 @@ has closed the shot goes off (60% to hit). A hit takes health (bar over the targ
 number, red flash) and leaves blood on the ground; a miss kicks up dust beside him. The rangers
 keep firing until the target is down or they get another order, then sling their rifles again.
 A dead unit's health bar stays a moment, then fades.
+Blood dries slowly: it stays fresh for a while, darkens to brown, then fades and is gone after
+about eight minutes (`FX.bloodDry` in `effects.ts`). The cleanup crew can still sweep it sooner.
 
 Shots need a clear line of fire: trees, rocks, buildings and vehicles block it, the low border wall
 does not. A ranger whose target is hidden walks to the nearest spot in range with a clear shot (if a

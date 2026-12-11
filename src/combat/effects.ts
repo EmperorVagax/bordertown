@@ -4,7 +4,7 @@
  */
 import type { Pt } from '../sim/pathfinding';
 
-export interface Blob { x: number; y: number; r: number; alpha: number; color: number }
+export interface Blob { x: number; y: number; r: number; alpha: number; color: number; age?: number } // age: s on the ground (drying)
 
 export const FX = {
   blood: { color: 0x7a0f0f, dark: 0x4a0808, pool: 6.5, drops: [4, 8] as [number, number], spray: 24 },
@@ -17,6 +17,8 @@ export const FX = {
   floatText: { life: 0.9, rise: 16 },
   deadBarFade: [1.2, 0.5] as [number, number], // s a dead unit's health bar stays, then s to fade out
   dizzy: { stars: 3, rx: 7, ry: 2.6, above: 5, speed: 3.2, size: 2.2, color: 0xffe066 }, // circling stars over the knocked out
+  // blood dries slowly: it stays fresh for a while, darkens to a dull brown, then fades away (s)
+  bloodDry: { freshFor: 45, darkenOver: 150, fadeFrom: 180, fadeOver: 300, driedColor: 0x3b2116, redrawEvery: 2 },
   maxDecals: 600,          // oldest blood blobs are dropped past this
 } as const;
 
@@ -56,4 +58,21 @@ export function dizzyStars(t: number, d = FX.dizzy): { x: number; y: number; fro
     out.push({ x: Math.cos(a) * d.rx, y: Math.sin(a) * d.ry, front: Math.sin(a) > 0 });
   }
   return out;
+}
+
+/** 0 fresh .. 1 fully darkened, for a blob `age` s old. */
+export const dryness = (age: number, d = FX.bloodDry) => Math.max(0, Math.min(1, (age - d.freshFor) / d.darkenOver));
+/** How much of its own alpha a blob `age` s old still shows: 1, then down to 0 as it fades. */
+export const dryFade = (age: number, d = FX.bloodDry) => Math.max(0, Math.min(1, 1 - (age - d.fadeFrom) / d.fadeOver));
+/** s after which a blob has dried up completely and can go. */
+export const dryGoneAt = (d = FX.bloodDry) => d.fadeFrom + d.fadeOver;
+
+const mix = (a: number, b: number, k: number) => {
+  const ch = (c: number, s: number) => (c >> s) & 255, l = (x: number, y: number) => Math.round(x + (y - x) * k);
+  return (l(ch(a, 16), ch(b, 16)) << 16) | (l(ch(a, 8), ch(b, 8)) << 8) | l(ch(a, 0), ch(b, 0));
+};
+/** How a blob looks now: its colour darkened toward dried blood, and its alpha faded with age. */
+export function bloodLook(b: Blob, d = FX.bloodDry): { color: number; alpha: number } {
+  const age = b.age ?? 0;
+  return { color: mix(b.color, d.driedColor, dryness(age, d)), alpha: b.alpha * dryFade(age, d) };
 }

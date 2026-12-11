@@ -36,6 +36,7 @@ export interface Unit {
   captive?: 'cuffed' | 'jailed'; // taken prisoner: led away in cuffs, then locked in a cell
   busy?: 'escort';         // on a job of its own (taking a prisoner in): can't be selected or ordered
   scripted?: boolean;      // moved by a script (inside the prison), not by paths; left out of crowd pushing
+  face?: number;           // heading to turn to once it arrives (set by a facing drag); cleared when reached
   faction?: Faction;       // overrides the type's side (e.g. a traveller who makes a run for it)
 }
 
@@ -90,6 +91,7 @@ export const freeSeats = (v: Unit) => TYPES[v.type].seats - v.crew.length;
 export function orderMove(all: Unit[], wx: number, wy: number): Unit[] {
   const list = all.filter(canMove);
   if (!list.length) return list;
+  for (const u of list) u.face = undefined;
   const cells = freeCellsNear(wx, wy, list.length, list.some(isVehicle) ? 'vehicle' : 'foot');
   const pool = cells.slice();
   const sorted = list.slice().sort((a, b) => Math.hypot(a.x - wx, a.y - wy) - Math.hypot(b.x - wx, b.y - wy));
@@ -108,6 +110,41 @@ export function orderMove(all: Unit[], wx: number, wy: number): Unit[] {
     u.stuck = 0; u.bestD = Infinity; u.noProg = 0; u.boarding = null;
     if (isVehicle(u)) { u.unload = false; if (u.path.length && u.engine === 'off') { u.engine = 'starting'; u.engineT = 0; } }
   }
+  return list;
+}
+
+/** Formation for a facing order: `n` spots in a line across the facing direction, centred on (x, y). */
+export const FORMATION = { spacing: 26 }; // px between neighbours
+export function formationSpots(n: number, x: number, y: number, angle: number, spacing = FORMATION.spacing): Pt[] {
+  const px = -Math.sin(angle), py = Math.cos(angle); // across the facing direction
+  return Array.from({ length: n }, (_, i) => { const o = (i - (n - 1) / 2) * spacing; return { x: x + px * o, y: y + py * o }; });
+}
+
+/**
+ * Move there and face `angle` on arrival (RTS-style drag): people line up across the facing direction,
+ * each keeping their side so the paths don't cross. A spot nobody can stand on falls back to the
+ * nearest free cell. Vehicles in the selection just get a normal move.
+ */
+export function orderMoveFacing(all: Unit[], wx: number, wy: number, angle: number): Unit[] {
+  const list = all.filter(canMove);
+  const people = list.filter(u => !isVehicle(u)), cars = list.filter(isVehicle);
+  if (cars.length) orderMove(cars, wx, wy);
+  const spots = formationSpots(people.length, wx, wy, angle);
+  const px = -Math.sin(angle), py = Math.cos(angle), side = (u: Unit) => (u.x - wx) * px + (u.y - wy) * py;
+  const sorted = people.slice().sort((a, b) => side(a) - side(b));
+  const used = new Set<string>();
+  sorted.forEach((u, i) => {
+    let t = spots[i];
+    const key = (c: [number, number]) => `${c[0]},${c[1]}`;
+    if (!canStand(t.x, t.y, u.r, layerOf(u)) || used.has(key([cellOf(t.x), cellOf(t.y)]))) {
+      const c = freeCellsNear(t.x, t.y, people.length + 2, layerOf(u)).find(q => !used.has(key(q)));
+      if (c) t = { x: cellCenter(c[0]), y: cellCenter(c[1]) };
+    }
+    used.add(key([cellOf(t.x), cellOf(t.y)]));
+    u.path = findPath(u.x, u.y, u.r, t.x, t.y, layerOf(u)) ?? [];
+    u.stuck = 0; u.bestD = Infinity; u.noProg = 0; u.boarding = null;
+    u.face = angle;
+  });
   return list;
 }
 
@@ -325,7 +362,14 @@ export function updateUnits(units: Unit[], dt: number): void {
     }
     if (u.boarding !== null) { updateBoarding(u, byId); if (!onMap(u)) continue; }
     if (!u.path.length && u.wander) updateWander(u, dt);
-    if (!u.path.length) { u.speedNow = 0; continue; }
+    if (!u.path.length) {
+      u.speedNow = 0;
+      if (u.face !== undefined) {                       // arrived from a facing order: turn to face that way
+        const want = Math.atan2(Math.sin(u.face - u.heading), Math.cos(u.face - u.heading)), turn = TYPES[u.type].turnRate * dt;
+        if (Math.abs(want) <= turn) { u.heading = u.face; u.face = undefined; } else u.heading += Math.sign(want) * turn;
+      }
+      continue;
+    }
     moveWalk(u, dt);
   }
   const live = units.filter(u => onMap(u) && !u.scripted);

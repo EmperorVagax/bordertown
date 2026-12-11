@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { WORLD_W, WORLD_H } from '../config';
-import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
+import { createUnits, orderMove, orderMoveFacing, formationSpots, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
 import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, renderVanSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
@@ -28,7 +28,7 @@ import { createDetention, updateDetention, jobFor, redirectable } from '../priso
 import { MoneyLayer } from './MoneyLayer';
 import { createIdle, updateIdle, idleTurn } from '../idle/idle';
 import { IdleLayer } from '../idle/IdleLayer';
-import { createBlood } from '../combat/blood';
+import { createBlood, dryBlood } from '../combat/blood';
 import { createCleanup, callCleanup, cleanupBlocked, updateCleanup, sweepSwing, type CleanupEvent } from '../cleanup/cleanup';
 import { CleanupLayer } from '../cleanup/CleanupLayer';
 import { VAN } from '../cleanup/van';
@@ -116,6 +116,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.onGate = () => this.toggleGate();
     this.hud.onPersonClose = () => { this.inspecting = null; this.radial.close(); };
     this.controls.onTapAway = () => { this.inspecting = null; this.radial.close(); }; // tap elsewhere: let go of what you were looking at
+    this.controls.onFace = (x, y, ang) => this.commandFacing(x, y, ang); // hold + drag: move there and face the drag
     this.radial = new RadialMenu(m => this.hud.toast(m));
     this.radial.onClose = () => { this.radialFor = null; };
     this.hud.setGate(!this.barrier.open);
@@ -444,6 +445,12 @@ export class GameScene extends Phaser.Scene {
     travellerAdmitted(this.economy, insp ? { x: insp.x, y: insp.y - insp.r - 6 } : u ? { x: u.x, y: u.y - u.r - 6 } : null);
   }
 
+  private commandFacing(wx: number, wy: number, angle: number) {
+    const sel = this.units.filter(u => u.selected);
+    cancelAttack(this.combat, sel);
+    if (orderMoveFacing(sel, wx, wy, angle).length) this.markers.push({ x: wx, y: wy, t: 0 });
+  }
+
   private command(wx: number, wy: number) {
     const sel = this.units.filter(u => u.selected);
     cancelAttack(this.combat, sel);
@@ -595,6 +602,7 @@ export class GameScene extends Phaser.Scene {
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
     this.onCleanupEvents(updateCleanup(this.cleanup, this.units, this.blood, dt, { idle: this.idle }));
+    dryBlood(this.blood, dt);
     if (!this.controls.placing) this.hud.setCleanup(this.cleanup.jobs.length ? 'out' : 'ready');
     updateTraffic(this.traffic, this.units, this.barrier, dt);
     updateUnits(this.units, dt);
@@ -663,7 +671,7 @@ export class GameScene extends Phaser.Scene {
     }
     // seat pips under every vehicle: filled = someone inside (first one drives)
     for (const u of this.units) if (isVehicle(u) && onMap(u) && u.role !== 'motorist') { // not on migrants' cars
-      const n = TYPES[u.type].seats, w = 4.5, gap = 2, x0 = u.x - (n * w + (n - 1) * gap) / 2, y = u.y + u.r + 8;
+      const n = TYPES[u.type].seats, w = 4.5, gap = 2, x0 = u.x - (n * w + (n - 1) * gap) / 2, y = u.y + u.r + 14; // clear of the vehicle's edge
       a.fillStyle(0x000000, 0.55).fillRect(x0 - 1.5, y - 1.5, n * w + (n - 1) * gap + 3, w + 3);
       for (let i = 0; i < n; i++) {
         const full = i < u.crew.length;
@@ -676,6 +684,18 @@ export class GameScene extends Phaser.Scene {
       const p1 = v.toWorld(Math.max(box.sx, box.cx), Math.max(box.sy, box.cy));
       a.fillStyle(0x7dff6a, 0.14).fillRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
       a.lineStyle(1.5 * css, 0x7dff6a, 0.9).strokeRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+    }
+
+    const fc = this.controls.facing;
+    if (fc) { // facing drag: arrow from the spot in the drag direction, dots where each one will stand
+      const p0 = v.toWorld(fc.sx, fc.sy), p1 = v.toWorld(fc.cx, fc.cy);
+      const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x), len = Math.max(Math.hypot(p1.x - p0.x, p1.y - p0.y), 24 * css);
+      const tx = p0.x + Math.cos(ang) * len, ty = p0.y + Math.sin(ang) * len, h = 10 * css;
+      a.lineStyle(3 * css, 0x7dff6a, 0.9).lineBetween(p0.x, p0.y, tx, ty);
+      a.fillStyle(0x7dff6a, 0.95).fillTriangle(tx + Math.cos(ang) * h, ty + Math.sin(ang) * h,
+        tx + Math.cos(ang + 2.4) * h, ty + Math.sin(ang + 2.4) * h, tx + Math.cos(ang - 2.4) * h, ty + Math.sin(ang - 2.4) * h);
+      const n = this.units.filter(u => u.selected && !isVehicle(u)).length;
+      for (const s of formationSpots(n, p0.x, p0.y, ang)) a.fillStyle(0x7dff6a, 0.55).fillCircle(s.x, s.y, 4 * css);
     }
 
     this.hudTimer -= dt;
