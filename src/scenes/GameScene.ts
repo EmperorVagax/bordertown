@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { WORLD_W, WORLD_H } from '../config';
 import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
-import { renderTerrain, renderPersonSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
+import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { personHtml, itemsHtml } from '../ui/personPanel';
@@ -19,6 +19,8 @@ import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact } from '../economy/economy';
 import { travellerAdmitted } from '../economy/income';
 import { DebugMenu } from '../debug/debugMenu';
+import { createPrison, cellDoorLine } from '../prison/prison';
+import { createDetention, updateDetention } from '../prison/detention';
 import { MoneyLayer } from './MoneyLayer';
 import { createIdle, updateIdle, idleTurn } from '../idle/idle';
 import { IdleLayer } from '../idle/IdleLayer';
@@ -52,6 +54,8 @@ export class GameScene extends Phaser.Scene {
   combat = createCombat(this.units);
   private combatLayer!: CombatLayer;
   economy = createEconomy();
+  detention = createDetention(createPrison());
+  private knockedOutBy = new Map<number, number>(); // prisoner id -> who knocked them out (they take them in)
   private moneyLayer!: MoneyLayer;
   idle = createIdle();
   private idleLayer!: IdleLayer;
@@ -65,6 +69,8 @@ export class GameScene extends Phaser.Scene {
       this.textures.addCanvas(key, t.sprite.kind === 'person'  // armed types carry a separate weapon sprite (CombatLayer)
         ? renderPersonSprite(weaponOf(key as keyof typeof TYPES) ? { ...t.sprite.palette, gear: null } : t.sprite.palette, SPRITE_SCALE)
         : renderVehicleSprite(SPRITE_SCALE));
+    for (const [key, t] of Object.entries(TYPES))   // the dead and knocked out lie flat (CombatLayer swaps them in)
+      if (t.sprite.kind === 'person') this.textures.addCanvas(`${key}-lying`, renderPersonLyingSprite({ ...t.sprite.palette, gear: null }, SPRITE_SCALE));
     this.add.image(0, 0, 'terrain').setOrigin(0, 0).setScale(WORLD_W / terrain.width, WORLD_H / terrain.height).setDepth(0);
     this.below = this.add.graphics().setDepth(1);
     this.above = this.add.graphics().setDepth(100);
@@ -110,7 +116,7 @@ export class GameScene extends Phaser.Scene {
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, combat: this.combat, economy: this.economy, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, combat: this.combat, detention: this.detention, economy: this.economy, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
   }
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
@@ -176,6 +182,19 @@ export class GameScene extends Phaser.Scene {
   /** The road boom across the vehicle gate. */
   private drawBarrier(a: Phaser.GameObjects.Graphics) {
     this.drawBoom(a, PIVOT.x, PIVOT.y, ARM_LEN, this.barrier.k, this.barrier.blocking);
+  }
+
+  /** Barred cell doors (slid aside while open) and cuffs on anyone taken prisoner. */
+  private drawPrison(a: Phaser.GameObjects.Graphics) {
+    for (const c of this.detention.prison.cells) {
+      const d = cellDoorLine(c.index), len = d.x1 - d.x0, shift = len * 0.85 * c.door;
+      a.fillStyle(0x2a2c2e, 1).fillRect(d.x0 + shift, d.y - 2, len, 4);
+      for (let x = d.x0 + shift + 1.5; x < d.x0 + shift + len; x += 4) a.fillStyle(0x9aa0a4, 1).fillRect(x, d.y - 2.5, 1.6, 5);
+    }
+    for (const u of this.units) if (u.captive && onMap(u)) {
+      const c = Math.cos(u.heading), s = Math.sin(u.heading), bx = u.x - c * (u.r - 1), by = u.y - s * (u.r - 1);
+      a.lineStyle(1.4, 0xc8ccd0, 1).strokeCircle(bx - s * 2.2, by + c * 2.2, 1.8).strokeCircle(bx + s * 2.2, by - c * 2.2, 1.8);
+    }
   }
 
   /** The booth's lamp, and the footpath gate at the stop line that swings down when the booth is closed. */
@@ -376,6 +395,8 @@ export class GameScene extends Phaser.Scene {
       if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); // denied: red cross, no announcement
     }
     const shots = updateCombat(this.combat, this.units, dt);
+    for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
+    updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy);
     updateUnits(this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);
     this.syncSprites();
@@ -428,6 +449,7 @@ export class GameScene extends Phaser.Scene {
     this.drawCheckpoint(a, dt, css);
     this.drawBarrier(a);
     this.drawBoothState(a);
+    this.drawPrison(a);
     const looked = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
     if (looked) a.lineStyle(2 * css, 0x9fc4ff, 0.95).strokeEllipse(looked.x, looked.y, (looked.r + 6) * 2, (looked.r + 6) * 1.7);
     for (const u of this.units) if (u.selected) {

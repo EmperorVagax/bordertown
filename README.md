@@ -87,6 +87,8 @@ rangers, carry a pistol (shorter range, less damage and accuracy than the rifle)
 **Non-lethal force**: rangers and guards can switch to their baton (rangers use the same baton for
 now). They walk right up, wind up and swing (75% to hit). A hit fills the target's **blue resistance
 bar**; when it is full the target drops, knocked down but alive, and nobody can attack them any more.
+The dead and the knocked out lie flat on their back (their own lying-down sprite); the knocked out
+have little stars circling over their head until they are cuffed (`FX.dizzy`).
 With a target on the move they **sprint** to catch up (faster than any runner), then swing. A baton
 hit that doesn't drop the target **staggers** them for a moment: slower, easier to hit, and each hit
 fills the blue bar faster. Rangers and guards start **non-lethal** and **aggressive**.
@@ -149,6 +151,22 @@ npm run dev        # dev server
 npm run build      # type-check + production build into dist/
 npm test           # unit tests (pathfinding, unit movement, combat)
 ```
+
+## Prison and detainment
+One of the town houses is now the **prison**, drawn without a roof like the booth: a corridor along
+the north side, entered through a doorway in the north wall, and **four one-person cells** with
+barred doors that slide open and shut.
+
+When a ranger or guard knocks out an enemy (a Union soldier or a fugitive) with non-lethal force,
+the one who knocked them out (or the nearest free ranger or guard) walks over, **cuffs** them, leads
+them to the prison, through the corridor and into a free cell. The door slides shut and the prisoner
+stays there. The escort then walks back out and takes orders again; while escorting, they can't
+be selected and don't fight. If **all cells are full**, nobody is taken in: they are left where they fell.
+
+- `src/prison/prison.ts` the building (`PRISON_LAYOUT`: footprint, entrance, number of cells), the
+  cells and doors, timings (`PRISON`), and `PRISON_ACTIONS`, the hook for what can be done with a
+  prisoner later (release, execute, ...). It is empty for now.
+- `src/prison/detention.ts` escort jobs: walk over, cuff, lead, lock in, leave.
 
 ## Debug menu
 For testing, a small **DBG** tab on the left edge (or the ` key) opens a menu: add or take $100 (through

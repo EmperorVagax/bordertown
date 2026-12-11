@@ -95,7 +95,7 @@ export const canFight = (c: Combat, u: Unit) => isAlive(u) && !isDown(c, u);
 
 /** `a` can be ordered to attack `b`: armed, standing, on foot, and `b` is an enemy on the map still on its feet. */
 export function canAttack(c: Combat, a: Unit, b: Unit): boolean {
-  return c.arms.has(a.id) && a.vehicle === null && canFight(c, a) && b.vehicle === null && canFight(c, b) && areHostileUnits(a, b);
+  return c.arms.has(a.id) && !a.busy && a.vehicle === null && canFight(c, a) && b.vehicle === null && canFight(c, b) && areHostileUnits(a, b);
 }
 
 /** Switch the armed units in `list` to lethal or non-lethal force (they put one weapon away and draw the other). */
@@ -303,6 +303,7 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
     u.speed = base * (a.raise > 0.5 ? w.readyWalkSpeed : 1);
     u.speedMul = 1;                                     // sprinting is set below, only while closing in
     const lower = () => { a.aim = 0; a.blocked = 0; raiseTo(a.ready ? 1 : 0); };
+    if (u.busy) { a.target = null; a.auto = false; lower(); continue; } // on another job (taking a prisoner in)
     a.cooldown = Math.max(0, a.cooldown - dt);
     const t = a.target === null ? undefined : byId.get(a.target);
     const melee = w.kind === 'melee';

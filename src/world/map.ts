@@ -1,7 +1,8 @@
 import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y } from '../config';
+import { PRISON_LAYOUT as PL } from '../prison/prison';
 
 /** `label` names the building; only those with `showLabel` (Ranger HQ) print it on the map. */
-export interface Building { x: number; y: number; w: number; h: number; color: string; label: string; showLabel: boolean }
+export interface Building { x: number; y: number; w: number; h: number; color: string; label: string; showLabel: boolean; roofless?: boolean }
 export interface Tree { x: number; y: number; r: number; rock: boolean }
 export interface World { blocked: Uint8Array; buildings: Building[]; trees: Tree[] }
 
@@ -34,7 +35,10 @@ export function buildWorld(): World {
   addBuilding(36, 26, 5, 4, '#8a6a3a', 'Garage');
   addBuilding(22, 31, 5, 3, '#9a5a4a', 'Store');
   addBuilding(36, 31, 5, 3, '#6e8a4a', 'Clinic');
-  for (const [x, y] of [[8, 26], [13, 26], [8, 31], [13, 31], [46, 26], [51, 26], [46, 31], [51, 31]])
+  // the prison: open-topped like the booth, drawn in terrain (see src/prison/prison.ts)
+  buildings.push({ x: PL.x, y: PL.y, w: PL.w, h: PL.h, color: '#8a8f94', label: 'Prison', showLabel: false, roofless: true });
+  setBlocked(PL.x, PL.y, PL.w, PL.h);
+  for (const [x, y] of [[8, 26], [8, 31], [13, 31], [46, 26], [51, 26], [46, 31], [51, 31]])
     addBuilding(x, y, 4, 3, ['#a0705a', '#8e8068', '#b08a60', '#7f6f74'][(x + y) % 4], '');
 
   for (let i = 0; i < 90; i++) {
