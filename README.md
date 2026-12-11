@@ -273,7 +273,7 @@ economy there later. No cost yet.
 
 ## Debug menu
 For testing, a small **DBG** tab on the left edge (or the ` key) opens a menu: add or take $100 (through
-`transact`, reason `adjustment`), spawn a migrant, spawn a fleeing migrant, spawn a car at the road checkpoint. The buttons come from
+`transact`, reason `adjustment`), spawn a migrant, spawn a fleeing migrant, spawn a car at the road checkpoint, start a ladder crossing (four over the wall) or a rope climber (`src/sim/climbEvents.ts`). The buttons come from
 `DEBUG_ACTIONS` in `src/debug/actions.ts`; a new debug action is one entry.
 
 ## Layout

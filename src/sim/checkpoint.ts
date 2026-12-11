@@ -12,7 +12,7 @@ import { generateIdentity, DEFAULT_PAPERS, GAME_DATE, type Identity, type Papers
 import { inspect } from './inspection';
 import { TRAVELLER_BEHAVIORS, FLEE, type TravellerBehaviorId, type TravellerBehavior } from './travellerBehaviors';
 
-export type Stage = 'queue' | 'called' | 'checking' | 'leaving' | 'turnedBack' | 'fleeing' | 'caught' | 'gone';
+export type Stage = 'queue' | 'called' | 'checking' | 'leaving' | 'turnedBack' | 'fleeing' | 'caught' | 'gone' | 'climbing';
 
 export interface Traveller {
   id: number;

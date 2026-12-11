@@ -2,6 +2,9 @@ import type { Unit } from '../sim/units';
 import { spawnTraveller, type Checkpoint } from '../sim/checkpoint';
 import { spawnCar, type Traffic } from '../sim/traffic';
 import type { TravellerBehaviorId } from '../sim/travellerBehaviors';
+import { startClimb, type Climbers } from '../sim/climbers';
+import type { ClimbEventId } from '../sim/climbEvents';
+import { CLIMB_EVENTS } from '../sim/climbEvents';
 import { transact, formatMoney, type Economy } from '../economy/economy';
 
 /** What a debug action may touch. Kept small so actions stay testable without Phaser. */
@@ -10,6 +13,7 @@ export interface DebugContext {
   checkpoint: Checkpoint;
   traffic: Traffic;
   units: Unit[];
+  climbers: Climbers;
 }
 
 /** One button in the debug menu. `run` returns a short line to show as a toast. */
@@ -39,12 +43,23 @@ const spawn = (behavior: TravellerBehaviorId, label: string): DebugAction => ({
     : 'Debug: the line is full or the arrival spot is busy. Try again in a moment.',
 });
 
+const climb = (id: ClimbEventId): DebugAction => ({
+  id: `climb:${id}`,
+  label: CLIMB_EVENTS[id].label,
+  group: 'Events',
+  run: c => startClimb(c.climbers, c.checkpoint, c.units, id)
+    ? `Debug: ${CLIMB_EVENTS[id].label.toLowerCase()} is heading for the wall.`
+    : 'Debug: no clear stretch of wall or the arrival spot is busy. Try again in a moment.',
+});
+
 /** Every debug action, in menu order. Add an entry here and it shows up in the menu. */
 export const DEBUG_ACTIONS: DebugAction[] = [
   money(DEBUG_MONEY_STEP),
   money(-DEBUG_MONEY_STEP),
   spawn('normal', 'Migrant'),
   spawn('fleeing', 'Fleeing migrant'),
+  climb('ladder'),
+  climb('rope'),
   {
     id: 'spawn:car',
     label: 'Vehicle',

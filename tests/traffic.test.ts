@@ -1,3 +1,4 @@
+import { createClimbers } from '../src/sim/climbers';
 import { describe, it, expect, afterEach } from 'vitest';
 import { updateUnits, makeUnit, nextId, orderMove, type Unit } from '../src/sim/units';
 import { createTraffic, updateTraffic, spawnCar, carSlot, windowSpot, searchLoop, loopLength, decideCar, carById, carStatus,
@@ -295,7 +296,7 @@ describe('cars at the checkpoint', () => {
     const { units, t } = setup();
     const act = DEBUG_ACTIONS.find(a => a.id === 'spawn:car')!;
     expect(act.group).toBe('Spawn');
-    act.run({ economy: createEconomy(), checkpoint: createCheckpoint(units), traffic: t, units });
+    act.run({ economy: createEconomy(), checkpoint: createCheckpoint(units), traffic: t, units, climbers: createClimbers() });
     expect(t.cars).toHaveLength(1);
     expect(loopLength(searchLoop(unit(units, t.cars[0].id)))).toBeGreaterThan(200);
   });

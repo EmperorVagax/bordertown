@@ -10,6 +10,7 @@ import { areHostile } from '../src/combat/factions';
 import { findPath } from '../src/sim/pathfinding';
 import { DEBUG_ACTIONS } from '../src/debug/actions';
 import { createEconomy } from '../src/economy/economy';
+import { createClimbers } from '../src/sim/climbers';
 import { createTraffic } from '../src/sim/traffic';
 
 const DT = 1 / 60;
@@ -129,7 +130,7 @@ describe('debug actions', () => {
   it('add and subtract money through the economy, and spawn both kinds of migrant', () => {
     const { units, cp } = setup();
     const economy = createEconomy();
-    const ctx = { economy, checkpoint: cp, traffic: createTraffic(units), units };
+    const ctx = { economy, checkpoint: cp, traffic: createTraffic(units), units, climbers: createClimbers() };
     const before = economy.funds;
     const act = (id: string) => DEBUG_ACTIONS.find(a => a.id === id)!.run(ctx);
     act('money+100'); expect(economy.funds).toBe(before + 100);
