@@ -6,6 +6,7 @@ import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
 import type { ForceMode } from '../combat/weapons';
 import { formatMoney } from '../economy/economy';
 import { OrdersMenu } from './ordersMenu';
+import { CrtPopup } from './crtPopup';
 
 /** What the soldier toolbar shows for the current selection; null when no armed unit on foot is selected. */
 export interface SoldierState { ready: boolean; stance: StanceId | 'mixed'; force: ForceMode | 'mixed'; weaponName: string }
@@ -43,6 +44,11 @@ export class Hud {
   private lastInfo = '';
   private fundsEl = $('funds');
   private fundsVal = $('funds-val');
+  private missionEl = $('mission');
+  private missionLines = $('mission-lines');
+  /** Created before the pause menu so its Esc handling runs first while a message is open. */
+  popup = new CrtPopup();
+  orders!: OrdersMenu;
 
   constructor(private terrain: HTMLCanvasElement) {
     this.modeBtn.addEventListener('click', () => this.setSelectMode(!this.selectMode));
@@ -74,7 +80,7 @@ export class Hud {
     const end = () => { dragging = false; };
     this.mini.addEventListener('pointerup', end);
     this.mini.addEventListener('pointercancel', end);
-    new OrdersMenu();
+    this.orders = new OrdersMenu();
   }
 
   setSelectMode(on: boolean) {
@@ -125,6 +131,13 @@ export class Hud {
     el.classList.remove('gain', 'loss');
     void el.offsetWidth; // restart the flash animation if one is already running
     el.classList.add(delta > 0 ? 'gain' : 'loss');
+  }
+
+  /** Show the mission objectives under the funds counter; no lines hides the item. */
+  setMission(lines: string[]) {
+    this.missionEl.hidden = !lines.length;
+    this.missionLines.replaceChildren(...lines.map(l => { const d = document.createElement('div'); d.textContent = l; return d; }));
+    this.orders.setMissions(lines);
   }
 
   toast(msg: string, ms = 3200) {
