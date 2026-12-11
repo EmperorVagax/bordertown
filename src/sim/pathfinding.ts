@@ -1,5 +1,5 @@
 import { TS, W, H, WORLD_W, WORLD_H } from '../config';
-import { isBlockedCell, isRoadCell, cellOf, cellCenter, type Layer } from '../world/map';
+import { isBlockedCell, isRoadCell, laneOk, cellOf, cellCenter, type Layer } from '../world/map';
 export type { Layer } from '../world/map';
 
 export interface Pt { x: number; y: number }
@@ -59,10 +59,16 @@ class MinHeap {
 
 /** With `roads`, a step off the paved road costs this many times a step on it, so drivers keep to the road. */
 export const OFF_ROAD_COST = 3;
-const stepCost = (x: number, y: number, roads: boolean) => (roads && !isRoadCell(x, y) ? OFF_ROAD_COST : 1);
+/** ... and a step along the wrong side of the road this many (right-hand traffic). Cheaper than the grass. */
+export const WRONG_LANE_COST = 2.2;
+const stepCost = (x: number, y: number, dx: number, dy: number, roads: boolean) =>
+  !roads ? 1 : !isRoadCell(x, y) ? OFF_ROAD_COST : laneOk(x, y, dx, dy) ? 1 : WRONG_LANE_COST;
 
-/** Grid A* (8-directional, no corner cutting). Returns cells start..goal or null. `roads`: prefer paved road. */
-export function astar(sx: number, sy: number, gx: number, gy: number, layer: Layer = 'foot', roads = false): [number, number][] | null {
+/**
+ * Grid A* (8-directional, no corner cutting). Returns cells start..goal or null. `roads`: prefer paved
+ * road, on its own side (on by default for vehicles).
+ */
+export function astar(sx: number, sy: number, gx: number, gy: number, layer: Layer = 'foot', roads = layer === 'vehicle'): [number, number][] | null {
   const isBlockedCell = (x: number, y: number) => blockedFor(x, y, layer);
   if (isBlockedCell(gx, gy) || isBlockedCell(sx, sy)) return null;
   const N = W * H;
@@ -92,29 +98,35 @@ export function astar(sx: number, sy: number, gx: number, gy: number, layer: Lay
       if (dx && dy && (isBlockedCell(cx + dx, cy) || isBlockedCell(cx, cy + dy))) continue;
       const ni = ny * W + nx;
       if (closed[ni]) continue;
-      const ng = g[cur] + cost * stepCost(nx, ny, roads);
+      const ng = g[cur] + cost * stepCost(nx, ny, dx, dy, roads);
       if (ng < g[ni]) { g[ni] = ng; came[ni] = cur; open.push([ng + h(nx, ny), ni]); }
     }
   }
   return null;
 }
 
-/** A straight line from a to b leaves the road only in cells of `allowed` (cell index y * W + x). */
-function offRoadWithin(a: Pt, b: Pt, allowed: Set<number>): boolean {
-  const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 8));
+/**
+ * A straight line from a to b keeps to the road, on its own side, except in cells of `allowed` (the
+ * cells the grid path itself crossed; cell index y * W + x).
+ */
+function keepsToLanes(a: Pt, b: Pt, allowed: Set<number>): boolean {
+  const vx = b.x - a.x, vy = b.y - a.y, len = Math.hypot(vx, vy);
+  const sx = Math.abs(vx) > 0.3 * len ? Math.sign(vx) : 0, sy = Math.abs(vy) > 0.3 * len ? Math.sign(vy) : 0;
+  const steps = Math.max(1, Math.ceil(len / 8));
   for (let i = 0; i <= steps; i++) {
-    const cx = cellOf(a.x + (b.x - a.x) * i / steps), cy = cellOf(a.y + (b.y - a.y) * i / steps);
-    if (!isRoadCell(cx, cy) && !allowed.has(cy * W + cx)) return false;
+    const cx = cellOf(a.x + vx * i / steps), cy = cellOf(a.y + vy * i / steps);
+    if (allowed.has(cy * W + cx)) continue;
+    if (!isRoadCell(cx, cy) || !laneOk(cx, cy, sx, sy)) return false;
   }
   return true;
 }
 
 /**
- * Path from (x,y) to (tx,ty) for a unit of radius r, smoothed with clearance. `roads`: keep to the paved
- * road where it can (vehicles of the game's own services), leaving it only for the last stretch; the
- * smoothing then never cuts a corner across the grass that the grid path kept to the road for.
+ * Path from (x,y) to (tx,ty) for a unit of radius r, smoothed with clearance. `roads` (on by default for
+ * vehicles): keep to the paved road, on the right-hand side, leaving it only for the last stretch; the
+ * smoothing then never cuts a corner across the grass or the other lane that the grid path kept off.
  */
-export function findPath(x: number, y: number, r: number, tx: number, ty: number, layer: Layer = 'foot', roads = false): Pt[] | null {
+export function findPath(x: number, y: number, r: number, tx: number, ty: number, layer: Layer = 'foot', roads = layer === 'vehicle'): Pt[] | null {
   const cells = astar(cellOf(x), cellOf(y), cellOf(tx), cellOf(ty), layer, roads);
   if (!cells) return null;
   if (cells.length === 1) return los(x, y, tx, ty, r, layer) ? [{ x: tx, y: ty }] : []; // a step within the same cell
@@ -128,8 +140,8 @@ export function findPath(x: number, y: number, r: number, tx: number, ty: number
     const shortcutOk = (j: number) => {
       if (!los(pts[i].x, pts[i].y, pts[j].x, pts[j].y, r, layer)) return false;
       if (!roads) return true;
-      // keep to the road: off it, only through the cells the grid path itself crossed
-      return offRoadWithin(pts[i], pts[j], new Set(cells.slice(i, j + 1).map(([cx, cy]) => cy * W + cx)));
+      // keep to the road and its own side of it: else only through the cells the grid path itself crossed
+      return keepsToLanes(pts[i], pts[j], new Set(cells.slice(i, j + 1).map(([cx, cy]) => cy * W + cx)));
     };
     while (j > i + 1 && !shortcutOk(j)) j--;
     out.push(pts[j]); i = j;

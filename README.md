@@ -55,6 +55,15 @@ slowly and builds speed, can't turn on the spot, and brakes gently ahead of corn
 destination. Stop makes it coast to a halt. Tuning lives in the template: `accel`, `brake`,
 `turnRate`, `startTime`, `seats`.
 
+**Traffic rules** (every vehicle: jeeps on a move order, migrants' cars, the cleanup van): vehicle paths
+keep to the paved road (off-road cells cost 3x) and to the right-hand lane (north in the east lane of the
+main road, south in the west lane, east in the town road's south lane, west in its north lane; the wrong
+lane costs 2.2x), and path smoothing never cuts a corner across the grass or the other lane. A moving
+vehicle brakes for any car or person in its lane ahead and waits behind them (a 30 px gap to a vehicle,
+6 px to a person) instead of driving through. People mostly step out of the way by themselves; an empty
+vehicle parked in the way for 8 s it squeezes past as before. Tuning: `YIELD` in `src/sim/units.ts`,
+`OFF_ROAD_COST` / `WRONG_LANE_COST` in `src/sim/pathfinding.ts`, lanes in `laneOk` (`src/world/map.ts`).
+
 ## Border checkpoint
 Travellers arrive from the north edge now and then, sometimes two close together, sometimes after a
 long quiet spell (6 to 28 s apart). They keep off the road and walk a **dirt footpath** beside it, which
@@ -250,11 +259,11 @@ stops near the spot. Two people in black get out and the rear doors swing open.
 - Up to **two crews** can be out at once; two crews never go for the same body or the same blood. The
   button reads **Crews out** while both are out.
 
-**Driving**: the van keeps to the paved road (off-road cells cost 3x in its pathfinding, and path smoothing
-never cuts a corner across the grass) and leaves it only for the last stretch. To reach the other side
-of the wall it uses the road gate, the only gap a vehicle fits through (the staff gate and footpath are
-one cell wide): it waits in the east lane (cars waiting for inspection use the west lane), raises the
-barrier if it is down, drives through, and lowers it again behind itself, both ways.
+**Driving**: like every vehicle (see *Traffic rules* under Units) the van keeps to the road and its own
+lane, leaving the road only for the last stretch. To reach the other side of the wall it uses the road
+gate, the only gap a vehicle fits through (the staff gate and footpath are one cell wide): going north
+it waits in the east lane, coming back south in the west lane behind any cars waiting for inspection.
+It raises the barrier if it is down, drives through, and lowers it again behind itself, both ways.
 
 Tuning lives in `CLEANUP` (sight, range, parking distance, lift / load / sweep times, crews at once).
 Blood is shared data (`src/combat/blood.ts`): combat adds it, the crew removes it, CombatLayer draws it.
