@@ -14,7 +14,7 @@ interface Touch { x: number; y: number; sx: number; sy: number }
  *   select mode: tap unit = toggle; one-finger drag = box (adds); ground taps do nothing
  *   two fingers: pinch zoom + pan (any mode)
  * Mouse (secondary): left click/drag = select/box, right click = move (on a vehicle: get in, on an enemy: attack),
- *   E = get out, wheel = zoom, middle-drag / WASD / arrows = pan.
+ *   E = get out, R = rifle up / sling, wheel = zoom, middle-drag / WASD / arrows = pan.
  */
 export class Controls {
   box: Box | null = null;
@@ -33,7 +33,7 @@ export class Controls {
     private onMove: (wx: number, wy: number) => void, dpr: number,
     private onBoard: (vehicle: Unit) => void = () => {}, private onExit: () => void = () => {},
     private combat: Combat | null = null, private onAttack: (target: Unit) => void = () => {},
-    private onStop: () => void = () => {},
+    private onStop: () => void = () => {}, private onReady: () => void = () => {},
   ) {
     this.dpr = dpr;
     const input = scene.input;
@@ -53,6 +53,7 @@ export class Controls {
       if (k === 'escape') this.clear();
       if (k === 'x') this.stop();
       if (k === 'e') this.onExit();
+      if (k === 'r') this.onReady();
       this.keys.add(k);
     });
     window.addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase()));
@@ -61,6 +62,7 @@ export class Controls {
     hud.onClear = () => this.clear();
     hud.onStop = () => this.stop();
     hud.onExit = () => this.onExit();
+    hud.onReady = () => this.onReady();
     hud.onMinimap = (wx, wy) => this.view.centerOn(wx, wy);
   }
 

@@ -10,13 +10,15 @@
  * until the target is dead or the order is cancelled; then the weapon is slung again.
  * `updateCombat` returns what happened (shots) so the renderer can draw tracers, blood, etc.
  */
-import { findPath, freeCellsNear, type Pt } from '../sim/pathfinding';
+import { canStand, findPath, type Pt } from '../sim/pathfinding';
+import { TS } from '../config';
 import { cellCenter } from '../world/map';
 import { TYPES } from '../sim/templates';
 import type { Unit } from '../sim/units';
 import { WEAPONS, weaponOf, type WeaponDef, type WeaponId } from './weapons';
 import { applyDamage, isAlive, rollDamage } from './health';
 import { areHostile } from './factions';
+import { hasLineOfFire } from './lineOfFire';
 
 export interface Arms {
   weapon: WeaponId;
@@ -24,7 +26,9 @@ export interface Arms {
   raise: number;         // 0 = slung on the back, 1 = raised to the shoulder
   aim: number;           // 0..1 progress of the current aim (cone fully closed at 1)
   cooldown: number;      // s left before the next aim can start
-  repath: number;        // s until the path to a target out of range is recomputed
+  repath: number;        // s until the path to a firing spot is recomputed
+  ready: boolean;        // player's choice: carry the weapon raised even when not attacking (walks slower)
+  blocked: number;       // s the target has been in range but hidden behind cover
 }
 
 export interface Combat { arms: Map<number, Arms> }
@@ -39,6 +43,8 @@ export interface ShotEvent {
 /** Facing must be within this many radians of the target before the aim can progress. */
 export const FACING_TOLERANCE = 0.12;
 const REPATH_EVERY = 1;
+/** s to wait for cover that moved into the way (a passing vehicle) before repositioning. */
+export const BLOCKED_GRACE = 0.6;
 
 export function createCombat(units: Unit[]): Combat {
   const c: Combat = { arms: new Map() };
@@ -51,7 +57,7 @@ export function syncArms(c: Combat, units: Unit[]) {
   for (const u of units) {
     if (c.arms.has(u.id)) continue;
     const w = weaponOf(u.type);
-    if (w) c.arms.set(u.id, { weapon: w.id as WeaponId, target: null, raise: 0, aim: 0, cooldown: 0, repath: 0 });
+    if (w) c.arms.set(u.id, { weapon: w.id as WeaponId, target: null, raise: 0, aim: 0, cooldown: 0, repath: 0, ready: false, blocked: 0 });
   }
   if (c.arms.size) { const live = new Set(units.map(u => u.id)); for (const id of c.arms.keys()) if (!live.has(id)) c.arms.delete(id); }
 }
@@ -74,6 +80,20 @@ export function orderAttack(c: Combat, list: Unit[], target: Unit): number {
     n++;
   }
   return n;
+}
+
+/** Rifle up / sling it: armed units in `list` walk with the weapon raised (on) or slung (off). */
+export function setReady(c: Combat, list: Unit[], on: boolean): number {
+  let n = 0;
+  for (const u of list) { const a = c.arms.get(u.id); if (a && u.vehicle === null) { a.ready = on; n++; } }
+  return n;
+}
+
+/** Ready state of the armed units in `list`: none armed, all ready, or not (some slung). */
+export function readyState(c: Combat, list: Unit[]): 'none' | 'ready' | 'slung' {
+  const arms = list.filter(u => u.vehicle === null).map(u => c.arms.get(u.id)).filter((a): a is Arms => !!a);
+  if (!arms.length) return 'none';
+  return arms.every(a => a.ready) ? 'ready' : 'slung';
 }
 
 /** Stop attacking (on a move or stop order). The weapon is slung again over the next moments. */
@@ -116,20 +136,33 @@ export function muzzle(u: Unit, a: Arms): Pt {
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** Can `u` shoot `t` from (x, y)? Only solid cover counts; the shooter and target never block. */
+export const clearShot = (u: Unit, t: Unit, units: Unit[], from: Pt = u) => hasLineOfFire(from, t, units, [u.id, t.id]);
+
 /**
- * A path to a spot from which `t` is comfortably in range: on the straight line from the target
- * back toward the shooter (so it walks the short way, e.g. up to the wall rather than round
- * through the gate), nudged to the nearest open ground. Falls back to walking at the target.
+ * A path to a firing spot: open ground within range of `t` with a clear line of fire to it,
+ * preferring spots close to the shooter and close to the straight line toward the target (so it
+ * walks the short way, e.g. up to the wall rather than round through the gate). Falls back to
+ * walking at the target when no such spot is found nearby.
  */
-export function approachPath(u: Unit, t: Unit, range: number): Pt[] {
-  const d = Math.hypot(u.x - t.x, u.y - t.y) || 1;
-  const k = (range * 0.8) / d;
-  const px = t.x + (u.x - t.x) * k, py = t.y + (u.y - t.y) * k;
-  for (const [cx, cy] of freeCellsNear(px, py, 8)) {
+export function approachPath(u: Unit, t: Unit, range: number, units: Unit[] = []): Pt[] {
+  const reach = range * 0.85;
+  const cand: { x: number; y: number; score: number }[] = [];
+  const n = Math.ceil(reach / TS);
+  const tcx = Math.floor(t.x / TS), tcy = Math.floor(t.y / TS);
+  for (let cy = tcy - n; cy <= tcy + n; cy++) for (let cx = tcx - n; cx <= tcx + n; cx++) {
     const x = cellCenter(cx), y = cellCenter(cy);
-    if (Math.hypot(x - t.x, y - t.y) > range * 0.95) continue;
-    const path = findPath(u.x, u.y, u.r, x, y);
+    const dt = Math.hypot(x - t.x, y - t.y);
+    if (dt > reach || dt < TS * 1.5 || !canStand(x, y, u.r)) continue;
+    cand.push({ x, y, score: Math.hypot(x - u.x, y - u.y) });
+  }
+  cand.sort((a, b) => a.score - b.score);
+  let tries = 0;
+  for (const c of cand) {
+    if (!clearShot(u, t, units, c)) continue;
+    const path = findPath(u.x, u.y, u.r, c.x, c.y);
     if (path) return path;
+    if (++tries > 12) break;
   }
   return findPath(u.x, u.y, u.r, t.x, t.y) ?? [];
 }
@@ -161,19 +194,31 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
     const u = byId.get(id);
     if (!u) continue;
     const w = weaponDef(a);
-    const lower = () => { a.aim = 0; a.raise = Math.max(0, a.raise - dt / w.readyTime); };
+    const base = TYPES[u.type].speed;
+    if (u.vehicle !== null) a.ready = false;
+    const raiseTo = (goal: number) => {
+      a.raise = goal > a.raise ? Math.min(goal, a.raise + dt / w.readyTime) : Math.max(goal, a.raise - dt / w.readyTime);
+    };
+    // walking with the weapon up is slower
+    u.speed = base * (a.raise > 0.5 ? w.readyWalkSpeed : 1);
+    const lower = () => { a.aim = 0; a.blocked = 0; raiseTo(a.ready ? 1 : 0); };
     a.cooldown = Math.max(0, a.cooldown - dt);
     const t = a.target === null ? undefined : byId.get(a.target);
     if (!t || !isAlive(u) || u.vehicle !== null || !canAttack(c, u, t)) { a.target = null; lower(); continue; }
 
     const dx = t.x - u.x, dy = t.y - u.y, dist = Math.hypot(dx, dy);
-    if (dist > w.range) {                              // walk closer, weapon slung
-      lower();
+    const clear = dist <= w.range && clearShot(u, t, units);
+    if (!clear) {
+      // out of range, or something solid in the way: go to a firing spot (weapon slung unless ready)
+      a.aim = 0;
+      if (dist <= w.range) { a.blocked += dt; raiseTo(1); } else { a.blocked = 0; raiseTo(a.ready ? 1 : 0); }
+      if (dist <= w.range && a.blocked < BLOCKED_GRACE && !u.path.length) continue; // a jeep driving past: wait a moment
       a.repath -= dt;
-      if (a.repath <= 0 || !u.path.length) { u.path = approachPath(u, t, w.range); u.bestD = Infinity; u.noProg = 0; a.repath = REPATH_EVERY; }
+      if (a.repath <= 0 || !u.path.length) { u.path = approachPath(u, t, w.range, units); u.bestD = Infinity; u.noProg = 0; a.repath = REPATH_EVERY; }
       continue;
     }
-    if (u.path.length) { u.path = []; }                // in range: stand and shoot
+    a.blocked = 0;
+    if (u.path.length) { u.path = []; }                // in range with a clear shot: stand and shoot
     const want = wrap(Math.atan2(dy, dx) - u.heading);
     const turn = TYPES[u.type].turnRate * dt;
     u.heading = wrap(u.heading + Math.max(-turn, Math.min(turn, want)));

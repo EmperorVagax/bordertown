@@ -31,6 +31,7 @@
   #selinfo .warn{color:#ffcf6a}
   #ctxbar button[hidden]{display:none}
   #ctxbar button{background:rgba(70,62,30,.92);border-color:rgba(255,226,122,.6)}
+  #ctxbar button.active{background:#ffe27a;color:#2a2208;border-color:#fff}
   @media (max-height:480px){ #mini{width:150px;height:94px} }
   @media (max-width:560px){ #mini{width:140px;height:88px} #bar button, #ctxbar button{min-width:52px;min-height:52px;padding:4px 8px} #ctxbar{bottom:calc(88px + var(--sab))} }
   /* portrait phones: the button bar needs the full width, so the minimap sits above it on the right */
@@ -48,6 +49,7 @@
   <button id="btn-stop"><span class="ic">■</span>Stop</button>
 </div>
 <div class="panel" id="ctxbar" hidden>
+  <button id="btn-ready" hidden title="Walk with the rifle raised, or sling it again (R)"><span class="ic">⤒</span>Rifle up</button>
   <button id="btn-exit" hidden title="Crew gets out (E)"><span class="ic">⇩</span>Get out</button>
 </div>
 <canvas class="panel" id="mini" width="192" height="120"></canvas>

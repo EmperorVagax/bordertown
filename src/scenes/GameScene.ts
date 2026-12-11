@@ -7,7 +7,7 @@ import { createCheckpoint, updateCheckpoint, checkProgress, type Checkpoint } fr
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
 import { Hud } from '../ui/hud';
-import { createCombat, orderAttack, cancelAttack, updateCombat } from '../combat/combat';
+import { createCombat, orderAttack, cancelAttack, updateCombat, setReady, readyState } from '../combat/combat';
 import { weaponOf } from '../combat/weapons';
 import { CombatLayer } from './CombatLayer';
 
@@ -64,7 +64,7 @@ export class GameScene extends Phaser.Scene {
 
     this.hud = new Hud(terrain);
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
-      v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)));
+      v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)), () => this.toggleReady());
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id));
     this.scale.on('resize', (s: Phaser.Structs.Size) => this.view.resize(s.width, s.height));
 
@@ -123,6 +123,14 @@ export class GameScene extends Phaser.Scene {
     if (moved.length) this.markers.push({ x: wx, y: wy, t: 0 });
     const empty = sel.filter(u => isVehicle(u) && !u.crew.length);
     if (empty.length) this.hud.toast(`${TYPES[empty[0].type].name} needs a driver: select a ranger and tap the ${TYPES[empty[0].type].name.toLowerCase()} to get in.`);
+  }
+
+  /** Rifle up / sling for the selected armed units (all go up unless every one is already up). */
+  private toggleReady() {
+    const sel = this.units.filter(u => u.selected);
+    const st = readyState(this.combat, sel);
+    if (st === 'none') { this.hud.toast('Select rangers on foot to raise or sling their rifles.'); return; }
+    setReady(this.combat, sel, st !== 'ready');
   }
 
   private attack(target: Unit) {
@@ -283,6 +291,6 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.hudTimer -= dt;
-    if (this.hudTimer <= 0) { this.hudTimer = 0.08; this.hud.render(this.units, v); }
+    if (this.hudTimer <= 0) { this.hudTimer = 0.08; this.hud.render(this.units, v, readyState(this.combat, this.units.filter(u => u.selected))); }
   }
 }

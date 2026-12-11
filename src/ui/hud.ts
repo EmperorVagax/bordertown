@@ -8,13 +8,14 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 /** DOM overlay: action buttons, selection readout, minimap, hints. */
 export class Hud {
   selectMode = false;
-  onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {};
+  onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {}; onReady = () => {};
   onMinimap = (_wx: number, _wy: number) => {};
   private mini = $<HTMLCanvasElement>('mini');
   private mctx = this.mini.getContext('2d')!;
   private info = $('selinfo');
   private modeBtn = $<HTMLButtonElement>('btn-mode');
   private exitBtn = $<HTMLButtonElement>('btn-exit');
+  private readyBtn = $<HTMLButtonElement>('btn-ready');
   private ctxBar = $('ctxbar'); // contextual actions, shown above the main bar when they apply
   private toastEl = $('toast');
   private toastTimer = 0;
@@ -26,6 +27,7 @@ export class Hud {
     $('btn-clear').addEventListener('click', () => this.onClear());
     $('btn-stop').addEventListener('click', () => this.onStop());
     this.exitBtn.addEventListener('click', () => this.onExit());
+    this.readyBtn.addEventListener('click', () => this.onReady());
     let dragging = false;
     const move = (e: PointerEvent) => {
       const r = this.mini.getBoundingClientRect();
@@ -52,7 +54,8 @@ export class Hud {
     this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), ms);
   }
 
-  render(units: Unit[], view: View) {
+  /** `ready`: whether the selection has armed units on foot, and whether their weapons are up. */
+  render(units: Unit[], view: View, ready: 'none' | 'ready' | 'slung' = 'none') {
     const sel = units.filter(u => u.selected);
     let html: string;
     if (!sel.length) html = 'No units selected';
@@ -72,7 +75,16 @@ export class Hud {
       }
     }
     const canExit = sel.some(u => isVehicle(u) && u.crew.length > 0);
-    if (this.exitBtn.hidden === canExit) { this.exitBtn.hidden = !canExit; this.ctxBar.hidden = !canExit; }
+    const canReady = ready !== 'none';
+    if (this.exitBtn.hidden === canExit) this.exitBtn.hidden = !canExit;
+    if (this.readyBtn.hidden === canReady) this.readyBtn.hidden = !canReady;
+    if (this.ctxBar.hidden === (canExit || canReady)) this.ctxBar.hidden = !(canExit || canReady);
+    const label = ready === 'ready' ? 'Sling' : 'Rifle up';
+    if (canReady && this.readyBtn.dataset.state !== ready) {
+      this.readyBtn.dataset.state = ready;
+      this.readyBtn.innerHTML = `<span class="ic">${ready === 'ready' ? '⤓' : '⤒'}</span>${label}`;
+      this.readyBtn.classList.toggle('active', ready === 'ready');
+    }
     if (html !== this.lastInfo) { this.info.innerHTML = html; this.lastInfo = html; }
 
     const m = this.mctx, w = this.mini.width, h = this.mini.height, sx = w / WORLD_W, sy = h / WORLD_H;
