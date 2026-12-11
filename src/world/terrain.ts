@@ -1,6 +1,6 @@
 import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y, STAFF_X, STAFF_PATH_Y0, STAFF_PATH_Y1, HUT_X, HUT_Y, HUT_W, HUT_H } from '../config';
 import { world } from './map';
-import { PRISON_LAYOUT } from '../prison/prison';
+import { PRISON_LAYOUT, cellWidth, bunkRect, bucketSpot } from '../prison/prison';
 import { VAN } from '../cleanup/van';
 
 /** Pre-renders the whole map to a canvas (world units * scale pixels). */
@@ -152,25 +152,29 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
 
 /**
  * The prison without its roof: concrete floor, thick outer walls with a doorway in the north wall, a
- * corridor along the north side and a row of cells, each with a bunk and a bucket. The barred cell
- * doors are drawn live (they slide open and shut), so here there is only the gap for them.
+ * corridor along the north side and a row of cell slots, each with a bunk, a pillow, a blanket and a
+ * bucket. The barred cell doors are drawn live (they slide open and shut), and so is the wall that
+ * closes off a slot not yet built, so here there is only the gap for the doors.
  */
 function drawPrison(g: CanvasRenderingContext2D) {
   const L = PRISON_LAYOUT, px = L.x * TS, py = L.y * TS, w = L.w * TS, h = L.h * TS, t = 5;
-  const cellTop = py + TS;
+  const cellTop = py + TS, cw = cellWidth(L);
   g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(px + 5, py + 6, w, h);
   g.fillStyle = '#a7a59d'; g.fillRect(px, py, w, h);                     // corridor floor
   g.fillStyle = '#8f8d86'; g.fillRect(px, cellTop, w, h - TS);           // cell floors, a shade darker
   g.strokeStyle = 'rgba(0,0,0,.08)'; g.lineWidth = 1;
   for (let x = px + 8; x < px + w; x += 8) { g.beginPath(); g.moveTo(x, py + t); g.lineTo(x, py + h - t); g.stroke(); }
-  for (let i = 0; i < L.cells; i++) {                                     // bunk and bucket in each cell
-    const cx = px + i * TS;
-    g.fillStyle = '#6b5a44'; g.fillRect(cx + 4, py + h - t - 22, 9, 20);
-    g.fillStyle = '#c9c2b0'; g.fillRect(cx + 5, py + h - t - 21, 7, 6);
-    g.fillStyle = '#55595c'; g.beginPath(); g.arc(cx + TS - 9, py + h - t - 6, 3, 0, 7); g.fill();
+  for (let i = 0; i < L.maxCells; i++) {                                  // bunk with pillow and blanket, bucket
+    const b = bunkRect(i, L), k = bucketSpot(i, L);
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(b.x0 + 1.5, b.y0 + 2, b.x1 - b.x0, b.y1 - b.y0);
+    g.fillStyle = '#6b5a44'; g.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+    g.fillStyle = '#5d6b55'; g.fillRect(b.x0 + 1, b.y0 + 11, b.x1 - b.x0 - 2, b.y1 - b.y0 - 12);
+    g.fillStyle = '#c9c2b0'; g.fillRect(b.x0 + 2, b.y0 + 2, b.x1 - b.x0 - 4, 7);
+    g.fillStyle = '#55595c'; g.beginPath(); g.arc(k.x, k.y, 3.5, 0, 7); g.fill();
+    g.fillStyle = '#3a3d40'; g.beginPath(); g.arc(k.x, k.y, 2.2, 0, 7); g.fill();
   }
   g.fillStyle = '#5b5e61';                                                // walls between the cells
-  for (let i = 1; i < L.cells; i++) g.fillRect(px + i * TS - 2, cellTop, 4, h - TS);
+  for (let i = 1; i < L.maxCells; i++) g.fillRect(px + i * cw - 2, cellTop, 4, h - TS);
   g.fillStyle = '#3e4144';                                                // the bar rail each door slides along
   g.fillRect(px, cellTop - 1.5, w, 3);
   g.fillStyle = '#6c7073';                                                // outer walls, doorway in the north wall

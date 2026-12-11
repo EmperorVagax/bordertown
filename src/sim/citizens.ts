@@ -13,7 +13,7 @@ const WANDER_RADIUS = 5 * TS; // how far one stroll goes, at most (px)
 const IDLE_MIN = 2, IDLE_MAX = 6; // seconds standing around between strolls
 
 /** Where the citizens start (cell coordinates): along the town's streets, clear of buildings. */
-export const CITIZEN_SPAWNS: [number, number][] = [[18, 29], [30, 28], [32, 33], [43, 30], [19, 34], [45, 34]];
+export const CITIZEN_SPAWNS: [number, number][] = [[18, 30], [30, 28], [32, 33], [43, 30], [19, 34], [45, 34]];
 
 /** Inside the town, at least `margin` px from its edge. */
 export const inTown = (x: number, y: number, margin = 0) =>

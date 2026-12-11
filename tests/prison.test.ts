@@ -10,7 +10,11 @@ import { createCombat, updateCombat, canAttack, cancelAttack, type Combat } from
 import { applySubdual } from '../src/combat/subdual';
 import { canStand } from '../src/sim/pathfinding';
 import { isBlockedCell, world } from '../src/world/map';
-import { createPrison, PRISON_LAYOUT as L, doorOutside, cellSpot, freeCell, isFull } from '../src/prison/prison';
+import { createPrison, PRISON_LAYOUT as L, doorOutside, cellSpot, cellRect, bunkRect, slotAt, cellAt, freeCell, isFull } from '../src/prison/prison';
+import { buildCell, buildBlocked, CELL_COST } from '../src/prison/build';
+import { createLife, updateLife, activityOf, LIFE, type Activity } from '../src/prison/life';
+import { createEconomy, transact } from '../src/economy/economy';
+import { createIdle, updateIdle, idleRun } from '../src/idle/idle';
 import { createDetention, updateDetention, assignJobs, isDetainable, orderDetain, orderDeport, jobFor, DEPORT_SPOT, type Detention } from '../src/prison/detention';
 
 const DT = 1 / 60;
@@ -38,17 +42,24 @@ function knockOut(c: Combat, u: Unit) {
 }
 
 describe('prison building', () => {
-  it('is a solid, roofless town building with open ground at its door and four cells', () => {
+  it('is a solid, roofless town building with open ground at its door, two cells built and room for five', () => {
     const b = world.buildings.find(x => x.label === 'Prison')!;
     expect(b.roofless).toBe(true);
     for (let y = L.y; y < L.y + L.h; y++) for (let x = L.x; x < L.x + L.w; x++) expect(isBlockedCell(x, y)).toBe(true);
     const d = doorOutside();
     expect(canStand(d.x, d.y, 9)).toBe(true);
     const p = createPrison();
-    expect(p.cells.length).toBe(4);
-    const spots = p.cells.map(c => cellSpot(c.index));
-    expect(new Set(spots.map(s => s.x)).size).toBe(4);
+    expect(p.cells.length).toBe(2);
+    expect(L.maxCells).toBe(5);
+    const spots = Array.from({ length: L.maxCells }, (_, i) => cellSpot(i));
+    expect(new Set(spots.map(s => s.x)).size).toBe(5);
     for (const s of spots) { expect(s.y).toBeGreaterThan((L.y + 1) * 32); expect(s.y).toBeLessThan((L.y + L.h) * 32); }
+    for (let i = 0; i < L.maxCells; i++) { // every cell has room to pace beside its bunk
+      const r = cellRect(i), b = bunkRect(i);
+      expect(r.x1 - b.x1).toBeGreaterThanOrEqual(2 * 9 + 8);
+      expect(r.y1 - r.y0).toBeGreaterThanOrEqual(80);
+      expect(slotAt(L, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)).toBe(i);
+    }
   });
 });
 
@@ -107,10 +118,10 @@ describe('detainment', () => {
     expect(units.some(u => u.busy)).toBe(false);
     expect([soldier.x, soldier.y]).toEqual([x, y]);
     // a cell frees up: now someone comes for them
-    det.prison.cells[2].occupant = null;
+    det.prison.cells[1].occupant = null;
     updateDetention(det, combat, units, DT);
     expect(det.jobs.length).toBe(1);
-    expect(det.jobs[0].cell).toBe(2);
+    expect(det.jobs[0].cell).toBe(1);
   });
 
   it('one cell per prisoner: two knocked out, two cells reserved, two escorts', () => {
@@ -123,7 +134,7 @@ describe('detainment', () => {
     expect(det.jobs.length).toBe(2);
     expect(new Set(det.jobs.map(j => j.cell)).size).toBe(2);
     expect(new Set(det.jobs.map(j => j.escort)).size).toBe(2);
-    expect(freeCell(det.prison)!.index).toBe(2);
+    expect(freeCell(det.prison)).toBeUndefined(); // both starting cells spoken for
   });
 
   it('townsfolk and travellers who are not enemies are never taken in', () => {
@@ -325,5 +336,83 @@ describe('staff gate look', () => {
     const tr = units.find(u => u.role === 'inspector')!; tr.x = cx; tr.y = cy - TS;
     for (let t = 0; t < 1; t += DT) updateStaffGate(g, units, DT);
     expect(g.open).toBe(false); expect(g.k).toBe(0);
+  });
+});
+
+describe('building cells', () => {
+  it('costs $50 a cell, needs the money, and stops at five', () => {
+    const p = createPrison(), eco = createEconomy(0);
+    expect(buildBlocked(p, eco)).toMatch(/money/);
+    expect(buildCell(p, eco)).toMatch(/money/);
+    expect(p.cells.length).toBe(2);
+    transact(eco, 500, 'adjustment');
+    for (let n = 3; n <= 5; n++) { expect(buildCell(p, eco)).toBeNull(); expect(p.cells.length).toBe(n); expect(p.cells[n - 1].index).toBe(n - 1); }
+    expect(eco.funds).toBe(500 - 3 * CELL_COST);
+    expect(eco.ledger[eco.ledger.length - 1].reason).toBe('construction');
+    expect(buildBlocked(p, eco)).toMatch(/All 5/);
+    expect(buildCell(p, eco)).not.toBeNull();
+    expect(eco.funds).toBe(500 - 3 * CELL_COST);
+  });
+
+  it('a new cell takes the next prisoner when the first two are full, and taps find them there', () => {
+    const { units, combat, det } = setup();
+    for (const c of det.prison.cells) c.occupant = 900 + c.index;
+    const eco = createEconomy(CELL_COST);
+    expect(buildCell(det.prison, eco)).toBeNull();
+    const soldier = units.find(u => u.type === 'soldier')!;
+    knockOut(combat, soldier);
+    for (let t = 0; t < 240 && soldier.captive !== 'jailed'; t += DT) { updateDetention(det, combat, units, DT); updateUnits(units, DT); }
+    expect(soldier.captive).toBe('jailed');
+    expect(det.prison.cells[2].occupant).toBe(soldier.id);
+    expect(cellAt(det.prison, soldier.x, soldier.y)?.index).toBe(2);
+  });
+});
+
+describe('life in a cell', () => {
+  /** A prisoner already locked in cell `i`, as detention leaves them. */
+  function lockUp(i: number) {
+    const { units, combat, det } = setup();
+    while (det.prison.cells.length <= i) det.prison.cells.push({ index: det.prison.cells.length, occupant: null, reserved: null, door: 0, doorOpen: false });
+    const u = units.find(x => x.type === 'soldier')!;
+    knockOut(combat, u);
+    const s = cellSpot(i); u.x = s.x; u.y = s.y; u.captive = 'jailed'; u.scripted = true;
+    det.prison.cells[i].occupant = u.id;
+    return { units, combat, det, u };
+  }
+
+  it('paces, sits, sleeps on the bunk and smokes, and never leaves the cell', () => {
+    const { units, combat, det, u } = lockUp(1);
+    const life = createLife(), idle = createIdle(), rnd = lcg(11), r = cellRect(1);
+    const seen = new Set<Activity>();
+    let slept = false, smoked = false;
+    for (let t = 0; t < 900; t += DT) {
+      updateLife(life, det, units, idle, DT, rnd);
+      updateIdle(idle, units, combat, DT, rnd);
+      const a = activityOf(life, u.id)!;
+      seen.add(a);
+      expect(u.x).toBeGreaterThanOrEqual(r.x0); expect(u.x).toBeLessThanOrEqual(r.x1);
+      expect(u.y).toBeGreaterThanOrEqual(r.y0); expect(u.y).toBeLessThanOrEqual(r.y1);
+      if (u.pose === 'lie') { slept = true; expect(a).toBe('sleep'); }
+      if (idleRun(idle, u.id)?.def.id === 'smoke') smoked = true; // the scheduler does not cancel it, though they count as subdued
+    }
+    for (const a of ['walk', 'sit', 'sleep', 'smoke', 'look'] as Activity[]) expect(seen.has(a)).toBe(true);
+    expect(slept && smoked).toBe(true);
+    expect(LIFE.walkSpeed).toBeLessThan(30);
+  });
+
+  it('a guard coming for them stops it at once: on their feet, cigarette gone, the job leads them out', () => {
+    const { units, combat, det, u } = lockUp(0);
+    const life = createLife(), idle = createIdle(), rnd = lcg(5);
+    for (let t = 0; t < 600 && !(u.pose || idleRun(idle, u.id)); t += DT) updateLife(life, det, units, idle, DT, rnd);
+    expect(!!u.pose || !!idleRun(idle, u.id)).toBe(true);
+    expect(orderDeport(det, combat, units, u)).toBeNull();
+    updateLife(life, det, units, idle, DT, rnd);
+    expect(u.pose).toBeUndefined();
+    expect(idleRun(idle, u.id)).toBeNull();
+    expect(activityOf(life, u.id)).toBeUndefined();
+    for (let t = 0; t < 120 && jobFor(det, u.id); t += DT) { updateDetention(det, combat, units, DT); updateLife(life, det, units, idle, DT, rnd); updateUnits(units, DT); }
+    expect(jobFor(det, u.id)).toBeUndefined();
+    expect(u.captive).toBeUndefined();
+    expect(det.prison.cells[0].occupant).toBeNull();
   });
 });

@@ -36,6 +36,7 @@ export interface Unit {
   captive?: 'cuffed' | 'jailed'; // taken prisoner: led away in cuffs, then locked in a cell
   busy?: 'escort';         // on a job of its own (taking a prisoner in): can't be selected or ordered
   scripted?: boolean;      // moved by a script (inside the prison), not by paths; left out of crowd pushing
+  pose?: 'sit' | 'lie';    // drawn sitting (a little lower) or lying down, e.g. a prisoner on their bunk
   face?: number;           // heading to turn to once it arrives (set by a facing drag); cleared when reached
   faction?: Faction;       // overrides the type's side (e.g. a traveller who makes a run for it)
 }
