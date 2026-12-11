@@ -75,7 +75,7 @@ export function createUnits(rnd: () => number = Math.random, rangers = STARTING_
 }
 
 /** Combat test: one Union soldier standing still across the border (west of the checkpoint), facing the town. */
-export const SOLDIER_SPAWNS: [number, number][] = [[24, 12]];
+export const SOLDIER_SPAWNS: [number, number][] = [[24, 13]];
 /** Two border guards posted by the checkpoint, on our side of the wall beside the footpath. */
 export const GUARD_SPAWNS: [number, number][] = [[27, 21], [28, 21]];
 

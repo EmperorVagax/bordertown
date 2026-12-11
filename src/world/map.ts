@@ -1,5 +1,6 @@
-import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y, STAFF_X, HUT_X, HUT_Y, HUT_W, HUT_H, HQ, SLIDE_Y } from '../config';
+import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y, STAFF_X, HUT_X, HUT_Y, HUT_W, HUT_H, HQ, SLIDE_Y, PEN } from '../config';
 import { PRISON_LAYOUT as PL } from '../prison/prison';
+import { penBounds, penFenceCells } from '../sim/queuePen';
 
 /**
  * `label` names the building; only those with `showLabel` (Ranger HQ) print it on the map. A `ruin` is a
@@ -13,6 +14,7 @@ export function buildWorld(): World {
   const blocked = new Uint8Array(W * H);
   const buildings: Building[] = [];
   const trees: Tree[] = [];
+  const pen = penBounds(PEN);
   let seed = 1337;
   const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 
@@ -49,9 +51,11 @@ export function buildWorld(): World {
     const x = (rnd() * W) | 0, y = (rnd() * (WALL_Y0 - 2)) | 0;
     if (x >= 27 && x <= 36) continue;
     if (blocked[y * W + x]) continue;
+    if (x >= pen.x0 && x <= pen.x1 && y >= pen.y0 && y <= pen.y1) { rnd(); rnd(); continue; } // keep the queue pen clear
     blocked[y * W + x] = 1;
     trees.push({ x, y, r: 10 + rnd() * 6, rock: rnd() < 0.35 });
   }
+  for (const [x, y] of penFenceCells(PEN)) setBlocked(x, y, 1, 1); // the queue pen's fences
   for (let i = 0; i < 25; i++) {
     const x = (rnd() * W) | 0, y = 36 + ((rnd() * 4) | 0);
     if (x >= 28 && x <= 35) continue;
