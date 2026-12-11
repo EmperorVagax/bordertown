@@ -19,6 +19,7 @@ import { WEAPONS, weaponOf, type WeaponDef, type WeaponId } from './weapons';
 import { applyDamage, isAlive, rollDamage } from './health';
 import { areHostile } from './factions';
 import { hasLineOfFire } from './lineOfFire';
+import { STANCES, DEFAULT_STANCE, SCAN_EVERY, type StanceId } from './stances';
 
 export interface Arms {
   weapon: WeaponId;
@@ -29,6 +30,9 @@ export interface Arms {
   repath: number;        // s until the path to a firing spot is recomputed
   ready: boolean;        // player's choice: carry the weapon raised even when not attacking (walks slower)
   blocked: number;       // s the target has been in range but hidden behind cover
+  stance: StanceId;      // what it does on its own when idle or shot at (see stances.ts)
+  scan: number;          // s until the next look around for enemies (aggressive stances)
+  auto: boolean;         // the current target was picked by the stance, not ordered by the player
 }
 
 export interface Combat { arms: Map<number, Arms> }
@@ -57,7 +61,7 @@ export function syncArms(c: Combat, units: Unit[]) {
   for (const u of units) {
     if (c.arms.has(u.id)) continue;
     const w = weaponOf(u.type);
-    if (w) c.arms.set(u.id, { weapon: w.id as WeaponId, target: null, raise: 0, aim: 0, cooldown: 0, repath: 0, ready: false, blocked: 0 });
+    if (w) c.arms.set(u.id, { weapon: w.id as WeaponId, target: null, raise: 0, aim: 0, cooldown: 0, repath: 0, ready: false, blocked: 0, stance: DEFAULT_STANCE, scan: 0, auto: false });
   }
   if (c.arms.size) { const live = new Set(units.map(u => u.id)); for (const id of c.arms.keys()) if (!live.has(id)) c.arms.delete(id); }
 }
@@ -76,6 +80,7 @@ export function orderAttack(c: Combat, list: Unit[], target: Unit): number {
     if (!canAttack(c, u, target)) continue;
     const a = c.arms.get(u.id)!;
     if (a.target !== target.id) { a.target = target.id; a.aim = 0; }
+    a.auto = false;
     a.repath = 0; u.path = []; u.boarding = null;
     n++;
   }
@@ -87,6 +92,30 @@ export function setReady(c: Combat, list: Unit[], on: boolean): number {
   let n = 0;
   for (const u of list) { const a = c.arms.get(u.id); if (a && u.vehicle === null) { a.ready = on; n++; } }
   return n;
+}
+
+/** Set the stance of the armed units in `list`. */
+export function setStance(c: Combat, list: Unit[], stance: StanceId): number {
+  let n = 0;
+  for (const u of list) { const a = c.arms.get(u.id); if (a) { a.stance = stance; a.scan = 0; n++; } }
+  return n;
+}
+
+/** The common stance of the armed units in `list`, 'mixed' if they differ, null if none are armed. */
+export function stanceOf(c: Combat, list: Unit[]): StanceId | 'mixed' | null {
+  const set = new Set(list.map(u => c.arms.get(u.id)?.stance).filter((s): s is StanceId => !!s));
+  return set.size === 0 ? null : set.size === 1 ? [...set][0] : 'mixed';
+}
+
+/**
+ * `victim` was shot at by `attacker`. If its stance fights back and it has nothing else to do, it
+ * engages the shooter. (Return fire is wired here; nothing shoots at the rangers yet.)
+ */
+export function notifyAttacked(c: Combat, victim: Unit, attacker: Unit) {
+  const a = c.arms.get(victim.id);
+  if (!a || a.target !== null || !STANCES[a.stance].retaliate) return;
+  if (!canAttack(c, victim, attacker)) return;
+  a.target = attacker.id; a.aim = 0; a.repath = 0; a.auto = false; victim.path = []; // fights back like an order: may move to get a shot
 }
 
 /** Ready state of the armed units in `list`: none armed, all ready, or not (some slung). */
@@ -204,11 +233,26 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
     const lower = () => { a.aim = 0; a.blocked = 0; raiseTo(a.ready ? 1 : 0); };
     a.cooldown = Math.max(0, a.cooldown - dt);
     const t = a.target === null ? undefined : byId.get(a.target);
-    if (!t || !isAlive(u) || u.vehicle !== null || !canAttack(c, u, t)) { a.target = null; lower(); continue; }
+    if (!t || !isAlive(u) || u.vehicle !== null || !canAttack(c, u, t)) {
+      a.target = null; lower();
+      // idle (no orders at all): the stance may pick a target on its own
+      a.scan -= dt;
+      if (a.scan <= 0 && isAlive(u) && u.vehicle === null && !u.path.length && u.boarding === null) {
+        a.scan = SCAN_EVERY;
+        const pick = STANCES[a.stance].pickTarget({
+          self: u, units, range: w.range,
+          isEnemy: e => canAttack(c, u, e), clearShot: e => clearShot(u, e, units),
+        });
+        if (pick) { a.target = pick.id; a.aim = 0; a.repath = 0; a.auto = true; }
+      }
+      continue;
+    }
 
     const dx = t.x - u.x, dy = t.y - u.y, dist = Math.hypot(dx, dy);
     const clear = dist <= w.range && clearShot(u, t, units);
     if (!clear) {
+      // an enemy the stance picked by itself is not chased out of range or around cover
+      if (a.auto && (dist > w.range || a.blocked >= BLOCKED_GRACE)) { a.target = null; a.auto = false; a.scan = 0; lower(); continue; }
       // out of range, or something solid in the way: go to a firing spot (weapon slung unless ready)
       a.aim = 0;
       if (dist <= w.range) { a.blocked += dt; raiseTo(1); } else { a.blocked = 0; raiseTo(a.ready ? 1 : 0); }
@@ -228,6 +272,7 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
     a.aim = Math.min(1, a.aim + dt / w.aimTime);
     if (a.aim < 1) continue;
     shots.push(fire(u, a, t, rnd));
+    if (isAlive(t)) notifyAttacked(c, t, u);
     a.aim = 0; a.cooldown = w.cooldown;
     if (!isAlive(t)) a.target = null;
   }

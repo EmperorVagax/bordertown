@@ -7,7 +7,9 @@ import { createCheckpoint, updateCheckpoint, checkProgress, type Checkpoint } fr
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
 import { Hud } from '../ui/hud';
-import { createCombat, orderAttack, cancelAttack, updateCombat, setReady, readyState } from '../combat/combat';
+import { createCombat, orderAttack, cancelAttack, updateCombat, setReady, readyState, setStance, stanceOf } from '../combat/combat';
+import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
+import type { SoldierState } from '../ui/hud';
 import { weaponOf } from '../combat/weapons';
 import { CombatLayer } from './CombatLayer';
 
@@ -64,7 +66,8 @@ export class GameScene extends Phaser.Scene {
 
     this.hud = new Hud(terrain);
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
-      v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)), () => this.toggleReady());
+      v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)), () => this.toggleReady(), () => this.cycleStance());
+    this.hud.onStance = s => this.setStance(s);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id));
     this.scale.on('resize', (s: Phaser.Structs.Size) => this.view.resize(s.width, s.height));
 
@@ -131,6 +134,26 @@ export class GameScene extends Phaser.Scene {
     const st = readyState(this.combat, sel);
     if (st === 'none') { this.hud.toast('Select rangers on foot to raise or sling their rifles.'); return; }
     setReady(this.combat, sel, st !== 'ready');
+  }
+
+  private setStance(s: StanceId) {
+    const n = setStance(this.combat, this.units.filter(u => u.selected), s);
+    if (n) this.hud.toast(`${STANCES[s].label}: ${STANCES[s].hint}`, 2600);
+  }
+
+  /** T on desktop: step to the next stance in the list. */
+  private cycleStance() {
+    const cur = stanceOf(this.combat, this.units.filter(u => u.selected));
+    if (cur === null) return;
+    const i = cur === 'mixed' ? -1 : STANCE_IDS.indexOf(cur);
+    this.setStance(STANCE_IDS[(i + 1) % STANCE_IDS.length]);
+  }
+
+  /** Weapon and stance of the selected armed units on foot, for the soldier toolbar. */
+  private soldierState(): SoldierState | null {
+    const sel = this.units.filter(u => u.selected && onMap(u));
+    const ready = readyState(this.combat, sel), stance = stanceOf(this.combat, sel);
+    return ready === 'none' || stance === null ? null : { ready: ready === 'ready', stance };
   }
 
   private attack(target: Unit) {
@@ -291,6 +314,6 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.hudTimer -= dt;
-    if (this.hudTimer <= 0) { this.hudTimer = 0.08; this.hud.render(this.units, v, readyState(this.combat, this.units.filter(u => u.selected))); }
+    if (this.hudTimer <= 0) { this.hudTimer = 0.08; this.hud.render(this.units, v, this.soldierState()); }
   }
 }

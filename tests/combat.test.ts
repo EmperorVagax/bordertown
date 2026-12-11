@@ -342,3 +342,71 @@ describe('dead health bar', () => {
     expect(deadBarAlpha(3)).toBe(0);
   });
 });
+
+import { setStance, stanceOf, notifyAttacked } from '../src/combat/combat';
+import { STANCES, STANCE_IDS, DEFAULT_STANCE } from '../src/combat/stances';
+
+describe('stances', () => {
+  it('every stance is complete; rangers start defensive', () => {
+    for (const id of STANCE_IDS) { const s = STANCES[id]; expect(s.label).toBeTruthy(); expect(typeof s.pickTarget).toBe('function'); }
+    const { combat, ranger, soldier } = setup();
+    expect(DEFAULT_STANCE).toBe('defensive');
+    expect(stanceOf(combat, [ranger])).toBe('defensive');
+    expect(stanceOf(combat, [soldier])).toBeNull();
+  });
+
+  it('defensive: an enemy in range and in view is left alone', () => {
+    const { units, combat, ranger, soldier } = setup();
+    at(ranger, 24, 20);
+    expect(run(units, combat, 5).length).toBe(0);
+    expect(combat.arms.get(ranger.id)!.target).toBeNull();
+    expect(soldier.hp).toBe(soldier.maxHp);
+  });
+
+  it('aggressive: engages an enemy in range and in view on its own', () => {
+    const { units, combat, ranger, soldier } = setup();
+    at(ranger, 24, 20);
+    setStance(combat, [ranger], 'aggressive');
+    const shots = run(units, combat, 5, always(0.1));
+    expect(shots.length).toBeGreaterThan(0);
+    expect(shots[0].target).toBe(soldier.id);
+  });
+
+  it('aggressive: ignores enemies out of range or hidden behind cover, and does not walk off after them', () => {
+    const far = setup();
+    setStance(far.combat, [far.ranger], 'aggressive');
+    const x = far.ranger.x, y = far.ranger.y;
+    expect(run(far.units, far.combat, 4).length).toBe(0);         // starting spot is out of range
+    expect(Math.hypot(far.ranger.x - x, far.ranger.y - y)).toBeLessThan(TS);
+    const hid = setup();
+    at(hid.soldier, 26, 10); at(hid.ranger, 26, 19);               // boulder between them
+    setStance(hid.combat, [hid.ranger], 'aggressive');
+    expect(run(hid.units, hid.combat, 4).length).toBe(0);
+  });
+
+  it('aggressive: a move order wins; once there and idle it engages again', () => {
+    const { units, combat, ranger } = setup();
+    at(ranger, 24, 20);
+    setStance(combat, [ranger], 'aggressive');
+    run(units, combat, 1);
+    expect(combat.arms.get(ranger.id)!.target).not.toBeNull();
+    cancelAttack(combat, [ranger]);
+    orderMove([ranger], cellCenter(20), cellCenter(21));
+    let fired = 0;
+    run(units, combat, 0.3, always(0.1), () => {});
+    for (let i = 0; i < 1 / DT; i++) { if (updateCombat(combat, units, DT).length && ranger.path.length) fired++; updateUnits(units, DT); }
+    expect(fired).toBe(0);                                       // no shooting while walking under orders
+    const shots = run(units, combat, 8, always(0.1));
+    expect(shots.length).toBeGreaterThan(0);
+  });
+
+  it('being shot at: a defensive unit with nothing to do fights back (return-fire hook)', () => {
+    const { units, combat, ranger, soldier } = setup();
+    notifyAttacked(combat, ranger, soldier);
+    expect(combat.arms.get(ranger.id)!.target).toBe(soldier.id);
+    // a unit already busy keeps its target
+    const citizen = units.find(u => u.type === 'citizen')!;
+    notifyAttacked(combat, ranger, citizen);
+    expect(combat.arms.get(ranger.id)!.target).toBe(soldier.id);
+  });
+});

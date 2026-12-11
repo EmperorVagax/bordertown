@@ -30,7 +30,8 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 | Get in a vehicle | select rangers, tap the jeep | select rangers, right-click the jeep |
 | Get out | **Get out** button | **Get out** button / E |
 | Attack | select rangers, tap an enemy | select rangers, right-click an enemy |
-| Rifle up / sling | **Rifle up** / **Sling** button | button / R |
+| Weapon out / slung | soldier toolbar: **Weapon** button | button / R |
+| Stance | soldier toolbar: **Defensive** / **Aggressive** | buttons / T cycles |
 | Pan | one-finger drag | WASD / arrows / middle-drag |
 | Zoom | pinch | wheel |
 | Other | All / Clear / Stop buttons, minimap | Ctrl+A, Esc, X (stop), minimap |
@@ -70,8 +71,13 @@ A dead unit's health bar stays a moment, then fades.
 
 Shots need a clear line of fire: trees, rocks, buildings and vehicles block it, the low border wall
 does not. A ranger whose target is hidden walks to the nearest spot in range with a clear shot (if a
-vehicle just drives past, he waits a moment first). **Rifle up** makes selected rangers carry the
-rifle raised while walking (slower, 70% speed) and ready to aim at once; **Sling** puts it away.
+vehicle just drives past, he waits a moment first).
+
+Selecting rangers shows the **soldier toolbar**:
+- **Weapon**: out (raised while walking, 70% speed, ready to aim at once) or slung on the back.
+- **Stance**: *Defensive* (default) only fires when ordered, or back at someone shooting at him
+  (the return-fire hook is in place; nothing shoots at rangers yet). *Aggressive* opens fire by
+  itself on any enemy in range and in view while it has no orders; it does not chase.
 
 Built to be extended, each piece in its own file under `src/combat/`:
 - `weapons.ts` weapon data (`range`, `readyTime`, `aimTime`, `cooldown`, `accuracy`, `damage`,
@@ -79,6 +85,8 @@ Built to be extended, each piece in its own file under `src/combat/`:
   one entry.
 - `health.ts` damage and death on anything with `hp` / `maxHp`: the place for armour or bleeding.
 - `factions.ts` who is hostile to whom (attack orders only work on enemies).
+- `stances.ts` stance definitions (`pickTarget`, `retaliate`); the toolbar builds its buttons from
+  this list, so a new stance is one entry.
 - `lineOfFire.ts` what blocks a shot (`COVER`: trees, rocks, buildings, vehicles) and the ray test.
 - `combat.ts` attack orders and the walk, ready, aim, fire cycle; `hitChance()` is the hook for
   range, cover or skill modifiers. Returns shot events; no rendering.
