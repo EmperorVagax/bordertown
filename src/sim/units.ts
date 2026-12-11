@@ -372,6 +372,7 @@ export function updateUnits(units: Unit[], dt: number): void {
     }
     moveWalk(u, dt);
   }
+  dodgeVehicles(units, dt);
   const live = units.filter(u => onMap(u) && !u.scripted);
   for (let it = 0; it < 2; it++) {
     for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
@@ -389,6 +390,48 @@ export function updateUnits(units: Unit[], dt: number): void {
       if (canStand(ax, ay, a.r, layerOf(a))) { a.x = ax; a.y = ay; }
       if (canStand(bx, by, b.r, layerOf(b))) { b.x = bx; b.y = by; }
     }
+  }
+}
+
+/** How people on foot get out of the way of a moving vehicle (px, s, px/s). */
+export const DODGE = { minSpeed: 12, lookAhead: 1.3, margin: 8, speedMul: 1.3 };
+
+/**
+ * People on foot step aside from a vehicle that is coming at them: one in its lane, ahead of it, that it
+ * would reach within `lookAhead` seconds. They sidestep out of its way (to whichever side they already
+ * lean to) and then carry on with what they were doing: their path, stroll or post is left alone.
+ * The player's own units under orders keep going; idle ones step aside like everyone else. People
+ * getting into a vehicle, the downed, captives and scripted walkers don't.
+ */
+export function dodgeVehicles(units: Unit[], dt: number): void {
+  const movers = units.filter(v => isVehicle(v) && onMap(v) && v.speedNow > DODGE.minSpeed);
+  if (!movers.length) return;
+  for (const u of units) {
+    if (isVehicle(u) || !onMap(u) || u.scripted || u.down || u.hp <= 0 || u.captive || u.boarding !== null) continue;
+    if (u.role === 'player' && u.path.length) continue;
+    let sx = 0, sy = 0;
+    for (const v of movers) {
+      const c = Math.cos(v.heading), s = Math.sin(v.heading);
+      const dx = u.x - v.x, dy = u.y - v.y;
+      const fwd = dx * c + dy * s, side = -dx * s + dy * c; // side > 0: to the vehicle's right
+      const reach = v.r + u.r + v.speedNow * DODGE.lookAhead, half = v.r + u.r + DODGE.margin;
+      if (fwd < -v.r || fwd > reach || Math.abs(side) >= half) continue;
+      let dir = side >= 0 ? 1 : -1;
+      if (Math.abs(side) < 2) dir = canStand(u.x - s * 4, u.y + c * 4, u.r, layerOf(u)) ? 1 : -1; // dead ahead: the side with room
+      sx += -s * dir; sy += c * dir;
+    }
+    const n = Math.hypot(sx, sy);
+    if (n < 1e-6) continue;
+    const step = u.speed * DODGE.speedMul * dt, vx = sx / n * step, vy = sy / n * step, layer = layerOf(u);
+    const ox = u.x, oy = u.y;
+    if (canStand(u.x + vx, u.y + vy, u.r, layer)) { u.x += vx; u.y += vy; }
+    else if (canStand(u.x + vx, u.y, u.r, layer)) u.x += vx;
+    else if (canStand(u.x, u.y + vy, u.r, layer)) u.y += vy;
+    const moved = Math.hypot(u.x - ox, u.y - oy), t = TYPES[u.type];
+    const before = Math.floor(u.gaitPhase / Math.PI);       // feet keep stepping while it sidesteps
+    u.gaitPhase += (moved / t.stride) * Math.PI;
+    if (Math.floor(u.gaitPhase / Math.PI) > before) { u.stepped = true; u.stepSide = u.stepSide === 1 ? -1 : 1; }
+    u.bestD = Infinity; u.stuck = 0;                         // pushed off its line: not stuck, just waiting
   }
 }
 
