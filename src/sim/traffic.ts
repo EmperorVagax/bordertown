@@ -2,6 +2,8 @@
  * Migrants arriving by car at the road checkpoint. A car drives south down the west lane with the
  * same driving as the jeep (engine catching, slow pull-away, gentle braking), stops in the stopping
  * zone in front of the barrier, and is dealt with in two steps:
+ * The officer and the customs guard sit in their hut on the east verge while the road is quiet, and
+ * come out to their posts when a car is about halfway down the approach.
  *   1. papers: the road officer walks to the driver's window and reads the driver's passport (same
  *      papers and progress as a traveller on foot);
  *   2. search: the customs guard walks once around the car with an under-vehicle mirror; the loop
@@ -12,7 +14,7 @@
  * see `decideCar` for the hook.
  * Pure logic, no Phaser.
  */
-import { TS, H, CAR_LANE_X, CAR_STOP_Y, ROAD_POST_X, BARRIER_Y } from '../config';
+import { TS, H, CAR_LANE_X, CAR_STOP_Y, ROAD_POST_X, BARRIER_Y, HUT_X, HUT_Y } from '../config';
 import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
 import { makeUnit, nextId, CAR_TYPES, TRAVELLER_TYPES, type Unit } from './units';
@@ -45,13 +47,17 @@ export const DEFAULT_TRAFFIC: TrafficOptions = {
   maxCars: 3, checkTime: [3, 6], papers: { ...DEFAULT_PAPERS, expiredChance: 0 }, today: GAME_DATE,
 };
 
+/** Where a road staffer is relative to their hut: sitting in it, on the way out or in, or out on the verge. */
+export type HutState = 'in' | 'exiting' | 'out' | 'entering';
+export interface StaffNav { target: Pt | null; retry: number; hut: HutState }
+
 export interface Traffic {
   cars: Car[];                    // on the map, front of the queue first
   gone: Map<number, Car>;         // recently departed, for the info panel
   officerId: number;
   guardId: number;
-  officerNav: { target: Pt | null; retry: number };
-  guardNav: { target: Pt | null; retry: number };
+  officerNav: StaffNav;
+  guardNav: StaffNav;
   passed: number;                 // cars let through
   lastId: number;                 // ids handed out so far: a departed car's id is never reused
   opts: TrafficOptions;
@@ -61,7 +67,14 @@ export interface Traffic {
 export const CAR_SPAWN: Pt = { x: CAR_LANE_X, y: cellCenter(0) };
 export const CAR_EXIT: Pt = { x: CAR_LANE_X, y: cellCenter(H - 1) };
 export const OFFICER_POST: Pt = { x: cellCenter(ROAD_POST_X), y: cellCenter(BARRIER_Y - 2) };
-export const GUARD_POST: Pt = { x: cellCenter(ROAD_POST_X), y: cellCenter(BARRIER_Y - 4) };
+export const GUARD_POST: Pt = { x: cellCenter(ROAD_POST_X), y: cellCenter(BARRIER_Y - 3) };
+/** The hut: two chairs inside, and the doorway in its west wall (just inside, and just outside on the verge). */
+export const OFFICER_SEAT: Pt = { x: HUT_X * TS + 36, y: HUT_Y * TS + 16 };
+export const GUARD_SEAT: Pt = { x: HUT_X * TS + 36, y: HUT_Y * TS + 48 };
+export const HUT_DOOR_IN: Pt = { x: HUT_X * TS + 14, y: HUT_Y * TS + 32 };
+export const HUT_DOOR_OUT: Pt = { x: HUT_X * TS - 14, y: HUT_Y * TS + 32 };
+/** The staff come out once an incoming car is this far down the road (about halfway to the stopping zone). */
+export const ALERT_Y = CAR_STOP_Y / 2;
 const CAR_GAP = 64;  // px between queued cars
 /** Where the car in queue place `i` stops (0 = the stopping zone). */
 export const carSlot = (i: number): Pt => ({ x: CAR_LANE_X, y: CAR_STOP_Y - i * CAR_GAP });
@@ -72,12 +85,12 @@ const GONE_KEPT = 10;
 const between = (r: () => number, [a, b]: [number, number]) => a + r() * (b - a);
 
 export function createTraffic(units: Unit[], opts: Partial<TrafficOptions> = {}, rnd: () => number = Math.random): Traffic {
-  const officer = makeUnit(nextId(units), 'officer', OFFICER_POST.x, OFFICER_POST.y, 'officer');
+  const officer = makeUnit(nextId(units), 'officer', OFFICER_SEAT.x, OFFICER_SEAT.y, 'officer');
   officer.heading = Math.PI; units.push(officer);
-  const guard = makeUnit(nextId(units), 'customs', GUARD_POST.x, GUARD_POST.y, 'officer');
+  const guard = makeUnit(nextId(units), 'customs', GUARD_SEAT.x, GUARD_SEAT.y, 'officer');
   guard.heading = Math.PI; units.push(guard);
-  return { cars: [], gone: new Map(), officerId: officer.id, guardId: guard.id, officerNav: { target: null, retry: 0 },
-    guardNav: { target: null, retry: 0 }, passed: 0, lastId: guard.id, opts: { ...DEFAULT_TRAFFIC, ...opts }, rnd };
+  return { cars: [], gone: new Map(), officerId: officer.id, guardId: guard.id, officerNav: { target: null, retry: 0, hut: 'in' },
+    guardNav: { target: null, retry: 0, hut: 'in' }, passed: 0, lastId: guard.id, opts: { ...DEFAULT_TRAFFIC, ...opts }, rnd };
 }
 
 /** A car drives in from the north (debug menu). Null when the road queue is full or the spawn is busy. */
@@ -105,6 +118,34 @@ function driveTo(car: Unit, p: Pt) {
   car.path = findPath(car.x, car.y, car.r, p.x, p.y, 'vehicle') ?? [];
   car.stuck = 0; car.bestD = Infinity; car.noProg = 0; car.unload = false;
   if (car.path.length && car.engine === 'off') { car.engine = 'starting'; car.engineT = 0; }
+}
+
+const setPath = (u: Unit, pts: Pt[]) => { u.path = pts.map(p => ({ ...p })); u.stuck = 0; u.bestD = Infinity; u.noProg = 0; };
+
+/**
+ * Send a staffer to `p` out on the road, leaving the hut through the door first if they are inside.
+ * True once they are outside and on their way (or there).
+ */
+export function staffTo(u: Unit, nav: StaffNav, p: Pt, dt: number): boolean {
+  if (nav.hut === 'in' || nav.hut === 'entering') { setPath(u, [HUT_DOOR_IN, HUT_DOOR_OUT]); nav.hut = 'exiting'; nav.target = null; return false; }
+  if (nav.hut === 'exiting') { if (u.path.length) return false; nav.hut = 'out'; }
+  walkTo(u, nav, p, dt);
+  return true;
+}
+
+/** Back into the hut through the door, and sit down on their chair facing the road. */
+export function staffHome(u: Unit, nav: StaffNav, seat: Pt, dt: number) {
+  switch (nav.hut) {
+    case 'out':
+      walkTo(u, nav, HUT_DOOR_OUT, dt);
+      if (standing(u, HUT_DOOR_OUT)) { setPath(u, [HUT_DOOR_IN, seat]); nav.hut = 'entering'; nav.target = null; }
+      break;
+    case 'exiting': setPath(u, [HUT_DOOR_IN, seat]); nav.hut = 'entering'; break;
+    case 'entering': if (!u.path.length) nav.hut = 'in'; break;
+    case 'in':
+      if (!u.path.length && Math.hypot(u.x - seat.x, u.y - seat.y) > 3) setPath(u, [seat]); // shoved off the chair
+      else face(u, Math.PI, dt);
+  }
 }
 
 const parked = (car: Unit, p: Pt) => !car.path.length && car.speedNow < 1 && Math.hypot(car.x - p.x, car.y - p.y) < 10;
@@ -163,8 +204,7 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, dt: n
         if (!officer) break;
         officerBusy = true;
         const w = windowSpot(car);
-        walkTo(officer, t.officerNav, w, dt);
-        if (standing(officer, w)) {
+        if (staffTo(officer, t.officerNav, w, dt) && standing(officer, w)) {
           face(officer, Math.atan2(car.y - officer.y, car.x - officer.x), dt);
           c.driver.stage = 'checking';
           c.driver.checkT += dt;
@@ -184,8 +224,8 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, dt: n
           guardBusy = true;
           const start = c.loop[0];
           if (c.walked === 0 && !standing(guard, start) && !(guard.path.length && t.guardNav.target === start)) {
-            walkTo(guard, t.guardNav, start, dt);        // get to the driver's side first
-          } else if (c.walked === 0 && standing(guard, start)) {
+            staffTo(guard, t.guardNav, start, dt);       // get to the driver's side first
+          } else if (c.walked === 0 && t.guardNav.hut === 'out' && standing(guard, start)) {
             guard.path = c.loop.slice(1).map(p => ({ ...p })); // then once round, along the loop
             guard.stuck = 0; guard.bestD = Infinity; guard.noProg = 0;
             t.guardNav.target = c.loop[c.loop.length - 1];
@@ -237,8 +277,16 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, dt: n
   }
 
   // staff with nothing to do go back to their posts and face the road
-  if (officer && !officerBusy) { walkTo(officer, t.officerNav, OFFICER_POST, dt); if (standing(officer, OFFICER_POST)) face(officer, Math.PI, dt); }
-  if (guard && !guardBusy) { walkTo(guard, t.guardNav, GUARD_POST, dt); if (standing(guard, GUARD_POST)) face(guard, Math.PI, dt); }
+  // staff with nothing to do: out at their posts facing the road while a car is coming (once it is about
+  // halfway down) or waiting in the zone, otherwise back inside the hut on their chairs
+  const alert = t.cars.some(c => c.phase !== 'leaving' && (c.phase !== 'approach' || (byId.get(c.id)?.y ?? 0) >= ALERT_Y));
+  const idle = (u: Unit | undefined, nav: StaffNav, post: Pt, seat: Pt) => {
+    if (!u) return;
+    if (!alert) return staffHome(u, nav, seat, dt);
+    if (staffTo(u, nav, post, dt) && standing(u, post)) face(u, Math.PI, dt);
+  };
+  if (!officerBusy) idle(officer, t.officerNav, OFFICER_POST, OFFICER_SEAT);
+  if (!guardBusy) idle(guard, t.guardNav, GUARD_POST, GUARD_SEAT);
   return events;
 }
 

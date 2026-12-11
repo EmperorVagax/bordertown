@@ -1,4 +1,4 @@
-import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
+import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y, HUT_X, HUT_Y, HUT_W, HUT_H } from '../config';
 import { world } from './map';
 import { PRISON_LAYOUT } from '../prison/prison';
 
@@ -109,6 +109,24 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
     g.fillStyle = '#2d3a4f'; g.beginPath(); g.arc(px + TS / 2 - 1, midY, 7, 0, 7); g.fill(); // chair seat
     g.fillRect(px + t, midY - 8, 3, 16);                                                  // chair back
     g.fillStyle = '#c4392f'; g.fillRect(px + t, py + t, w - 2 * t, 3);                    // red trim along the top wall
+  }
+  // the road staff's hut, also without a roof: floor, walls with a door onto the verge and a window
+  // onto the road, a desk and two chairs (the officer and the customs guard sit on them while idle)
+  {
+    const px = HUT_X * TS, py = HUT_Y * TS, w = HUT_W * TS, h = HUT_H * TS, t = 4, door = 22;
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(px + 4, py + 5, w, h);
+    g.fillStyle = '#b9b2a2'; g.fillRect(px, py, w, h);                                      // floor
+    g.strokeStyle = 'rgba(0,0,0,.08)'; g.lineWidth = 1;
+    for (let y = py + 6; y < py + h; y += 6) { g.beginPath(); g.moveTo(px + t, y); g.lineTo(px + w - t, y); g.stroke(); }
+    g.fillStyle = '#5a4632'; g.fillRect(px + w - t - 9, py + 10, 9, h - 20);              // desk along the east wall
+    g.fillStyle = '#efe6cf'; g.fillRect(px + w - t - 7, py + 20, 5, 6); g.fillRect(px + w - t - 7, py + 40, 5, 6); // papers
+    g.fillStyle = '#2d3a4f';                                                                // two chairs
+    for (const cy of [py + 16, py + 48]) { g.beginPath(); g.arc(px + 36, cy, 7, 0, 7); g.fill(); g.fillRect(px + 25, cy - 8, 3, 16); }
+    g.fillStyle = '#e4e7ea';                                                                // walls
+    g.fillRect(px, py, w, t); g.fillRect(px, py + h - t, w, t); g.fillRect(px + w - t, py, t, h);
+    g.fillRect(px, py, t, h / 2 - door / 2); g.fillRect(px, py + h / 2 + door / 2, t, h / 2 - door / 2); // west wall, door gap
+    g.fillStyle = '#7fb3cf'; g.fillRect(px + 1, py + 8, t - 2, h / 2 - door / 2 - 12);       // window onto the road
+    g.fillStyle = '#c4392f'; g.fillRect(px + t, py + t, w - 2 * t, 3);                      // red trim along the top wall
   }
   drawPrison(g);
   g.font = 'bold 13px system-ui,sans-serif';

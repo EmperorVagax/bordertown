@@ -156,6 +156,10 @@ Migrants can also arrive by car. For now a car only comes from the debug menu (*
 - The car drives south down the west lane with the same driving as the jeep (engine catches, slow
   pull-away, gentle braking) and stops in the yellow **stopping zone** just north of the barrier.
   Further cars queue behind it (up to 3). Migrants' cars show no seat dots (those are for your own vehicles).
+- The officer and the customs guard have their own **hut** on the east verge, open-topped like the
+  booth so you can see them sitting inside. When a car is about halfway down the approach they come
+  out through the door and stand ready on the verge; the check starts once the car has stopped. When
+  no car is around they go back in and sit down.
 - A road **officer** (blue) walks from the east verge to the driver's window and reads the driver's
   passport: same papers, same progress bar and the same reveal in the info panel as on foot. Tap the
   car to open the driver's panel.
