@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Border Town Rangers</title>
+<meta name="claude:search" content="A top-down real-time strategy prototype. You command a squad of rangers and jeeps in a small border town: select units with a click or drag box, then right-click to send them across the map, through the border gate and around buildings. Flat vector top-down look. Similar to a minimal RTS or unit-command sandbox.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;background:#10140f;overflow:hidden;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#e8efe0;user-select:none;-webkit-user-select:none}
+  #game{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+  .hud{position:absolute;background:rgba(14,20,12,.78);border:1px solid rgba(180,210,150,.25);border-radius:6px;padding:8px 12px;font-size:13px;line-height:1.45;pointer-events:none}
+  #title{left:10px;top:10px}
+  #title b{font-size:15px;letter-spacing:.04em}
+  #title .k{color:#b9d98a}
+  #sel{left:10px;bottom:10px;min-width:170px}
+  #mini{position:absolute;right:10px;bottom:10px;border:1px solid rgba(180,210,150,.45);border-radius:4px;background:#000;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud" id="title">
+  <b>BORDER TOWN RANGERS</b><br>
+  <span class="k">Left-click</span> / drag: select &nbsp; <span class="k">Shift</span>: add<br>
+  <span class="k">Right-click</span>: move &nbsp; <span class="k">X</span>: stop &nbsp; <span class="k">Ctrl+A</span>: all<br>
+  <span class="k">WASD / arrows</span> or minimap: scroll
+</div>
+<div class="hud" id="sel">No units selected</div>
+<canvas id="mini" width="192" height="120"></canvas>
+
+<script>
+(() => {
+'use strict';
+
+// ---------- World ----------
+const TS = 32, W = 64, H = 40;
+const WORLD_W = W * TS, WORLD_H = H * TS;
+const blocked = new Uint8Array(W * H);
+const buildings = [];
+
+let seed = 1337;
+const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+
+const GATE_X0 = 30, GATE_X1 = 33;     // open gate tiles
+const WALL_Y0 = 18, WALL_Y1 = 19;     // border wall rows
+
+function setBlocked(x0, y0, w, h) {
+  for (let y = y0; y < y0 + h; y++)
+    for (let x = x0; x < x0 + w; x++)
+      if (x >= 0 && y >= 0 && x < W && y < H) blocked[y * W + x] = 1;
+}
+function addBuilding(x, y, w, h, color, label) {
+  buildings.push({ x, y, w, h, color, label });
+  setBlocked(x, y, w, h);
+}
+// Border wall with a gate gap
+for (let x = 0; x < W; x++) {
+  if (x >= GATE_X0 && x <= GATE_X1) continue;
+  setBlocked(x, WALL_Y0, 1, 2);
+}
+// Guard booths either side of the gate
+addBuilding(27, 16, 2, 6, '#7a6a52', 'Guard');
+addBuilding(35, 16, 2, 6, '#7a6a52', 'Guard');
+// Town (south of the border)
+addBuilding(22, 26, 5, 4, '#4f6f9a', 'Ranger HQ');
+addBuilding(36, 26, 5, 4, '#8a6a3a', 'Garage');
+addBuilding(22, 31, 5, 3, '#9a5a4a', 'Store');
+addBuilding(36, 31, 5, 3, '#6e8a4a', 'Clinic');
+for (const [x, y] of [[8,26],[13,26],[8,31],[13,31],[46,26],[51,26],[46,31],[51,31]])
+  addBuilding(x, y, 4, 3, ['#a0705a','#8e8068','#b08a60','#7f6f74'][(x + y) % 4], '');
+// Rocks and trees in the foreign lands to the north (away from the road)
+const trees = [];
+for (let i = 0; i < 90; i++) {
+  const x = (rnd() * W) | 0, y = (rnd() * 16) | 0;
+  if (x >= 27 && x <= 36) continue;
+  if (blocked[y * W + x]) continue;
+  blocked[y * W + x] = 1;
+  trees.push({ x, y, r: 10 + rnd() * 6, rock: rnd() < 0.35 });
+}
+// A few trees south too
+for (let i = 0; i < 25; i++) {
+  const x = (rnd() * W) | 0, y = 36 + ((rnd() * 4) | 0);
+  if (x >= 28 && x <= 35) continue;
+  if (blocked[y * W + x]) continue;
+  blocked[y * W + x] = 1;
+  trees.push({ x, y, r: 10 + rnd() * 6, rock: false });
+}
+
+const isBlockedCell = (cx, cy) => cx < 0 || cy < 0 || cx >= W || cy >= H || blocked[cy * W + cx] === 1;
+const cellOf = v => Math.floor(v / TS);
+const cellCenter = c => c * TS + TS / 2;
+
+// ---------- Terrain pre-render ----------
+function renderTerrain() {
+  const c = document.createElement('canvas');
+  c.width = WORLD_W; c.height = WORLD_H;
+  const g = c.getContext('2d');
+  // grass: north dry, south green
+  g.fillStyle = '#6f7a46'; g.fillRect(0, 0, WORLD_W, WALL_Y0 * TS);
+  g.fillStyle = '#58783f'; g.fillRect(0, (WALL_Y1 + 1) * TS, WORLD_W, WORLD_H - (WALL_Y1 + 1) * TS);
+  seed = 99;
+  for (let i = 0; i < 3500; i++) {
+    const x = rnd() * WORLD_W, y = rnd() * WORLD_H;
+    g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.05)';
+    g.fillRect(x, y, 4 + rnd() * 10, 3 + rnd() * 6);
+  }
+  // roads
+  g.fillStyle = '#4a4a46';
+  g.fillRect(GATE_X0 * TS - 4, 0, (GATE_X1 - GATE_X0 + 1) * TS + 8, WORLD_H);
+  g.fillRect(6 * TS, 23 * TS, 52 * TS, 2 * TS);
+  g.fillStyle = '#3c3c39';
+  g.fillRect(GATE_X0 * TS, 0, 2, WORLD_H);
+  g.fillRect((GATE_X1 + 1) * TS - 2, 0, 2, WORLD_H);
+  g.fillStyle = 'rgba(230,220,150,.6)';
+  for (let y = 0; y < WORLD_H; y += 40) g.fillRect(32 * TS - 2, y, 4, 20);
+  for (let x = 6 * TS; x < 58 * TS; x += 40) if (x < 30 * TS || x > 34 * TS) g.fillRect(x, 24 * TS - 2, 20, 4);
+
+  // border strip + wall
+  g.fillStyle = 'rgba(200,60,50,.18)';
+  g.fillRect(0, (WALL_Y0 - 1) * TS, WORLD_W, 4 * TS);
+  for (let x = 0; x < W; x++) {
+    if (x >= GATE_X0 && x <= GATE_X1) continue;
+    const px = x * TS, py = WALL_Y0 * TS;
+    g.fillStyle = '#3a3b3c'; g.fillRect(px, py + 4, TS, TS * 2 - 4);
+    g.fillStyle = '#8f9396'; g.fillRect(px, py, TS, TS * 2 - 6);
+    g.fillStyle = '#a9adb0'; g.fillRect(px + 2, py + 2, TS - 4, 6);
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(px + TS - 2, py, 2, TS * 2 - 6);
+  }
+  // gate posts
+  for (const gx of [GATE_X0 * TS - 6, (GATE_X1 + 1) * TS - 2]) {
+    g.fillStyle = '#c4392f'; g.fillRect(gx, WALL_Y0 * TS - 2, 8, TS * 2 + 4);
+  }
+  // boom barrier (raised)
+  g.fillStyle = '#e8e8e8'; g.fillRect(GATE_X0 * TS + 6, WALL_Y0 * TS - 10, 18, 4);
+  g.fillStyle = '#c4392f'; g.fillRect(GATE_X0 * TS + 12, WALL_Y0 * TS - 10, 6, 4);
+
+  // trees & rocks
+  for (const t of trees) {
+    const cx = cellCenter(t.x), cy = cellCenter(t.y);
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(cx + 3, cy + 5, t.r, t.r * .8, 0, 0, 7); g.fill();
+    if (t.rock) { g.fillStyle = '#868a86'; g.beginPath(); g.arc(cx, cy, t.r, 0, 7); g.fill(); g.fillStyle = '#a3a7a2'; g.beginPath(); g.arc(cx - 3, cy - 3, t.r * .55, 0, 7); g.fill(); }
+    else { g.fillStyle = '#2f5a2c'; g.beginPath(); g.arc(cx, cy, t.r, 0, 7); g.fill(); g.fillStyle = '#3f7a38'; g.beginPath(); g.arc(cx - 3, cy - 3, t.r * .6, 0, 7); g.fill(); }
+  }
+  // buildings
+  for (const b of buildings) {
+    const px = b.x * TS, py = b.y * TS, w = b.w * TS, h = b.h * TS;
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(px + 5, py + 6, w, h);
+    g.fillStyle = '#2d2d2d'; g.fillRect(px, py, w, h);
+    g.fillStyle = b.color; g.fillRect(px + 2, py + 2, w - 4, h - 4);
+    g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(px + 2, py + 2, w - 4, 7);
+    g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(px + w / 2, py + 2); g.lineTo(px + w / 2, py + h - 2); g.stroke();
+    if (b.label) {
+      g.fillStyle = 'rgba(255,255,255,.9)'; g.font = 'bold 12px system-ui,sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(b.label, px + w / 2, py + h / 2);
+    }
+  }
+  // labels
+  g.fillStyle = 'rgba(255,255,255,.75)'; g.font = 'bold 13px system-ui,sans-serif';
+  g.textAlign = 'center';
+  g.fillText('BORDER CROSSING', 32 * TS, WALL_Y0 * TS - 22);
+  g.fillStyle = 'rgba(255,255,255,.35)';
+  g.fillText('NEIGHBOURING LAND', 12 * TS, 6 * TS);
+  g.fillText('OUR COUNTRY', 12 * TS, 22 * TS);
+  return c;
+}
+const terrain = renderTerrain();
+
+// ---------- Collision & pathfinding ----------
+function canStand(x, y, r) {
+  if (x < r || y < r || x > WORLD_W - r || y > WORLD_H - r) return false;
+  const d = r * 0.7;
+  const pts = [[0,0],[r,0],[-r,0],[0,r],[0,-r],[d,d],[-d,d],[d,-d],[-d,-d]];
+  for (const [dx, dy] of pts) if (isBlockedCell(cellOf(x + dx), cellOf(y + dy))) return false;
+  return true;
+}
+function los(x0, y0, x1, y1, r) {
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  const steps = Math.max(1, Math.ceil(dist / 6));
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    if (!canStand(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r)) return false;
+  }
+  return true;
+}
+const DIRS = [[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.4142],[1,-1,1.4142],[-1,1,1.4142],[-1,-1,1.4142]];
+function astar(sx, sy, gx, gy) {
+  if (isBlockedCell(gx, gy)) return null;
+  const N = W * H, g = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1);
+  const closed = new Uint8Array(N);
+  const open = [];
+  const h = (x, y) => { const dx = Math.abs(x - gx), dy = Math.abs(y - gy); return Math.max(dx, dy) + 0.4142 * Math.min(dx, dy); };
+  const si = sy * W + sx, gi = gy * W + gx;
+  g[si] = 0; open.push([h(sx, sy), si]);
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (open[i][0] < open[bi][0]) bi = i;
+    const [, cur] = open[bi]; open[bi] = open[open.length - 1]; open.pop();
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    if (cur === gi) {
+      const path = [];
+      for (let c = cur; c !== -1; c = came[c]) path.push([c % W, (c / W) | 0]);
+      return path.reverse();
+    }
+    const cx = cur % W, cy = (cur / W) | 0;
+    for (const [dx, dy, cost] of DIRS) {
+      const nx = cx + dx, ny = cy + dy;
+      if (isBlockedCell(nx, ny)) continue;
+      if (dx && dy && (isBlockedCell(cx + dx, cy) || isBlockedCell(cx, cy + dy))) continue;
+      const ni = ny * W + nx;
+      if (closed[ni]) continue;
+      const ng = g[cur] + cost;
+      if (ng < g[ni]) { g[ni] = ng; came[ni] = cur; open.push([ng + h(nx, ny), ni]); }
+    }
+  }
+  return null;
+}
+function findPath(unit, tx, ty) {
+  const sx = cellOf(unit.x), sy = cellOf(unit.y), gx = cellOf(tx), gy = cellOf(ty);
+  const cells = astar(sx, sy, gx, gy);
+  if (!cells) return null;
+  let pts = cells.map(([cx, cy]) => ({ x: cellCenter(cx), y: cellCenter(cy) }));
+  pts[0] = { x: unit.x, y: unit.y };
+  pts[pts.length - 1] = { x: tx, y: ty };
+  // string-pull with clearance for this unit's radius
+  const out = [pts[0]];
+  let i = 0;
+  while (i < pts.length - 1) {
+    let j = pts.length - 1;
+    while (j > i + 1 && !los(pts[i].x, pts[i].y, pts[j].x, pts[j].y, unit.r)) j--;
+    out.push(pts[j]); i = j;
+  }
+  out.shift();
+  return out;
+}
+// find distinct free cells near a point, nearest first
+function freeCellsNear(px, py, count) {
+  const cx = cellOf(px), cy = cellOf(py), res = [];
+  const seen = new Set();
+  for (let ring = 0; ring < 20 && res.length < count; ring++) {
+    const cand = [];
+    for (let dy = -ring; dy <= ring; dy++) for (let dx = -ring; dx <= ring; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+      const x = cx + dx, y = cy + dy, k = y * W + x;
+      if (isBlockedCell(x, y) || seen.has(k)) continue;
+      seen.add(k); cand.push([x, y, Math.hypot(cellCenter(x) - px, cellCenter(y) - py)]);
+    }
+    cand.sort((a, b) => a[2] - b[2]);
+    for (const c of cand) { if (res.length < count) res.push(c); }
+  }
+  return res;
+}
+
+// ---------- Units ----------
+const TYPES = {
+  ranger: { name: 'Ranger', r: 9,  speed: 95,  hp: 100 },
+  jeep:   { name: 'Jeep',   r: 14, speed: 170, hp: 180 },
+};
+const units = [];
+let nextId = 1;
+function spawn(type, cx, cy) {
+  const t = TYPES[type];
+  units.push({ id: nextId++, type, r: t.r, speed: t.speed, hp: t.hp, maxHp: t.hp,
+    x: cellCenter(cx), y: cellCenter(cy), heading: -Math.PI / 2, path: [], selected: false, stuck: 0 });
+}
+for (let i = 0; i < 6; i++) spawn('ranger', 24 + i, 24);
+spawn('jeep', 38, 24);
+spawn('jeep', 40, 24);
+
+const markers = []; // move-order pings
+
+function orderMove(list, wx, wy) {
+  if (!list.length) return;
+  const cells = freeCellsNear(wx, wy, list.length);
+  // assign nearest cell to each unit greedily to reduce crossing
+  const pool = cells.slice();
+  const sorted = list.slice().sort((a, b) => Math.hypot(a.x - wx, a.y - wy) - Math.hypot(b.x - wx, b.y - wy));
+  for (const u of sorted) {
+    let bi = 0, bd = Infinity;
+    pool.forEach((c, i) => { const d = Math.hypot(cellCenter(c[0]) - u.x, cellCenter(c[1]) - u.y); if (d < bd) { bd = d; bi = i; } });
+    const c = pool.splice(bi, 1)[0];
+    if (!c) continue;
+    // single unit goes exactly where clicked (if free); groups use cell centers
+    const tx = list.length === 1 && !isBlockedCell(cellOf(wx), cellOf(wy)) ? wx : cellCenter(c[0]);
+    const ty = list.length === 1 && !isBlockedCell(cellOf(wx), cellOf(wy)) ? wy : cellCenter(c[1]);
+    const p = findPath(u, tx, ty);
+    u.path = p || [];
+    u.stuck = 0;
+  }
+  markers.push({ x: wx, y: wy, t: 0 });
+}
+
+function updateUnits(dt) {
+  for (const u of units) {
+    if (u.path.length) {
+      const wp = u.path[0];
+      const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
+      const step = u.speed * dt;
+      const isLast = u.path.length === 1;
+      if (d <= Math.max(step, isLast ? 2 : 6)) {
+        if (canStand(wp.x, wp.y, u.r)) { u.x = wp.x; u.y = wp.y; }
+        u.path.shift();
+      } else {
+        const vx = dx / d * step, vy = dy / d * step;
+        const ox = u.x, oy = u.y;
+        if (canStand(u.x + vx, u.y + vy, u.r)) { u.x += vx; u.y += vy; }
+        else if (canStand(u.x + vx, u.y, u.r)) u.x += vx;
+        else if (canStand(u.x, u.y + vy, u.r)) u.y += vy;
+        const moved = Math.hypot(u.x - ox, u.y - oy);
+        u.stuck = moved < step * 0.2 ? u.stuck + dt : 0;
+        if (u.stuck > 1.2) { u.path = []; u.stuck = 0; } // give up when jammed
+        let ta = Math.atan2(dy, dx), da = ta - u.heading;
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        u.heading += da * Math.min(1, dt * 10);
+      }
+    }
+  }
+  // soft separation between units
+  for (let it = 0; it < 2; it++) {
+    for (let i = 0; i < units.length; i++) for (let j = i + 1; j < units.length; j++) {
+      const a = units[i], b = units[j];
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = a.r + b.r;
+      if (d >= min) continue;
+      const push = (min - d) / 2, nx = dx / d, ny = dy / d;
+      const aMoving = a.path.length > 0, bMoving = b.path.length > 0;
+      const wa = aMoving === bMoving ? 1 : aMoving ? 0.3 : 1.7;
+      const wb = 2 - wa;
+      const ax = a.x - nx * push * wa, ay = a.y - ny * push * wa;
+      const bx = b.x + nx * push * wb, by = b.y + ny * push * wb;
+      if (canStand(ax, ay, a.r)) { a.x = ax; a.y = ay; }
+      if (canStand(bx, by, b.r)) { b.x = bx; b.y = by; }
+    }
+  }
+  for (const m of markers) m.t += dt;
+  for (let i = markers.length - 1; i >= 0; i--) if (markers[i].t > 0.9) markers.splice(i, 1);
+}
+
+// ---------- Canvas, camera, input ----------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const mini = document.getElementById('mini');
+const mctx = mini.getContext('2d');
+const selHud = document.getElementById('sel');
+let vw = 0, vh = 0;
+const cam = { x: 14 * TS, y: 8 * TS };
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  vw = window.innerWidth; vh = window.innerHeight;
+  canvas.width = vw * dpr; canvas.height = vh * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  clampCam();
+}
+function clampCam() {
+  cam.x = Math.max(0, Math.min(Math.max(0, WORLD_W - vw), cam.x));
+  cam.y = Math.max(0, Math.min(Math.max(0, WORLD_H - vh), cam.y));
+}
+window.addEventListener('resize', resize);
+resize();
+const toWorld = (sx, sy) => ({ x: sx + cam.x, y: sy + cam.y });
+const toScreen = (wx, wy) => ({ x: wx - cam.x, y: wy - cam.y });
+
+const keys = new Set();
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); units.forEach(u => u.selected = true); return; }
+  if (k === 'escape') units.forEach(u => u.selected = false);
+  if (k === 'x') units.forEach(u => { if (u.selected) u.path = []; });
+  keys.add(k);
+});
+window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur', () => keys.clear());
+
+let drag = null; // {sx, sy, cx, cy, shift}
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('mousedown', e => {
+  if (e.button === 0) drag = { sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, shift: e.shiftKey };
+  else if (e.button === 2) {
+    const w = toWorld(e.clientX, e.clientY);
+    orderMove(units.filter(u => u.selected), w.x, w.y);
+  }
+});
+window.addEventListener('mousemove', e => { if (drag) { drag.cx = e.clientX; drag.cy = e.clientY; } });
+window.addEventListener('mouseup', e => {
+  if (e.button !== 0 || !drag) return;
+  const d = drag; drag = null;
+  const moved = Math.hypot(d.cx - d.sx, d.cy - d.sy) > 5;
+  if (moved) {
+    const x0 = Math.min(d.sx, d.cx), x1 = Math.max(d.sx, d.cx), y0 = Math.min(d.sy, d.cy), y1 = Math.max(d.sy, d.cy);
+    if (!d.shift) units.forEach(u => u.selected = false);
+    for (const u of units) {
+      const s = toScreen(u.x, u.y);
+      if (s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1) u.selected = true;
+    }
+  } else {
+    const w = toWorld(d.sx, d.sy);
+    let best = null, bd = Infinity;
+    for (const u of units) {
+      const dd = Math.hypot(u.x - w.x, u.y - w.y);
+      if (dd <= u.r + 8 && dd < bd) { best = u; bd = dd; }
+    }
+    if (!d.shift) units.forEach(u => u.selected = false);
+    if (best) best.selected = d.shift ? !best.selected : true;
+  }
+});
+
+// minimap
+const MM = { sx: mini.width / WORLD_W, sy: mini.height / WORLD_H };
+let mmDrag = false;
+function mmMove(e) {
+  const r = mini.getBoundingClientRect();
+  cam.x = (e.clientX - r.left) / MM.sx - vw / 2;
+  cam.y = (e.clientY - r.top) / MM.sy - vh / 2;
+  clampCam();
+}
+mini.addEventListener('mousedown', e => { mmDrag = true; mmMove(e); e.stopPropagation(); });
+mini.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('mousemove', e => { if (mmDrag) mmMove(e); });
+window.addEventListener('mouseup', () => { mmDrag = false; });
+
+// ---------- Drawing ----------
+function drawUnit(u) {
+  const s = toScreen(u.x, u.y);
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.fillStyle = 'rgba(0,0,0,.28)';
+  ctx.beginPath(); ctx.ellipse(2, 3, u.r + 1, u.r * .8, 0, 0, 7); ctx.fill();
+  if (u.selected) {
+    ctx.strokeStyle = '#7dff6a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 0, u.r + 5, (u.r + 5) * .85, 0, 0, 7); ctx.stroke();
+  }
+  ctx.rotate(u.heading);
+  if (u.type === 'ranger') {
+    ctx.fillStyle = '#2f4a2a'; ctx.beginPath(); ctx.arc(0, 0, u.r, 0, 7); ctx.fill();
+    ctx.fillStyle = '#4d7a3e'; ctx.beginPath(); ctx.arc(-1, 0, u.r - 3, 0, 7); ctx.fill();
+    ctx.fillStyle = '#d9c58f'; ctx.beginPath(); ctx.arc(2, 0, 4, 0, 7); ctx.fill();   // hat
+    ctx.fillStyle = '#222'; ctx.fillRect(3, 5, 11, 2.5);                                // rifle
+  } else {
+    ctx.fillStyle = '#2b2f26'; ctx.fillRect(-18, -11, 36, 22);
+    ctx.fillStyle = '#6a7d4a'; ctx.fillRect(-16, -9, 32, 18);
+    ctx.fillStyle = '#9ec0d4'; ctx.fillRect(4, -7, 8, 14);                              // windscreen
+    ctx.fillStyle = '#222'; ctx.fillRect(-18, -12, 8, 4); ctx.fillRect(-18, 8, 8, 4);
+    ctx.fillRect(10, -12, 8, 4); ctx.fillRect(10, 8, 8, 4);
+  }
+  ctx.restore();
+  if (u.selected) { // health bar
+    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(s.x - 12, s.y - u.r - 12, 24, 4);
+    ctx.fillStyle = '#7dff6a'; ctx.fillRect(s.x - 12, s.y - u.r - 12, 24 * u.hp / u.maxHp, 4);
+  }
+}
+
+function draw() {
+  ctx.fillStyle = '#10140f'; ctx.fillRect(0, 0, vw, vh);
+  ctx.drawImage(terrain, cam.x, cam.y, vw, vh, 0, 0, vw, vh);
+  // order paths for selected units
+  ctx.lineWidth = 1.5; ctx.setLineDash([4, 5]);
+  for (const u of units) if (u.selected && u.path.length) {
+    ctx.strokeStyle = 'rgba(125,255,106,.55)'; ctx.beginPath();
+    const s = toScreen(u.x, u.y); ctx.moveTo(s.x, s.y);
+    for (const p of u.path) { const q = toScreen(p.x, p.y); ctx.lineTo(q.x, q.y); }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  for (const m of markers) {
+    const s = toScreen(m.x, m.y), k = m.t / 0.9;
+    ctx.strokeStyle = `rgba(125,255,106,${1 - k})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(s.x, s.y, 6 + k * 16, 0, 7); ctx.stroke();
+  }
+  units.slice().sort((a, b) => a.y - b.y).forEach(drawUnit);
+  if (drag && Math.hypot(drag.cx - drag.sx, drag.cy - drag.sy) > 5) {
+    ctx.fillStyle = 'rgba(125,255,106,.12)'; ctx.strokeStyle = 'rgba(125,255,106,.9)'; ctx.lineWidth = 1;
+    const x = Math.min(drag.sx, drag.cx), y = Math.min(drag.sy, drag.cy);
+    const w = Math.abs(drag.cx - drag.sx), h = Math.abs(drag.cy - drag.sy);
+    ctx.fillRect(x, y, w, h); ctx.strokeRect(x + .5, y + .5, w, h);
+  }
+  // minimap
+  mctx.drawImage(terrain, 0, 0, mini.width, mini.height);
+  for (const u of units) {
+    mctx.fillStyle = u.selected ? '#7dff6a' : '#e8e8a0';
+    mctx.fillRect(u.x * MM.sx - 1.5, u.y * MM.sy - 1.5, 3, 3);
+  }
+  mctx.strokeStyle = '#fff'; mctx.lineWidth = 1;
+  mctx.strokeRect(cam.x * MM.sx + .5, cam.y * MM.sy + .5, Math.min(vw, WORLD_W) * MM.sx, Math.min(vh, WORLD_H) * MM.sy);
+  // selection HUD
+  const sel = units.filter(u => u.selected);
+  if (!sel.length) selHud.textContent = 'No units selected';
+  else {
+    const c = {}; sel.forEach(u => c[u.type] = (c[u.type] || 0) + 1);
+    const text = Object.entries(c).map(([k, n]) => `${n} × ${TYPES[k].name}${n > 1 ? 's' : ''}`).join(', ');
+    selHud.innerHTML = `<b>${sel.length} selected</b><br>${text}`;
+  }
+}
+
+// ---------- Loop ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const sp = 520 * dt;
+  if (keys.has('w') || keys.has('arrowup')) cam.y -= sp;
+  if (keys.has('s') || keys.has('arrowdown')) cam.y += sp;
+  if (keys.has('a') || keys.has('arrowleft')) cam.x -= sp;
+  if (keys.has('d') || keys.has('arrowright')) cam.x += sp;
+  clampCam();
+  updateUnits(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Handle for automated tests / debugging
+window.game = { units, cam, TS, W, H, blocked, toScreen, toWorld, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, canStand,
+  get viewport() { return { w: vw, h: vh }; } };
+})();
+</script>
+</body>
+</html>
