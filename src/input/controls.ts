@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { isVehicle, isControllable, onMap, type Unit } from '../sim/units';
 import type { View } from './view';
-import { tapDeselects } from './tapRules';
+import { tapDeselects, holdAction, SELECT_HOLD } from './tapRules';
 import type { Hud } from '../ui/hud';
 import { canAttack, type Combat } from '../combat/combat';
 
@@ -15,7 +15,9 @@ interface Touch { x: number; y: number; sx: number; sy: number }
  * Touch (primary):
  *   normal mode: tap unit = select it; tap ground = move selection; one-finger drag = pan;
  *     with soldiers selected, tap a vehicle = they get in; with armed units selected, tap an enemy = attack
- *   select mode: tap unit = toggle; one-finger drag = box (adds); ground taps do nothing
+ *   long press (finger held still): on your own unit, or with nobody on foot selected = select mode;
+ *     with units selected on open ground = facing drag (see FACING)
+ *   select mode: tap unit = toggle; one-finger drag = box (adds); tap empty ground = done (back to normal mode)
  *   two fingers: pinch zoom + pan (any mode)
  * Mouse (secondary): left click/drag = select/box, right click = move (on a vehicle: get in, on an enemy: attack),
  *   E = get out, R = weapon out / slung, T = next stance, F = lethal / non-lethal, C = cleanup crew, wheel = zoom, middle-drag / WASD / arrows = pan.
@@ -45,6 +47,7 @@ export class Controls {
   /** A facing drag in progress, screen px: from where it was pressed to where the pointer is now. */
   facing: Box | null = null;
   private holdT = 0;                    // s the single finger has been held still on the ground
+  private longPressed = false;          // this finger's long press opened select mode: its release is not a tap
   private rightDown: { sx: number; sy: number } | null = null; // right mouse pressed on the ground with units selected
 
   constructor(
@@ -105,10 +108,15 @@ export class Controls {
 
   update(dt: number) {
     // touch: a finger held still on open ground, with units selected, starts a facing drag
+    // or, on your own unit / with nobody on foot selected, a slightly longer hold opens select mode
     if (this.touches.size === 1 && !this.multi && !this.dragging && !this.ignoreUntilUp && !this.facing && !this.hud.selectMode && !this.placing) {
       const t = [...this.touches.values()][0];
       this.holdT += dt;
-      if (this.holdT >= FACING.holdTime && this.canFaceAt(t.sx, t.sy)) this.facing = { sx: t.sx, sy: t.sy, cx: t.x, cy: t.y };
+      if (this.holdT >= FACING.holdTime) {
+        const act = this.holdActionAt(t.sx, t.sy);
+        if (act === 'face') this.facing = { sx: t.sx, sy: t.sy, cx: t.x, cy: t.y };
+        else if (act === 'select' && this.holdT >= SELECT_HOLD) this.startLongPressSelect(t.sx, t.sy);
+      }
     }
     const sp = (520 * dt * this.view.zoom) / this.dpr; // device px/frame
     const k = this.keys;
@@ -174,7 +182,7 @@ export class Controls {
       if (this.touches.size >= 2) {
         this.multi = true; this.box = null; this.dragging = false;
         this.lastPinch = this.pinchState();
-      } else { this.dragging = false; this.holdT = 0; }
+      } else { this.dragging = false; this.holdT = 0; this.longPressed = false; }
       if (this.touches.size >= 2) this.facing = null;
       return;
     }
@@ -239,10 +247,11 @@ export class Controls {
       }
       if (!t || this.ignoreUntilUp) { this.ignoreUntilUp = false; this.facing = null; return; }
       if (this.facing) { this.finishFacing(); return; }
+      const held = this.longPressed; this.longPressed = false;
       if (this.dragging) {
         if (this.box) this.applyBox(this.box, true);
         this.box = null; this.dragging = false;
-      } else this.tap(p.x, p.y);
+      } else if (!held) this.tap(p.x, p.y); // lifting the finger after a long press is not a tap
       return;
     }
     const btn = (p.event as MouseEvent).button;
@@ -265,12 +274,24 @@ export class Controls {
     if (hit) hit.selected = l.shift ? !hit.selected : true;
   }
 
-  /** A facing drag may start here: units that can move are selected and the spot is open ground. */
-  private canFaceAt(px: number, py: number): boolean {
-    if (!this.selected.some(u => onMap(u) && !isVehicle(u))) return false;
-    if (this.pickUnit(px, py, true) || this.pickEnemy(px, py, true) || this.fixtureAt(px, py, true)) return false;
+  /** What a finger held still at (px, py) does: open select mode, start a facing drag, or nothing. */
+  private holdActionAt(px: number, py: number) {
     const w = this.view.toWorld(px, py);
-    return !tapDeselects(w.x, w.y);
+    return holdAction({
+      onOwnUnit: !!this.pickUnit(px, py, true),
+      onOther: !!(this.pickEnemy(px, py, true) || this.fixtureAt(px, py, true)),
+      canMoveSelection: this.selected.some(u => onMap(u) && !isVehicle(u)),
+      groundOpen: !tapDeselects(w.x, w.y),
+    });
+  }
+
+  /** A long press opened select mode: the unit under the finger joins; dragging on now draws a box. */
+  private startLongPressSelect(px: number, py: number) {
+    const hit = this.pickUnit(px, py, true);
+    if (hit) hit.selected = true;
+    this.longPressed = true;
+    this.hud.setSelectMode(true);
+    navigator.vibrate?.(25);
   }
 
   /** Release a facing drag: move there facing the drag; too short a drag is a plain move. */
@@ -289,7 +310,11 @@ export class Controls {
   /** Handle a tap; true when it landed on a fixture (which then has the player's attention). */
   private tapOn(px: number, py: number): boolean {
     const hit = this.pickUnit(px, py, true);
-    if (this.hud.selectMode) { if (hit) hit.selected = !hit.selected; return false; }
+    if (this.hud.selectMode) {
+      if (hit) hit.selected = !hit.selected;
+      else this.hud.setSelectMode(false); // tapping empty ground: done selecting
+      return false;
+    }
     if (this.wantsBoard(hit)) { this.onBoard(hit!); return false; }
     const enemy = hit ? null : this.pickEnemy(px, py, true); // an enemy your selection can attack wins over looking at them
     if (enemy) { this.onAttack(enemy); return false; }
