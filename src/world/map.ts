@@ -56,7 +56,26 @@ export function buildWorld(): World {
 
 export const world: World = buildWorld();
 
-export const isBlockedCell = (cx: number, cy: number): boolean =>
-  cx < 0 || cy < 0 || cx >= W || cy >= H || world.blocked[cy * W + cx] === 1;
+/**
+ * Who is moving: people on foot, or vehicles. Some cells stop vehicles but let people through:
+ * the footpath's gap in the wall (always) and the road gate while its barrier is down.
+ */
+export type Layer = 'foot' | 'vehicle';
+
+/** Cells closed to vehicles only. Counts, so several sources can block the same cell. */
+const vehicleBlock = new Uint8Array(W * H);
+for (let y = WALL_Y0; y < WALL_Y0 + 2; y++) vehicleBlock[y * W + FOOT_X] = 1; // a jeep must not squeeze through the footpath gap
+
+/** Close (`on`) or reopen cells to vehicles; people on foot are unaffected. */
+export function setVehicleBlock(cells: [number, number][], on: boolean) {
+  for (const [x, y] of cells) {
+    const i = y * W + x;
+    vehicleBlock[i] = on ? vehicleBlock[i] + 1 : Math.max(0, vehicleBlock[i] - 1);
+  }
+}
+
+export const isBlockedCell = (cx: number, cy: number, layer: Layer = 'foot'): boolean =>
+  cx < 0 || cy < 0 || cx >= W || cy >= H || world.blocked[cy * W + cx] === 1 ||
+  (layer === 'vehicle' && vehicleBlock[cy * W + cx] > 0);
 export const cellOf = (v: number): number => Math.floor(v / TS);
 export const cellCenter = (c: number): number => c * TS + TS / 2;

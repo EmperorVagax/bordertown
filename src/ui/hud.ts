@@ -8,13 +8,14 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 /** DOM overlay: action buttons, selection readout, minimap, hints. */
 export class Hud {
   selectMode = false;
-  onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {};
+  onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {}; onGate = () => {};
   onMinimap = (_wx: number, _wy: number) => {};
   private mini = $<HTMLCanvasElement>('mini');
   private mctx = this.mini.getContext('2d')!;
   private info = $('selinfo');
   private modeBtn = $<HTMLButtonElement>('btn-mode');
   private exitBtn = $<HTMLButtonElement>('btn-exit');
+  private gateBtn = $<HTMLButtonElement>('btn-gate');
   private ctxBar = $('ctxbar'); // contextual actions, shown above the main bar when they apply
   private toastEl = $('toast');
   private toastTimer = 0;
@@ -26,6 +27,7 @@ export class Hud {
     $('btn-clear').addEventListener('click', () => this.onClear());
     $('btn-stop').addEventListener('click', () => this.onStop());
     this.exitBtn.addEventListener('click', () => this.onExit());
+    this.gateBtn.addEventListener('click', () => this.onGate());
     let dragging = false;
     const move = (e: PointerEvent) => {
       const r = this.mini.getBoundingClientRect();
@@ -43,6 +45,14 @@ export class Hud {
     this.modeBtn.classList.toggle('active', on);
     this.modeBtn.setAttribute('aria-pressed', String(on));
     this.toast(on ? 'Select mode: tap or drag to add units. Ground taps do nothing.' : 'Move mode: tap ground to move, drag to pan.');
+  }
+
+  /** Show the road barrier's state on its button (pressed look while it is down). */
+  setGate(down: boolean) {
+    this.gateBtn.classList.toggle('closed', down);
+    this.gateBtn.setAttribute('aria-pressed', String(down));
+    this.gateBtn.lastChild!.textContent = down ? 'Open' : 'Close';
+    this.gateBtn.title = down ? 'Raise the road barrier (G)' : 'Lower the road barrier: stops vehicles (G)';
   }
 
   toast(msg: string, ms = 3200) {

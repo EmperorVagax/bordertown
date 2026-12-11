@@ -1,24 +1,27 @@
 import { TS, W, H, WORLD_W, WORLD_H } from '../config';
-import { isBlockedCell, cellOf, cellCenter } from '../world/map';
+import { isBlockedCell, cellOf, cellCenter, type Layer } from '../world/map';
+export type { Layer } from '../world/map';
 
 export interface Pt { x: number; y: number }
 
-export function canStand(x: number, y: number, r: number): boolean {
+export function canStand(x: number, y: number, r: number, layer: Layer = 'foot'): boolean {
   if (x < r || y < r || x > WORLD_W - r || y > WORLD_H - r) return false;
   const d = r * 0.7;
   const pts = [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [d, d], [-d, d], [d, -d], [-d, -d]];
-  for (const [dx, dy] of pts) if (isBlockedCell(cellOf(x + dx), cellOf(y + dy))) return false;
+  for (const [dx, dy] of pts) if (isBlockedCell(cellOf(x + dx), cellOf(y + dy), layer)) return false;
   return true;
 }
 
-export function los(x0: number, y0: number, x1: number, y1: number, r: number): boolean {
+export function los(x0: number, y0: number, x1: number, y1: number, r: number, layer: Layer = 'foot'): boolean {
   const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6));
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    if (!canStand(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r)) return false;
+    if (!canStand(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r, layer)) return false;
   }
   return true;
 }
+
+const blockedFor = isBlockedCell;
 
 const DIRS: [number, number, number][] = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
@@ -55,7 +58,8 @@ class MinHeap {
 }
 
 /** Grid A* (8-directional, no corner cutting). Returns cells start..goal or null. */
-export function astar(sx: number, sy: number, gx: number, gy: number): [number, number][] | null {
+export function astar(sx: number, sy: number, gx: number, gy: number, layer: Layer = 'foot'): [number, number][] | null {
+  const isBlockedCell = (x: number, y: number) => blockedFor(x, y, layer);
   if (isBlockedCell(gx, gy) || isBlockedCell(sx, sy)) return null;
   const N = W * H;
   const g = new Float32Array(N).fill(Infinity);
@@ -92,9 +96,10 @@ export function astar(sx: number, sy: number, gx: number, gy: number): [number, 
 }
 
 /** Path from (x,y) to (tx,ty) for a unit of radius r, smoothed with clearance. */
-export function findPath(x: number, y: number, r: number, tx: number, ty: number): Pt[] | null {
-  const cells = astar(cellOf(x), cellOf(y), cellOf(tx), cellOf(ty));
+export function findPath(x: number, y: number, r: number, tx: number, ty: number, layer: Layer = 'foot'): Pt[] | null {
+  const cells = astar(cellOf(x), cellOf(y), cellOf(tx), cellOf(ty), layer);
   if (!cells) return null;
+  if (cells.length === 1) return los(x, y, tx, ty, r, layer) ? [{ x: tx, y: ty }] : []; // a step within the same cell
   const pts: Pt[] = cells.map(([cx, cy]) => ({ x: cellCenter(cx), y: cellCenter(cy) }));
   pts[0] = { x, y };
   pts[pts.length - 1] = { x: tx, y: ty };
@@ -102,7 +107,7 @@ export function findPath(x: number, y: number, r: number, tx: number, ty: number
   let i = 0;
   while (i < pts.length - 1) {
     let j = pts.length - 1;
-    while (j > i + 1 && !los(pts[i].x, pts[i].y, pts[j].x, pts[j].y, r)) j--;
+    while (j > i + 1 && !los(pts[i].x, pts[i].y, pts[j].x, pts[j].y, r, layer)) j--;
     out.push(pts[j]); i = j;
   }
   out.shift();
@@ -110,7 +115,7 @@ export function findPath(x: number, y: number, r: number, tx: number, ty: number
 }
 
 /** Distinct free cells near a point, nearest first. */
-export function freeCellsNear(px: number, py: number, count: number): [number, number][] {
+export function freeCellsNear(px: number, py: number, count: number, layer: Layer = 'foot'): [number, number][] {
   const cx = cellOf(px), cy = cellOf(py);
   const res: [number, number][] = [];
   const seen = new Set<number>();
@@ -119,7 +124,7 @@ export function freeCellsNear(px: number, py: number, count: number): [number, n
     for (let dy = -ring; dy <= ring; dy++) for (let dx = -ring; dx <= ring; dx++) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
       const x = cx + dx, y = cy + dy, k = y * W + x;
-      if (isBlockedCell(x, y) || seen.has(k)) continue;
+      if (isBlockedCell(x, y, layer) || seen.has(k)) continue;
       seen.add(k);
       cand.push([x, y, Math.hypot(cellCenter(x) - px, cellCenter(y) - py)]);
     }

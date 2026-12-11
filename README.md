@@ -80,6 +80,16 @@ Built to be extended, each piece in its own file under `src/combat/`:
 For now line of sight is ignored (the wall is low enough to shoot over) and the target does not
 fire back.
 
+### Barrier and booth controls
+- **Road barrier**: a boom across the road at the gate. Tap it, press the **Close/Open** button, or press **G**.
+  Down, it stops vehicles; people on foot duck under it. It won't come down on a vehicle standing in the
+  gate, and vehicles already driving for the gate stop short and re-plan. The footpath's wall gap is
+  always too narrow for vehicles. (Cells can be closed to vehicles only: `setVehicleBlock` in
+  `src/world/map.ts`; pathfinding takes a `'foot' | 'vehicle'` layer.) Logic: `src/sim/barrier.ts`.
+- **Booth**: tap it (or press **B**) to close or open the foot checkpoint. Closing it during a check
+  cancels the check and sends that traveller back north to their own country. The rest of the line
+  waits behind a rope at the stop line until you open it again. A lamp on the booth shows its state.
+
 ## Develop
 ```bash
 npm install

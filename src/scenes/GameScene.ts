@@ -3,7 +3,9 @@ import { WORLD_W, WORLD_H } from '../config';
 import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
 import { renderTerrain, renderPersonSprite, renderVehicleSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
-import { createCheckpoint, updateCheckpoint, checkProgress, type Checkpoint } from '../sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, type Checkpoint } from '../sim/checkpoint';
+import { createBarrier, updateBarrier, toggleBarrier, hitBarrier, reach as barrierReach, PIVOT, type Barrier } from '../sim/barrier';
+import { TS, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
 import { Hud } from '../ui/hud';
@@ -23,6 +25,7 @@ const MAX_SMOKE = 300;
 export class GameScene extends Phaser.Scene {
   units: Unit[] = createUnits();
   checkpoint: Checkpoint = createCheckpoint(this.units);
+  barrier: Barrier = createBarrier(true); // road gate starts open
   view = new View();
   controls!: Controls;
   hud!: Hud;
@@ -64,7 +67,11 @@ export class GameScene extends Phaser.Scene {
 
     this.hud = new Hud(terrain);
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
-      v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)));
+      v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
+      (x, y, pad) => hitBarrier(this.barrier, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null,
+      name => (name === 'barrier' ? this.toggleGate() : this.toggleBooth()));
+    this.hud.onGate = () => this.toggleGate();
+    this.hud.setGate(!this.barrier.open);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id));
     this.scale.on('resize', (s: Phaser.Structs.Size) => this.view.resize(s.width, s.height));
 
@@ -75,7 +82,7 @@ export class GameScene extends Phaser.Scene {
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, combat: this.combat, view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, combat: this.combat, view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; } };
   }
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
@@ -85,6 +92,56 @@ export class GameScene extends Phaser.Scene {
     if (this.sprites.size > this.units.length) {
       const live = new Set(this.units.map(u => u.id));
       for (const [id, s] of this.sprites) if (!live.has(id)) { s.destroy(); this.sprites.delete(id); }
+    }
+  }
+
+  /** Raise or lower the road barrier (vehicles only). */
+  private toggleGate() {
+    const r = toggleBarrier(this.barrier, this.units);
+    if (r === 'blocked') { this.hud.toast('A vehicle is in the gate. Move it out before lowering the barrier.'); return; }
+    this.hud.setGate(r === 'closing');
+    this.hud.toast(r === 'closing' ? 'Barrier down: vehicles can\'t cross. People on foot still can.' : 'Barrier going up: the road is open to vehicles.');
+  }
+
+  /** Close or reopen the foot checkpoint at the booth. */
+  private toggleBooth() {
+    const r = toggleCheckpoint(this.checkpoint);
+    this.hud.toast(!r.closed ? 'Checkpoint open: the inspector is calling people forward again.'
+      : r.turnedBack !== null ? 'Checkpoint closed. The traveller being checked was sent back. The line waits.'
+      : 'Checkpoint closed: the line waits until you open it.');
+  }
+
+  /**
+   * The boom: post, counterweight and striped arm. Raised, it points up at the camera, so it looks
+   * short and its shadow on the road stretches out instead.
+   */
+  private drawBarrier(a: Phaser.GameObjects.Graphics) {
+    const b = this.barrier, len = barrierReach(b), x = PIVOT.x, y = PIVOT.y, ex = x + len;
+    const sh = 3 + b.k * 9; // shadow offset grows as the arm rises
+    a.lineStyle(5, 0x000000, 0.22).lineBetween(x + 3, y + 4, x + 3 + len + 30 * b.k, y + 4 + sh);
+    a.lineStyle(6 + b.k * 2, 0x2a2a2a, 1).lineBetween(x, y, ex, y);
+    const n = Math.max(1, Math.round(8 * len / 128));
+    for (let i = 0; i < n; i++) {
+      a.lineStyle(4 + b.k * 2, i % 2 ? 0xf2f2f2 : 0xd0302a, 1).lineBetween(x + len * i / n, y, x + len * (i + 1) / n, y);
+    }
+    a.fillStyle(0x3a3a3a, 1).fillCircle(x - 9, y, 4.5);                                  // counterweight
+    a.fillStyle(0x222222, 1).fillRect(x - 6, y - 6, 12, 12);                             // post
+    a.fillStyle(b.blocking ? 0xff4a3a : 0x6aff5a, 1).fillCircle(x, y, 3);                // lamp on the post
+  }
+
+  /** Booth closed: a red lamp on the booth and a rope across the path at the stop line. Open: green lamp. */
+  private drawBoothState(a: Phaser.GameObjects.Graphics) {
+    const closed = this.checkpoint.closed;
+    const lx = (BOOTH_X + 1) * TS - 5, ly = BOOTH_Y * TS + 5;
+    a.fillStyle(0x000000, 0.5).fillCircle(lx, ly, 4.5);
+    a.fillStyle(closed ? 0xff3a2a : 0x5aff4a, 1).fillCircle(lx, ly, 3.2);
+    if (closed) {
+      const y = STOP_LINE_Y * TS + 2, x0 = FOOT_X * TS - 1, x1 = (FOOT_X + 1) * TS - 2;
+      a.fillStyle(0x333333, 1).fillRect(x0 - 2, y - 3, 4, 6).fillRect(x1 - 2, y - 3, 4, 6);
+      for (let i = 0; i < 6; i++) {
+        const t0 = i / 6, t1 = (i + 1) / 6;
+        a.lineStyle(2.5, i % 2 ? 0xf2f2f2 : 0xd0302a, 1).lineBetween(x0 + (x1 - x0) * t0, y, x0 + (x1 - x0) * t1, y);
+      }
     }
   }
 
@@ -211,6 +268,7 @@ export class GameScene extends Phaser.Scene {
   update(_t: number, delta: number) {
     const dt = Math.min(0.05, delta / 1000);
     this.controls.update(dt);
+    updateBarrier(this.barrier, this.units, dt);
     for (const id of updateCheckpoint(this.checkpoint, this.units, dt)) {
       const u = this.units.find(x => x.id === id);
       if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0 });
@@ -261,6 +319,8 @@ export class GameScene extends Phaser.Scene {
     const a = this.above; a.clear();
     this.drawSmoke(a, dt);
     this.drawCheckpoint(a, dt, css);
+    this.drawBarrier(a);
+    this.drawBoothState(a);
     for (const u of this.units) if (u.selected) {
       a.fillStyle(0x000000, 0.6).fillRect(u.x - 12, u.y - u.r - 12, 24, 4);
       a.fillStyle(0x7dff6a, 1).fillRect(u.x - 12, u.y - u.r - 12, 24 * u.hp / u.maxHp, 4);
