@@ -1,5 +1,5 @@
 /**
- * Subdual: non-lethal hits fill a resistance bar (shown in blue); when it is full the person drops,
+ * Subdual: non-lethal hits build up (shown as a blue bar that drains from full); at max the person drops,
  * knocked down but alive. Kept beside health (`health.ts`) and just as small, so recovery over time,
  * restraints or arrests can be added here later.
  */

@@ -33,7 +33,7 @@ export interface Traveller {
  * How their crossing ended: let in, refused (papers), sent back because the booth closed on them,
  * or refused and ran for it: got away (`escaped`) or was stopped (`caught`).
  */
-export type Outcome = 'admitted' | 'denied' | 'sentBack' | 'escaped' | 'caught';
+export type Outcome = 'admitted' | 'denied' | 'sentBack' | 'escaped' | 'caught' | 'deported';
 export interface CheckResult { id: number; admit: boolean; reasons: string[] }
 
 export interface CheckpointOptions {
@@ -57,6 +57,7 @@ export interface Checkpoint {
   spawnT: number;          // s until the next arrival
   served: number;          // travellers cleared so far
   turnedBack: number;      // travellers sent back north (booth closed on them)
+  deported: number;        // taken north of the wall by a guard and let go
   denied: number;          // travellers refused entry by the inspector
   escaped: number;         // refused travellers who ran for it and made it across
   caught: number;          // refused travellers who ran for it and were stopped
@@ -96,7 +97,7 @@ export function createCheckpoint(units: Unit[], opts: Partial<CheckpointOptions>
   const insp = makeUnit(nextId(units), 'inspector', INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 'inspector');
   insp.heading = 0; // faces the lane
   units.push(insp);
-  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, denied: 0, escaped: 0, caught: 0, closed: false, gateK: 1, opts: o, rnd };
+  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, denied: 0, escaped: 0, caught: 0, deported: 0, closed: false, gateK: 1, opts: o, rnd };
 }
 
 /** Send `u` to `p` (re-plans only when the target changes, or when it got pushed off and stopped). */
@@ -236,6 +237,18 @@ export function spawnTraveller(cp: Checkpoint, units: Unit[], behavior: Travelle
     identity: generateIdentity(cp.rnd, cp.opts.today, papers), seen: 0, outcome: null, reasons: [], behavior });
   cp.line.push(u.id);
   return u;
+}
+
+/**
+ * A traveller who was taken north of the wall and let go (deported) walks back to their own country.
+ * Returns false if they are not one of ours.
+ */
+export function sendHome(cp: Checkpoint, id: number): boolean {
+  const tr = cp.travellers.get(id);
+  if (!tr) return false;
+  tr.stage = 'turnedBack'; tr.outcome = 'deported'; tr.target = null; tr.tries = 0; tr.retry = 0;
+  cp.deported++;
+  return true;
 }
 
 /**

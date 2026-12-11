@@ -3,7 +3,7 @@ import { WORLD_W, WORLD_H } from '../config';
 import { createUnits, orderMove, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
 import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
-import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { personHtml, itemsHtml } from '../ui/personPanel';
 import { createTraffic, updateTraffic, carById, carStatus, STOP_ZONE, type Traffic } from '../sim/traffic';
 import { createBarrier, updateBarrier, toggleBarrier, hitBarrier, reach as barrierReach, PIVOT, ARM_LEN, type Barrier } from '../sim/barrier';
@@ -11,7 +11,7 @@ import { TS, BOOTH_X, BOOTH_Y } from '../config';
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
 import { Hud } from '../ui/hud';
-import { createCombat, orderAttack, cancelAttack, updateCombat, setReady, readyState, setStance, stanceOf, setForce, forceOf, weaponDef } from '../combat/combat';
+import { createCombat, orderAttack, cancelAttack, forgetPost, updateCombat, setReady, readyState, setStance, stanceOf, setForce, forceOf, weaponDef } from '../combat/combat';
 import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
 import type { SoldierState } from '../ui/hud';
 import { weaponOf } from '../combat/weapons';
@@ -20,8 +20,10 @@ import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact } from '../economy/economy';
 import { travellerAdmitted } from '../economy/income';
 import { DebugMenu } from '../debug/debugMenu';
-import { createPrison, cellDoorLine } from '../prison/prison';
-import { createDetention, updateDetention } from '../prison/detention';
+import { createPrison, cellDoorLine, cellAt, cellOf } from '../prison/prison';
+import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '../prison/actions';
+import { RadialMenu } from '../ui/radialMenu';
+import { createDetention, updateDetention, jobFor } from '../prison/detention';
 import { MoneyLayer } from './MoneyLayer';
 import { createIdle, updateIdle, idleTurn } from '../idle/idle';
 import { IdleLayer } from '../idle/IdleLayer';
@@ -41,6 +43,8 @@ export class GameScene extends Phaser.Scene {
   barrier: Barrier = createBarrier(true); // road gate starts open
   traffic: Traffic = createTraffic(this.units); // cars at the road checkpoint (debug spawns only for now)
   private inspecting: number | null = null; // traveller shown in the info panel
+  private radial!: RadialMenu;
+  private radialFor: { id: number; list: CaptiveAction[]; sig: string } | null = null; // who the radial menu is open on
   view = new View();
   controls!: Controls;
   hud!: Hud;
@@ -91,13 +95,17 @@ export class GameScene extends Phaser.Scene {
     this.hud = new Hud(terrain);
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
-      (x, y, pad) => this.pickTraveller(x, y, pad) ?? (hitBarrier(this.barrier, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null),
-      name => (name === 'barrier' ? this.toggleGate() : name === 'booth' ? this.toggleBooth() : this.inspectPerson(Number(name.split(':')[1]))),
+      (x, y, pad) => this.pickTraveller(x, y, pad) ?? (hitBarrier(this.barrier, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null)
+        ?? (cellAt(this.detention.prison, x, y) ? `cell:${cellAt(this.detention.prison, x, y)!.index}` : null),
+      name => (name === 'barrier' ? this.toggleGate() : name === 'booth' ? this.toggleBooth()
+        : name.startsWith('cell:') ? this.openCell(Number(name.split(':')[1])) : this.inspectPerson(Number(name.split(':')[1]))),
       () => this.toggleReady(), () => this.cycleStance(), () => this.toggleForce());
     this.hud.onForce = () => this.toggleForce();
     this.hud.onStance = s => this.setStance(s);
     this.hud.onGate = () => this.toggleGate();
-    this.hud.onPersonClose = () => { this.inspecting = null; };
+    this.hud.onPersonClose = () => { this.inspecting = null; this.radial.close(); };
+    this.radial = new RadialMenu(m => this.hud.toast(m));
+    this.radial.onClose = () => { this.radialFor = null; };
     this.hud.setGate(!this.barrier.open);
     this.hud.setFunds(this.economy.funds);
     onTransaction(this.economy, tx => this.hud.setFunds(tx.balance, tx.amount));
@@ -145,7 +153,65 @@ export class GameScene extends Phaser.Scene {
 
   /** Open the info panel on a traveller (tap the same one again to close it). */
   private inspectPerson(id: number) {
+    const u = this.units.find(x => x.id === id);
+    if (u?.captive === 'jailed') { const c = cellOf(this.detention.prison, id); if (c) { this.openCell(c.index); return; } }
     this.inspecting = this.inspecting === id ? null : id;
+    // someone knocked out on the ground: what to do with them
+    if (this.inspecting !== null && u && u.down && !u.captive && !jobFor(this.detention, id)) this.openRadial(u, DOWNED_ACTIONS);
+    else this.radial.close();
+  }
+
+  /** Tap a prison cell: who is inside, and what can be done with them. */
+  private openCell(i: number) {
+    const id = this.detention.prison.cells[i]?.occupant;
+    const u = id == null ? undefined : this.units.find(x => x.id === id);
+    if (!u) return;
+    if (this.radialFor?.id === u.id) { this.radial.close(); this.inspecting = null; return; }
+    this.inspecting = travellerById(this.checkpoint, u.id) ? u.id : null;
+    if (!this.inspecting) this.hud.toast(`${TYPES[u.type].name}, held in cell ${i + 1}.`);
+    this.openRadial(u, CELL_ACTIONS);
+  }
+
+  /** Where someone is held, for the info panel (undefined when they are free). */
+  private custody(id: number): { text: string; tone: 'bad' } | undefined {
+    const u = this.units.find(x => x.id === id), j = jobFor(this.detention, id);
+    const bad = (text: string) => ({ text, tone: 'bad' as const });
+    if (!u) return undefined;
+    if (j) return bad(j.kind === 'deport' ? 'Being deported: taken north of the wall' : 'Being taken to prison');
+    if (u.captive === 'jailed') return bad(`In prison, cell ${(cellOf(this.detention.prison, id)?.index ?? 0) + 1}`);
+    if (u.down) return bad('Knocked out');
+    return undefined;
+  }
+
+  private captiveCtx() { return { det: this.detention, combat: this.combat, units: this.units }; }
+
+  /** The radial menu on `u` with the actions from `list` that apply to them. */
+  private openRadial(u: Unit, list: CaptiveAction[]) {
+    const opts = actionsFor(list, this.captiveCtx(), u);
+    if (!opts.length) { this.radial.close(); return; }
+    const sig = opts.map(o => `${o.action.id}:${o.blocked ?? ''}`).join('|');
+    this.radialFor = { id: u.id, list, sig };
+    const s = this.view.toScreen(u.x, u.y);
+    const title = u.captive === 'jailed' ? `Cell ${(cellOf(this.detention.prison, u.id)?.index ?? 0) + 1}` : u.role === 'traveller' ? 'Knocked out' : TYPES[u.type].name;
+    this.radial.show(`unit:${u.id}`, s.x / DPR, s.y / DPR, title, opts.map(o => ({
+      id: o.action.id, label: o.action.label, icon: o.action.icon, blocked: o.blocked,
+      pick: () => { this.hud.toast(o.action.run(this.captiveCtx(), u)); },
+    })));
+    this.radialFor.sig = sig;
+  }
+
+  /** Keep the radial on its person; refresh it when an option opens up or closes; shut it when nothing applies. */
+  private updateRadial() {
+    const rf = this.radialFor;
+    if (!rf || !this.radial.open) return;
+    const u = this.units.find(x => x.id === rf.id);
+    const opts = u ? actionsFor(rf.list, this.captiveCtx(), u) : [];
+    const stillThere = u && (rf.list === CELL_ACTIONS ? u.captive === 'jailed' : u.down && !u.captive);
+    if (!u || !stillThere || !opts.length || jobFor(this.detention, u.id)) { this.radial.close(); return; }
+    const sig = opts.map(o => `${o.action.id}:${o.blocked ?? ''}`).join('|');
+    if (sig !== rf.sig) { this.openRadial(u, rf.list); return; }
+    const s = this.view.toScreen(u.x, u.y);
+    this.radial.place(s.x / DPR, s.y / DPR);
   }
 
   /** Raise or lower the road barrier (vehicles only). */
@@ -348,7 +414,7 @@ export class GameScene extends Phaser.Scene {
     if (cur === null) { this.hud.toast('Select rangers or guards on foot to switch weapons.'); return; }
     const next = cur === 'nonLethal' ? 'lethal' : 'nonLethal';
     setForce(this.combat, sel, next);
-    this.hud.toast(next === 'nonLethal' ? 'Non-lethal: batons out. Hits fill the blue bar; when it is full they drop.' : 'Lethal: guns.', 2600);
+    this.hud.toast(next === 'nonLethal' ? 'Non-lethal: batons out. Each hit drains the blue bar; when it is empty they drop.' : 'Lethal: guns.', 2600);
   }
 
   /** T on desktop: step to the next stance in the list. */
@@ -378,6 +444,7 @@ export class GameScene extends Phaser.Scene {
 
   private board(v: Unit) {
     const sel = this.units.filter(u => u.selected && !isVehicle(u) && onMap(u));
+    forgetPost(this.combat, sel);
     const n = orderBoard(sel, v);
     const name = TYPES[v.type].name;
     if (!n) { this.hud.toast(`${name} is full.`); return; }
@@ -465,7 +532,7 @@ export class GameScene extends Phaser.Scene {
     }
     const shots = updateCombat(this.combat, this.units, dt);
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
-    updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy);
+    for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
     const wasOpen = this.barrier.open;
     updateTraffic(this.traffic, this.units, this.barrier, dt);
     if (this.barrier.open !== wasOpen) this.hud.setGate(!this.barrier.open); // raised or lowered for a car
@@ -554,7 +621,8 @@ export class GameScene extends Phaser.Scene {
       const live = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
       const car = this.inspecting !== null && (!live || live.role === 'motorist') ? carById(this.traffic, this.inspecting) : undefined;
       const tr = car ? car.driver : this.inspecting !== null ? travellerById(this.checkpoint, this.inspecting) : undefined;
-      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : undefined, car ? 'driver' : 'traveller') : null, tr ? itemsHtml(tr) : '');
+      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : this.custody(tr.id), car ? 'driver' : 'traveller') : null, tr ? itemsHtml(tr) : '');
+      this.updateRadial();
     }
   }
 }

@@ -85,13 +85,20 @@ vehicle just drives past, he waits a moment first).
 rangers, carry a pistol (shorter range, less damage and accuracy than the rifle) and a baton.
 
 **Non-lethal force**: rangers and guards can switch to their baton (rangers use the same baton for
-now). They walk right up, wind up and swing (75% to hit). A hit fills the target's **blue resistance
-bar**; when it is full the target drops, knocked down but alive, and nobody can attack them any more.
+now). They walk right up, wind up and swing (75% to hit). The target's **blue resistance bar**
+starts full and each hit drains it; when it is empty the target drops, knocked down but alive, and
+nobody can attack them any more.
 The dead and the knocked out lie flat on their back (their own lying-down sprite); the knocked out
 have little stars circling over their head until they are cuffed (`FX.dizzy`).
 With a target on the move they **sprint** to catch up (faster than any runner), then swing. A baton
 hit that doesn't drop the target **staggers** them for a moment: slower, easier to hit, and each hit
-fills the blue bar faster. Rangers and guards start **non-lethal** and **aggressive**.
+fills the blue bar faster. A bullet that doesn't kill staggers too, for a shorter moment. The
+**wounded move slower**: speed falls with lost health, down to 40% near death (`WOUND`). With guns,
+rangers and guards that have engaged someone **keep after them** at a normal run (never a sprint) to
+stay in range and in sight, and only let go past `PURSUIT.lethalGiveUpAt`. When a fight a unit
+started on its own is over (the enemy is down, dead, gone or taken to prison), it **walks back to the
+spot it left**; a new order from you cancels that. Rangers and guards start
+**non-lethal** and **aggressive**.
 
 Selecting rangers or guards shows the **soldier toolbar**:
 - **Weapon**: out (raised while walking, a little slower, ready at once) or stowed.
@@ -110,8 +117,8 @@ Built to be extended, each piece in its own file under `src/combat/`:
 - `stances.ts` stance definitions (`pickTarget`, `retaliate`); the toolbar builds its buttons from
   this list, so a new stance is one entry.
 - `lineOfFire.ts` what blocks a shot (`COVER`: trees, rocks, buildings, vehicles) and the ray test.
-- `tactics.ts` melee pursuit (`PURSUIT`: sprint speed, when to draw and give up) and `STAGGER`
-  (duration, slow, hit and subdual bonus).
+- `tactics.ts` pursuit (`PURSUIT`: melee sprint, when to draw and give up, lethal follow), `STAGGER`
+  (baton and gunshot durations, slow, hit and subdual bonus) and `WOUND` (slower when hurt).
 - `combat.ts` attack orders and the walk, ready, aim, fire cycle; `hitChance()` is the hook for
   range, cover or skill modifiers. Returns shot events; no rendering.
 - `effects.ts` blood splats and effect tuning (colours, sizes, lifetimes) as plain data.
@@ -179,10 +186,25 @@ them to the prison, through the corridor and into a free cell. The door slides s
 stays there. The escort then walks back out and takes orders again; while escorting, they can't
 be selected and don't fight. If **all cells are full**, nobody is taken in: they are left where they fell.
 
+Knocked-out **migrants** are not taken in on their own: tap one and a **radial menu** opens with
+**Deport** (a guard drags them north of the wall and lets go; they walk home) and **Detain** (cuffed
+and taken to a cell; greyed out when the prison is full). Tap an occupied **cell** to see who is inside
+(the info panel) and get **Deport**: a guard fetches them out of the cell, takes them north of the wall
+and lets go. After any job the guard walks back to their post. Enemy soldiers are still taken in
+straight away (`DETENTION.auto`).
+
 - `src/prison/prison.ts` the building (`PRISON_LAYOUT`: footprint, entrance, number of cells), the
-  cells and doors, timings (`PRISON`), and `PRISON_ACTIONS`, the hook for what can be done with a
-  prisoner later (release, execute, ...). It is empty for now.
-- `src/prison/detention.ts` escort jobs: walk over, cuff, lead, lock in, leave.
+  cells and doors, timings (`PRISON`).
+- `src/prison/detention.ts` escort jobs (detain, deport): walk over, cuff, lead, lock in or let go.
+- `src/prison/actions.ts` what can be done with someone down (`DOWNED_ACTIONS`) or in a cell
+  (`CELL_ACTIONS`): each action says when it shows, why it is greyed out, and what it does. Release,
+  execute, ... are one entry each.
+
+### Radial menu
+`src/ui/radialMenu.ts` is a reusable ring of options around whatever was tapped: one option fills the
+whole ring, n options split it evenly. Tap a slice to pick it, the centre or anywhere else to close;
+greyed-out options say why when tapped. On phones in portrait it docks low and centred, clear of the
+info panel. The geometry (`src/ui/radial.ts`) is pure and tested.
 
 ## Debug menu
 For testing, a small **DBG** tab on the left edge (or the ` key) opens a menu: add or take $100 (through
