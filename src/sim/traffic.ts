@@ -9,8 +9,8 @@
  *   2. search: the customs guard walks once around the car with an under-vehicle mirror; the loop
  *      itself is the progress.
  * Then the boom barrier lifts by itself, the car drives on into town and off the map, and the boom drops
- * again. The player's control is the sliding gate north of the stopping zone (src/sim/roadGate.ts):
- * closed, new cars queue behind it, while a car already in the zone is still dealt with.
+ * again. The player's control is the sliding gate on the town side of the barrier (src/sim/roadGate.ts):
+ * closed, cars are still checked, but a cleared car waits in the zone (boom down) until it opens.
  * Cars queue behind each other. They turn up by themselves, far less often than people on foot (and
  * from the debug menu). None are refused yet:
  * see `decideCar` for the hook.
@@ -38,7 +38,7 @@ export interface Car {
   loop: Pt[];            // the guard's walk around this car (world px), set when the search starts
   walked: number;        // px of the loop walked so far
   replan: number;        // s until the car may re-plan toward its slot
-  held: boolean;         // waiting behind the closed sliding gate
+  held: boolean;         // cleared, but waiting in the zone for the closed sliding gate
 }
 
 export interface TrafficOptions {
@@ -83,12 +83,10 @@ export const HUT_DOOR_OUT: Pt = { x: HUT_X * TS - 14, y: HUT_Y * TS + 32 };
 /** The staff come out once an incoming car is this far down the road (about halfway to the stopping zone). */
 export const ALERT_Y = CAR_STOP_Y / 2;
 const CAR_GAP = 64;  // px between queued cars
-/** Where the front car waits behind the sliding gate. */
-export const HOLD_Y = SLIDE_Y * TS - 22;
-/** Where the car in queue place `i` stops: 0 = the stopping zone, the rest north of the sliding gate. */
-export const carSlot = (i: number): Pt => ({ x: CAR_LANE_X, y: i === 0 ? CAR_STOP_Y : HOLD_Y - (i - 1) * CAR_GAP });
-/** Still north of the sliding gate (not yet through it). */
-const northOfGate = (car: Unit) => car.y < (SLIDE_Y + 1) * TS;
+/** Where the second car in line waits, clear of the guard's walk round the car in the zone. */
+export const QUEUE_Y = CAR_STOP_Y - 86;
+/** Where the car in queue place `i` stops: 0 = the stopping zone, the rest queue up the road behind it. */
+export const carSlot = (i: number): Pt => ({ x: CAR_LANE_X, y: i === 0 ? CAR_STOP_Y : QUEUE_Y - (i - 1) * CAR_GAP });
 /** The painted stopping zone (world px). */
 export const STOP_ZONE = { x0: CAR_LANE_X - 26, x1: CAR_LANE_X + 26, y0: CAR_STOP_Y - 30, y1: CAR_STOP_Y + 26 };
 
@@ -209,9 +207,6 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate:
   // queue places: everyone not yet released moves up
   const waiting = t.cars.filter(c => c.phase !== 'leaving'); // a cleared car waiting for the barrier still holds the zone
   waiting.forEach((c, i) => { c.slot = i; });
-  // the gate is shut and the zone beyond it is free: everyone north of it waits one place further back
-  const front = waiting[0] && byId.get(waiting[0].id);
-  const shift = gate.blocking && front && waiting[0].phase === 'approach' && northOfGate(front) ? 1 : 0;
 
   for (const c of t.cars) {
     const car = byId.get(c.id);
@@ -219,11 +214,9 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate:
     c.replan -= dt;
     switch (c.phase) {
       case 'approach': {
-        const place = gate.blocking && northOfGate(car) ? c.slot + shift : c.slot; // 0 is past the gate
-        c.held = gate.blocking && northOfGate(car) && place === 1;
-        const p = carSlot(place);
+        const p = carSlot(c.slot);
         if (parked(car, p)) {
-          if (place === 0) { c.phase = 'papers'; c.driver.stage = 'called'; }
+          if (c.slot === 0) { c.phase = 'papers'; c.driver.stage = 'called'; }
         } else if (!car.path.length && car.speedNow < 1 && c.replan <= 0) { driveTo(car, p); c.replan = 1; }
         else if (car.path.length && Math.hypot(car.path[car.path.length - 1].x - p.x, car.path[car.path.length - 1].y - p.y) > 2) { driveTo(car, p); }
         break;
@@ -274,7 +267,9 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate:
         break;
       }
       case 'release': {
-        // cleared: the boom lifts by itself, and the car goes once it is fully up
+        // cleared: once the sliding gate is open the boom lifts by itself, and the car goes once it is fully up
+        c.held = gate.blocking;
+        if (c.held) break;
         if (barrier.blocking) { if (!barrier.open) toggleBarrier(barrier, units); break; }
         c.phase = 'leaving'; c.driver.stage = 'leaving';
         driveTo(car, CAR_EXIT);
@@ -304,7 +299,7 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate:
 
   // staff with nothing to do: out at their posts facing the road while a car is coming (once it is about
   // halfway down) or waiting in the zone, otherwise back inside the hut on their chairs
-  const alert = t.cars.some(c => c.phase !== 'leaving' && (c.phase !== 'approach' || (!c.held && (byId.get(c.id)?.y ?? 0) >= ALERT_Y)));
+  const alert = t.cars.some(c => c.phase !== 'leaving' && (c.phase !== 'approach' || (byId.get(c.id)?.y ?? 0) >= ALERT_Y));
   const idle = (u: Unit | undefined, nav: StaffNav, post: Pt, seat: Pt) => {
     if (!u) return;
     if (!alert) return staffHome(u, nav, seat, dt);
@@ -315,8 +310,8 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate:
   return events;
 }
 
-/** The boom's reach for the player's own vehicles: about five cells either side of it, across the road. */
-const BOOM_NEAR = { x0: GATE_X0 * TS - 16, x1: (GATE_X1 + 1) * TS + 16, y0: (BARRIER_Y - 5) * TS, y1: (BARRIER_Y + 6) * TS };
+/** The boom's reach for the player's own vehicles: five cells north of it, and south to just past the sliding gate. */
+const BOOM_NEAR = { x0: GATE_X0 * TS - 16, x1: (GATE_X1 + 1) * TS + 16, y0: (BARRIER_Y - 5) * TS, y1: (SLIDE_Y + 3) * TS };
 const inBox = (u: Unit, b: typeof BOOM_NEAR) => u.x > b.x0 && u.x < b.x1 && u.y > b.y0 && u.y < b.y1;
 
 /**
@@ -327,7 +322,7 @@ function autoBarrier(t: Traffic, units: Unit[], barrier: Barrier, byId: Map<numb
   const clearY = (BARRIER_Y + 1) * TS + 8;
   const want = t.cars.some(c => {
     const car = byId.get(c.id);
-    return car && (c.phase === 'release' || c.phase === 'leaving') && car.y - car.r < clearY;
+    return car && ((c.phase === 'release' && !c.held) || c.phase === 'leaving') && car.y - car.r < clearY;
   }) || units.some(u => isVehicle(u) && onMap(u) && u.role !== 'motorist' && u.crew.length > 0 && inBox(u, BOOM_NEAR)); // anyone of ours at the wheel near it
   if (want !== barrier.open) toggleBarrier(barrier, units); // lowering is refused while a vehicle is under it: tried again next tick
 }
@@ -346,10 +341,10 @@ export const carById = (t: Traffic, id: number): Car | undefined => t.cars.find(
 /** One line on where a car is in the checkpoint, for the info panel. */
 export function carStatus(c: Car): { text: string; tone: '' | 'good' | 'bad' } {
   switch (c.phase) {
-    case 'approach': return c.held ? { text: 'Waiting at the closed gate', tone: '' } : { text: c.slot === 0 ? 'Driving up to the stopping zone' : `Queuing on the road, ${c.slot + 1}${['st', 'nd', 'rd'][c.slot] ?? 'th'} in line`, tone: '' };
+    case 'approach': return { text: c.slot === 0 ? 'Driving up to the stopping zone' : `Queuing on the road, ${c.slot + 1}${['st', 'nd', 'rd'][c.slot] ?? 'th'} in line`, tone: '' };
     case 'papers': return { text: c.driver.checkT > 0 ? `Driver's papers being checked: ${Math.round(c.driver.seen * 100)}%` : 'Officer walking to the driver\'s window', tone: '' };
     case 'search': return { text: `Car being searched: ${Math.round(c.search * 100)}%`, tone: '' };
-    case 'release': return { text: 'Cleared: the barrier is going up', tone: 'good' };
+    case 'release': return c.held ? { text: 'Cleared: waiting for the gate to open', tone: '' } : { text: 'Cleared: the barrier is going up', tone: 'good' };
     case 'leaving': return c.driver.stage === 'gone' ? { text: 'Drove into Halvik', tone: 'good' } : { text: 'Cleared: driving into Halvik', tone: 'good' };
   }
 }

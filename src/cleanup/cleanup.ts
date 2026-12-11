@@ -23,7 +23,7 @@
  * it drives up to the gate in the east lane (the cars waiting for inspection use the west lane), and
  * if the barrier is down it raises it, waits for it to go up, drives through and lowers it again
  * behind itself (the game's automatic boom comes down by itself). If the player has shut the sliding
- * gate north of the checkpoint, the staff open it for their van and shut it again behind it.
+ * gate on the town side of the barrier, the staff open it for their van and shut it again behind it.
  *
  * It is a service: `callCleanup` says whether the crew can come, and `updateCleanup` reports what
  * happened as events, so prices or other reactions (an economy charge per call, per body) hook in
@@ -64,8 +64,8 @@ export const VAN_SPAWN: Pt = { x: cellCenter(0), y: cellCenter(24) };
 
 /** Where the van waits for the road gate, either side of the wall: in the east lane, three rows out. */
 export const GATE_LANE_X = GATE_X1 * TS;
-export const GATE_SOUTH: Pt = { x: GATE_LANE_X, y: cellCenter(WALL_Y1 + 3) };
-export const GATE_NORTH: Pt = { x: GATE_LANE_X, y: cellCenter(SLIDE_Y - 2) }; // north of the sliding gate too
+export const GATE_SOUTH: Pt = { x: GATE_LANE_X, y: cellCenter(SLIDE_Y + 2) }; // south of the sliding gate too
+export const GATE_NORTH: Pt = { x: GATE_LANE_X, y: cellCenter(WALL_Y0 - 5) };
 /** North of the border wall (the other country's side). */
 export const northOfWall = (p: Pt) => p.y < WALL_Y0 * TS;
 
@@ -130,7 +130,7 @@ export interface CleanupEvent { jobId: number; kind: CleanupEventKind; bodies?: 
 export interface CleanupContext {
   idle?: Idle;              // plays the look-around when there is nothing to clean
   barrier?: Barrier;        // the road gate's barrier: raised for the van (and, if it is a manual one, lowered again behind it)
-  roadGate?: RoadGate;      // the sliding gate north of the checkpoint: staff open it for their van and shut it behind
+  roadGate?: RoadGate;      // the sliding gate on the town side of the barrier: staff open it for their van and shut it behind
   rnd?: () => number;
 }
 

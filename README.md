@@ -178,10 +178,14 @@ foot; `spawnEvery` in `DEFAULT_TRAFFIC`), and from the debug menu (**Spawn → V
 - When he is back at the driver's door the car is cleared and pays its **$4** entry fee (a "+$4" over
   the car). The red and white **boom barrier** runs itself: it stays down, lifts for the cleared car,
   and drops again once the car is through (it also lifts for your own vehicles driving for the gate).
-- The **sliding metal gate** across the road, just north of the stopping zone, is your control. Tap it,
-  press the **Close/Open** button, or press **G**. Closed, no new car gets past it: they queue behind
-  it, and the inspectors go back inside. A car already in the stopping zone is still checked and let
-  through. It won't slide shut on a car that is driving through it. Logic: `src/sim/roadGate.ts`.
+- The **sliding metal gate** across the road on the town side, a few rows south of the barrier (just
+  past the guard houses), is your control. Tap it, press the **Close/Open** button, or press **G**.
+  Closed, no car gets into town: cars still queue and are checked in the stopping zone, but a cleared
+  car waits there with the boom down until you open the gate. The cleanup van opens it for itself and
+  shuts it again behind. It won't slide shut on a car that is driving through it. Logic: `src/sim/roadGate.ts`.
+- **People get out of the way of cars**: anyone on foot standing or walking in front of a moving vehicle
+  (citizens, travellers, crews, staff, your own idle units) sidesteps out of its lane and then carries
+  on. Your units under a move order keep going. Logic: `dodgeVehicles` in `src/sim/units.ts`.
 - No car is refused yet: drivers carry valid papers, and `decideCar` in `src/sim/traffic.ts` is the
   hook for turning cars back later. Logic: `src/sim/traffic.ts` (no Phaser), tests in
   `tests/traffic.test.ts`.

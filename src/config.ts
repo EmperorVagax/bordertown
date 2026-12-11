@@ -38,5 +38,6 @@ export const ROAD_POST_X = GATE_X1 + 1;                // east verge column wher
 export const HUT_X = ROAD_POST_X + 1, HUT_Y = BARRIER_Y - 5, HUT_W = 2, HUT_H = 2;
 /** Ranger HQ's footprint in cells; new hires walk out of its door, on the side facing the border. */
 export const HQ = { x: 22, y: 26, w: 5, h: 4, door: { cx: 24, cy: 25 } };
-// the sliding metal gate across the road, north of the stopping zone: the player's stop for new cars
-export const SLIDE_Y = BARRIER_Y - 3;
+// the sliding metal gate across the road on the town side of the wall, just south of the guard houses
+// (in front of the barrier as seen from town): the player's stop for cars going into town
+export const SLIDE_Y = WALL_Y1 + 3;
