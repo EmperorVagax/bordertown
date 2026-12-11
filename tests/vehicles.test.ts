@@ -13,7 +13,7 @@ const run = (units: Unit[], seconds: number, each?: (i: number) => void) => {
 };
 /** A fresh world with ranger #1 already sitting in the first jeep. */
 function crewedJeep() {
-  const units = createUnits(undefined, PARKED);
+  const units = createUnits(undefined, undefined, PARKED);
   const r = units.find(u => u.type === 'ranger')!, j = units.find(u => u.type === 'jeep')!;
   orderBoard([r], j);
   run(units, 15);
@@ -22,7 +22,7 @@ function crewedJeep() {
 
 describe('vehicle crew', () => {
   it('vehicles start empty and refuse move orders without a driver', () => {
-    const units = createUnits(undefined, PARKED);
+    const units = createUnits(undefined, undefined, PARKED);
     const jeeps = units.filter(u => u.type === 'jeep');
     expect(jeeps.length).toBeGreaterThan(0);
     for (const j of jeeps) { expect(j.crew).toEqual([]); expect(j.engine).toBe('off'); }
@@ -34,7 +34,7 @@ describe('vehicle crew', () => {
   });
 
   it('a ranger walks to the jeep, gets in, disappears from the map and hands over the selection', () => {
-    const units = createUnits(undefined, PARKED);
+    const units = createUnits(undefined, undefined, PARKED);
     const r = units.find(u => u.type === 'ranger')!, j = units.find(u => u.type === 'jeep')!;
     r.selected = true;
     expect(orderBoard([r], j)).toBe(1);
@@ -48,7 +48,7 @@ describe('vehicle crew', () => {
   });
 
   it('only as many people board as there are seats', () => {
-    const units = createUnits(undefined, PARKED);
+    const units = createUnits(Math.random, 4, PARKED);
     const rangers = units.filter(u => u.type === 'ranger'), j = units.find(u => u.type === 'jeep')!;
     j.crew = [901];                                       // one seat already taken
     const free = TYPES.jeep.seats - 1;

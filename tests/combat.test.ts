@@ -21,7 +21,7 @@ const always = (v: number) => () => v;
  * old defaults (lethal, defensive); pass `defaults` to keep the game's own (non-lethal, aggressive).
  */
 function setup(defaults = false) {
-  const units = createUnits(lcg(7), PARKED);
+  const units = createUnits(lcg(7), 4, PARKED); // a squad of rangers, as before hiring
   const combat = createCombat(units);
   if (!defaults) {
     const armed = units.filter(u => combat.arms.has(u.id));

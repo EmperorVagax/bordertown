@@ -26,6 +26,7 @@ import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '..
 import { RadialMenu } from '../ui/radialMenu';
 import { createTown, lotAt, buildGarage, buyJeep, garageBlocked, jeepBlocked, PRICES_TOWN, type Lot } from '../town/lots';
 import { renderGarage } from '../town/art';
+import { HIRES, hire, hireBlocked, hitHq, hqCenter } from '../sim/hiring';
 import { createStaffGate, updateStaffGate, STAFF_GATE } from '../world/staffGate';
 import { createDetention, updateDetention, jobFor, redirectable } from '../prison/detention';
 import { MoneyLayer } from './MoneyLayer';
@@ -113,8 +114,9 @@ export class GameScene extends Phaser.Scene {
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
       (x, y, pad) => this.pickTraveller(x, y, pad) ?? (hitRoadGate(this.roadGate, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null)
         ?? (cellAt(this.detention.prison, x, y) ? `cell:${cellAt(this.detention.prison, x, y)!.index}` : null)
+        ?? (hitHq(x, y) ? 'hq' : null)
         ?? (lotAt(this.town, x, y) ? `lot:${lotAt(this.town, x, y)!.index}` : null),
-      name => (name === 'barrier' ? this.toggleGate() : name === 'booth' ? this.toggleBooth()
+      name => (name === 'barrier' ? this.toggleGate() : name === 'booth' ? this.toggleBooth() : name === 'hq' ? this.openHq()
         : name.startsWith('cell:') ? this.openCell(Number(name.split(':')[1]))
         : name.startsWith('lot:') ? this.openLot(this.town.lots[Number(name.split(':')[1])])
         : this.inspectPerson(Number(name.split(':')[1]))),
@@ -252,8 +254,29 @@ export class GameScene extends Phaser.Scene {
     this.radialFor.sig = sig;
   }
 
+  /** Ranger HQ: the radial menu with who can be hired (greyed out when the money is short). Tap again to close. */
+  private openHq() {
+    if (this.radial.key === 'hq') { this.radial.close(); return; }
+    this.inspecting = null;
+    const c = hqCenter(), s = this.view.toScreen(c.x, c.y);
+    this.hqSig = this.hqOptionsSig();
+    this.radial.show('hq', s.x / DPR, s.y / DPR, 'Ranger HQ', HIRES.map(h => ({
+      id: `hire:${h.type}`, label: `${h.label} $${h.cost}`, icon: h.icon, blocked: hireBlocked(this.economy, h.cost),
+      pick: () => { if (hire(this.units, this.economy, h.type)) this.hud.toast(`${h.label} hired: reporting outside HQ.`); },
+    })));
+  }
+
+  private hqSig = '';
+  private hqOptionsSig = () => HIRES.map(h => (hireBlocked(this.economy, h.cost) ? 0 : 1)).join('');
+
   /** Keep the radial on its person; refresh it when an option opens up or closes; shut it when nothing applies. */
   private updateRadial() {
+    if (this.radial.key === 'hq') { // the HQ menu: follow the camera, and refresh when the money changes what you can afford
+      if (this.hqOptionsSig() !== this.hqSig) { this.radial.close(); this.openHq(); return; }
+      const c = hqCenter(), s = this.view.toScreen(c.x, c.y);
+      this.radial.place(s.x / DPR, s.y / DPR);
+      return;
+    }
     const rf = this.radialFor;
     if (!rf || !this.radial.open) return;
     const u = this.units.find(x => x.id === rf.id);
@@ -416,8 +439,9 @@ export class GameScene extends Phaser.Scene {
   /**
    * The road checkpoint: the officer's passport and bar at the driver's window, and the customs guard's
    * under-car mirror (his walk round the car is the search; the bar over the car shows how far he is).
+   * The mirror and its pole go on `b`, under the sprites, so the mirror slides under the car body.
    */
-  private drawTraffic(a: Phaser.GameObjects.Graphics, css: number) {
+  private drawTraffic(a: Phaser.GameObjects.Graphics, b: Phaser.GameObjects.Graphics, css: number) {
     const t = this.traffic, by = (id: number) => this.units.find(u => u.id === id);
     for (const c of t.cars) {
       const car = by(c.id);
@@ -437,10 +461,10 @@ export class GameScene extends Phaser.Scene {
         if (gd) { // pole from the guard's hands to a round mirror pushed under the car's edge
           const dx = car.x - gd.x, dy = car.y - gd.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
           const hx = gd.x + ux * 6, hy = gd.y + uy * 6, mx = gd.x + ux * 19, my = gd.y + uy * 19;
-          a.lineStyle(1.6, 0x2a2a2a, 1).lineBetween(hx, hy, mx, my);
-          a.fillStyle(0x1e2226, 1).fillCircle(mx, my, 4.6);
-          a.fillStyle(0xbfe0f0, 1).fillCircle(mx, my, 3.4);
-          a.fillStyle(0xffffff, 0.8).fillCircle(mx - 1, my - 1, 1.1);
+          b.lineStyle(1.6, 0x2a2a2a, 1).lineBetween(hx, hy, mx, my);
+          b.fillStyle(0x1e2226, 1).fillCircle(mx, my, 4.6);
+          b.fillStyle(0xbfe0f0, 1).fillCircle(mx, my, 3.4);
+          b.fillStyle(0xffffff, 0.8).fillCircle(mx - 1, my - 1, 1.1);
         }
         this.bar(a, car.x, car.y - 30, c.search, css, 0x7dff6a);
       }
@@ -711,7 +735,7 @@ export class GameScene extends Phaser.Scene {
     const a = this.above; a.clear();
     this.drawSmoke(a, dt);
     this.drawCheckpoint(a, dt, css);
-    this.drawTraffic(a, css);
+    this.drawTraffic(a, b, css);
     this.drawBarrier(a);
     this.drawBoothState(a);
     this.drawPrison(a);
