@@ -226,10 +226,10 @@ export class Controls {
     const hit = this.pickUnit(px, py, true);
     if (this.hud.selectMode) { if (hit) hit.selected = !hit.selected; return; }
     if (this.wantsBoard(hit)) { this.onBoard(hit!); return; }
+    const enemy = hit ? null : this.pickEnemy(px, py, true); // an enemy your selection can attack wins over looking at them
+    if (enemy) { this.onAttack(enemy); return; }
     const fx = hit ? null : this.fixtureAt(px, py, true);
     if (fx) { this.onFixture(fx); return; }
-    const enemy = hit ? null : this.pickEnemy(px, py, true);
-    if (enemy) { this.onAttack(enemy); return; }
     if (hit) {
       const only = this.selected.length === 1 && hit.selected;
       this.clear();

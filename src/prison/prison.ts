@@ -1,6 +1,5 @@
 import { TS } from '../config';
 import type { Pt } from '../sim/pathfinding';
-import type { Unit } from '../sim/units';
 
 /**
  * The town prison: one of the town buildings, drawn without a roof (like the booth) so you can see
@@ -63,14 +62,12 @@ export function updateDoors(p: Prison, dt: number) {
   for (const c of p.cells) c.door = c.doorOpen ? Math.min(1, c.door + dt / PRISON.doorTime) : Math.max(0, c.door - dt / PRISON.doorTime);
 }
 
-/**
- * Hook for what can be done with a prisoner later (release, execute, transfer, ...). Each action says
- * when it is offered and what it does; a UI can list PRISON_ACTIONS for a selected cell. None yet.
- */
-export interface PrisonAction {
-  id: string;
-  label: string;
-  available: (p: Prison, cell: Cell) => boolean;
-  run: (p: Prison, cell: Cell, units: Unit[]) => void;
+/** The occupied cell whose floor is under world point (x, y), if any. */
+export function cellAt(p: Prison, x: number, y: number): Cell | undefined {
+  const l = p.layout, cx = Math.floor(x / TS), cy = Math.floor(y / TS);
+  if (cy < l.y + 1 || cy >= l.y + l.h || cx < l.x || cx >= l.x + l.cells) return undefined;
+  const c = p.cells[cx - l.x];
+  return c && c.occupant !== null ? c : undefined;
 }
-export const PRISON_ACTIONS: PrisonAction[] = [];
+
+// What can be done with a prisoner (deport, detain, later release, execute, ...) lives in actions.ts.

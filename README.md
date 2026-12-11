@@ -170,10 +170,25 @@ them to the prison, through the corridor and into a free cell. The door slides s
 stays there. The escort then walks back out and takes orders again; while escorting, they can't
 be selected and don't fight. If **all cells are full**, nobody is taken in: they are left where they fell.
 
+Knocked-out **migrants** are not taken in on their own: tap one and a **radial menu** opens with
+**Deport** (a guard drags them north of the wall and lets go; they walk home) and **Detain** (cuffed
+and taken to a cell; greyed out when the prison is full). Tap an occupied **cell** to see who is inside
+(the info panel) and get **Deport**: a guard fetches them out of the cell, takes them north of the wall
+and lets go. After any job the guard walks back to their post. Enemy soldiers are still taken in
+straight away (`DETENTION.auto`).
+
 - `src/prison/prison.ts` the building (`PRISON_LAYOUT`: footprint, entrance, number of cells), the
-  cells and doors, timings (`PRISON`), and `PRISON_ACTIONS`, the hook for what can be done with a
-  prisoner later (release, execute, ...). It is empty for now.
-- `src/prison/detention.ts` escort jobs: walk over, cuff, lead, lock in, leave.
+  cells and doors, timings (`PRISON`).
+- `src/prison/detention.ts` escort jobs (detain, deport): walk over, cuff, lead, lock in or let go.
+- `src/prison/actions.ts` what can be done with someone down (`DOWNED_ACTIONS`) or in a cell
+  (`CELL_ACTIONS`): each action says when it shows, why it is greyed out, and what it does. Release,
+  execute, ... are one entry each.
+
+### Radial menu
+`src/ui/radialMenu.ts` is a reusable ring of options around whatever was tapped: one option fills the
+whole ring, n options split it evenly. Tap a slice to pick it, the centre or anywhere else to close;
+greyed-out options say why when tapped. On phones in portrait it docks low and centred, clear of the
+info panel. The geometry (`src/ui/radial.ts`) is pure and tested.
 
 ## Debug menu
 For testing, a small **DBG** tab on the left edge (or the ` key) opens a menu: add or take $100 (through

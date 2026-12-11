@@ -48,11 +48,12 @@ export function statusText(cp: Checkpoint, tr: Traveller): { text: string; tone:
     case 'called': return { text: 'Called forward to the booth', tone: '' };
     case 'checking': return { text: `Papers being checked: ${Math.round(tr.seen * 100)}%`, tone: '' };
     case 'leaving': return { text: 'Admitted: walking into Halvik', tone: 'good' };
-    case 'turnedBack': return denied ? { text: 'Denied entry: walking back north', tone: 'bad' } : { text: 'Sent back: the booth closed on them', tone: 'bad' };
+    case 'turnedBack': return tr.outcome === 'deported' ? { text: 'Deported: walking back north', tone: 'bad' } : denied ? { text: 'Denied entry: walking back north', tone: 'bad' } : { text: 'Sent back: the booth closed on them', tone: 'bad' };
     case 'fleeing': return { text: 'Denied entry: running for the border!', tone: 'bad' };
     case 'caught': return { text: 'Denied entry, ran, and was stopped', tone: 'bad' };
     case 'gone': return tr.outcome === 'admitted' ? { text: 'Entered Halvik', tone: 'good' }
-      : tr.outcome === 'escaped' ? { text: 'Ran across the border and got away', tone: 'bad' } : { text: 'Returned to their own country', tone: 'bad' };
+      : tr.outcome === 'escaped' ? { text: 'Ran across the border and got away', tone: 'bad' }
+      : tr.outcome === 'deported' ? { text: 'Deported to their own country', tone: 'bad' } : { text: 'Returned to their own country', tone: 'bad' };
   }
 }
 
@@ -68,12 +69,13 @@ export function itemsHtml(tr: Traveller): string {
   return `<div class="sec">Carrying</div>${body}`;
 }
 
-export function personHtml(cp: Checkpoint, tr: Traveller): string {
+/** `custody`: where they are held, when that says more than the crossing does (knocked out, in a cell, ...). */
+export function personHtml(cp: Checkpoint, tr: Traveller, custody?: string): string {
   const today = cp.opts.today;
   const checked = tr.seen >= 1;
   const known = tr.seen > 0;
   const title = known ? esc(tr.identity.passport.name) : 'Unknown traveller';
-  const st = statusText(cp, tr);
+  const st = custody ? { text: custody, tone: 'bad' as const } : statusText(cp, tr);
   const rows = panelRows(tr, today).map(r =>
     `<div class="row${r.hidden ? ' hid' : ''}"><span class="k">${r.label}</span><span class="v ${r.hidden ? '' : r.flag ?? ''}">${r.hidden ? '&nbsp;' : esc(r.value)}</span></div>`).join('');
   const verdict = tr.reasons.length ? `<div class="verdict bad">${tr.reasons.map(esc).join('<br>')}</div>` : '';
