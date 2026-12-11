@@ -7,6 +7,9 @@ import { createCheckpoint, updateCheckpoint, checkProgress, type Checkpoint } fr
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
 import { Hud } from '../ui/hud';
+import { createCombat, orderAttack, cancelAttack, updateCombat } from '../combat/combat';
+import { weaponOf } from '../combat/weapons';
+import { CombatLayer } from './CombatLayer';
 
 export const DPR = Math.min(window.devicePixelRatio || 1, 2);
 const TERRAIN_SCALE = 1.5;
@@ -32,6 +35,8 @@ export class GameScene extends Phaser.Scene {
   private exhaustT = new Map<number, number>(); // per vehicle: time until the next wisp
   private hudTimer = 0;
   private clearedFx: { x: number; y: number; t: number }[] = []; // green tick when someone is let through
+  combat = createCombat(this.units);
+  private combatLayer!: CombatLayer;
 
   constructor() { super('game'); }
 
@@ -39,8 +44,8 @@ export class GameScene extends Phaser.Scene {
     const terrain = renderTerrain(TERRAIN_SCALE);
     this.textures.addCanvas('terrain', terrain);
     for (const [key, t] of Object.entries(TYPES))
-      this.textures.addCanvas(key, t.sprite.kind === 'person'
-        ? renderPersonSprite(t.sprite.palette, SPRITE_SCALE)
+      this.textures.addCanvas(key, t.sprite.kind === 'person'  // armed types carry a separate weapon sprite (CombatLayer)
+        ? renderPersonSprite(weaponOf(key as keyof typeof TYPES) ? { ...t.sprite.palette, gear: null } : t.sprite.palette, SPRITE_SCALE)
         : renderVehicleSprite(SPRITE_SCALE));
     this.add.image(0, 0, 'terrain').setOrigin(0, 0).setScale(WORLD_W / terrain.width, WORLD_H / terrain.height).setDepth(0);
     this.below = this.add.graphics().setDepth(1);
@@ -59,17 +64,18 @@ export class GameScene extends Phaser.Scene {
 
     this.hud = new Hud(terrain);
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
-      v => this.board(v), () => this.exitVehicles());
+      v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)));
+    this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id));
     this.scale.on('resize', (s: Phaser.Structs.Size) => this.view.resize(s.width, s.height));
 
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     this.hud.toast(coarse
-      ? 'Tap a ranger, then tap the ground to move or tap a jeep to get in. Drag to pan, pinch to zoom.'
-      : 'Click/drag to select, right-click to move (on a jeep: get in), E to get out, wheel to zoom, WASD to scroll.', 5500);
+      ? 'Tap a ranger, then tap the ground to move, a jeep to get in, or an enemy to attack. Drag to pan, pinch to zoom.'
+      : 'Click/drag to select, right-click to move (on a jeep: get in, on an enemy: attack), E to get out, wheel to zoom, WASD to scroll.', 5500);
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, combat: this.combat, view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; } };
   }
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
@@ -112,10 +118,17 @@ export class GameScene extends Phaser.Scene {
 
   private command(wx: number, wy: number) {
     const sel = this.units.filter(u => u.selected);
+    cancelAttack(this.combat, sel);
     const moved = orderMove(sel, wx, wy);
     if (moved.length) this.markers.push({ x: wx, y: wy, t: 0 });
     const empty = sel.filter(u => isVehicle(u) && !u.crew.length);
     if (empty.length) this.hud.toast(`${TYPES[empty[0].type].name} needs a driver: select a ranger and tap the ${TYPES[empty[0].type].name.toLowerCase()} to get in.`);
+  }
+
+  private attack(target: Unit) {
+    const n = orderAttack(this.combat, this.units.filter(u => u.selected), target);
+    if (n) this.combatLayer.markTarget(target);
+    else this.hud.toast('Only armed rangers on foot can attack.');
   }
 
   private board(v: Unit) {
@@ -202,6 +215,7 @@ export class GameScene extends Phaser.Scene {
       const u = this.units.find(x => x.id === id);
       if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0 });
     }
+    const shots = updateCombat(this.combat, this.units, dt);
     updateUnits(this.units, dt);
     this.syncSprites();
     this.spawnDust();
@@ -240,6 +254,9 @@ export class GameScene extends Phaser.Scene {
       const k = m.t / 0.9;
       b.lineStyle(2.5 * css, 0x7dff6a, 1 - k).strokeCircle(m.x, m.y, (8 + k * 20) * css);
     }
+
+    this.combatLayer.onShots(shots, this.units);
+    this.combatLayer.update(this.units, dt, css);
 
     const a = this.above; a.clear();
     this.drawSmoke(a, dt);

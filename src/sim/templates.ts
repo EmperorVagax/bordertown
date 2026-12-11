@@ -93,6 +93,11 @@ export const TYPES = {
     name: 'Citizen', speed: 38, stride: 12, controllable: false,
     palette: { outline: '#4a3f36', jacket: '#a8825a', hat: '#4b3526', skin: '#c99a76', gear: null },
   }),
+  // Union soldier across the border: for now a static target for the first combat test (no AI, unarmed)
+  soldier: personTemplate({
+    name: 'Union soldier', controllable: false,
+    palette: { outline: '#33373d', jacket: '#646b73', hat: '#3f463a', skin: '#d0a582', gear: null },
+  }),
 } satisfies Record<string, MoverTemplate>;
 
 export type UnitType = keyof typeof TYPES;
