@@ -38,11 +38,8 @@ jobs:
       - name: Type-check and build
         run: npm run build
 
-      # Playwright is not in package.json yet, so install it just for CI.
-      - name: Install Playwright and Chromium
-        run: |
-          npm install --no-save playwright@1.66.0
-          npx playwright install --with-deps chromium
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
 
       - name: End-to-end checks (phone + desktop)
         run: npm run e2e
