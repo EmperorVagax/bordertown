@@ -32,6 +32,9 @@ export interface Unit {
   down?: boolean;          // knocked down by non-lethal force: alive, but lies still
   speedMul?: number;       // speed factor from what it is doing (sprinting, fleeing); 1 when unset
   slowMul?: number;        // speed factor from what was done to it (staggered); 1 when unset
+  captive?: 'cuffed' | 'jailed'; // taken prisoner: led away in cuffs, then locked in a cell
+  busy?: 'escort';         // on a job of its own (taking a prisoner in): can't be selected or ordered
+  scripted?: boolean;      // moved by a script (inside the prison), not by paths; left out of crowd pushing
   faction?: Faction;       // overrides the type's side (e.g. a traveller who makes a run for it)
 }
 
@@ -310,6 +313,7 @@ export function updateUnits(units: Unit[], dt: number): void {
       if (v) { u.x = v.x; u.y = v.y; u.heading = v.heading; }
       continue;
     }
+    if (u.scripted) { u.path = []; continue; }        // moved by its script (the prison walk)
     if (u.hp <= 0 || u.down) { u.path = []; u.speedNow = 0; u.wander = null; continue; } // the dead and the knocked-down stay where they fell
     if (isVehicle(u)) {
       drive(u, dt);
@@ -321,7 +325,7 @@ export function updateUnits(units: Unit[], dt: number): void {
     if (!u.path.length) { u.speedNow = 0; continue; }
     moveWalk(u, dt);
   }
-  const live = units.filter(onMap);
+  const live = units.filter(u => onMap(u) && !u.scripted);
   for (let it = 0; it < 2; it++) {
     for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
       const a = live[i], b = live[j];

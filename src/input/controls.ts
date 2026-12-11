@@ -74,7 +74,7 @@ export class Controls {
     hud.onMinimap = (wx, wy) => this.view.centerOn(wx, wy);
   }
 
-  selectAll() { this.units.forEach(u => (u.selected = onMap(u) && isControllable(u))); }
+  selectAll() { this.units.forEach(u => (u.selected = onMap(u) && isControllable(u) && !u.busy)); }
   clear() { this.units.forEach(u => (u.selected = false)); }
   stop() { this.onStop(); this.units.forEach(u => { if (u.selected) u.path = []; }); }
   get selected() { return this.units.filter(u => u.selected); }
@@ -99,7 +99,7 @@ export class Controls {
     const pad = ((touch ? 18 : 8) * this.dpr) / this.view.zoom;
     let best: Unit | null = null, bd = Infinity;
     for (const u of this.units) {
-      if (!onMap(u) || !isControllable(u)) continue; // townsfolk can't be picked: a tap on them is a tap on the ground
+      if (!onMap(u) || !isControllable(u) || u.busy) continue; // townsfolk can't be picked: a tap on them is a tap on the ground
       const d = Math.hypot(u.x - w.x, u.y - w.y);
       if (d <= u.r + pad && d < bd) { best = u; bd = d; }
     }
@@ -131,7 +131,7 @@ export class Controls {
     const x0 = Math.min(b.sx, b.cx), x1 = Math.max(b.sx, b.cx), y0 = Math.min(b.sy, b.cy), y1 = Math.max(b.sy, b.cy);
     if (!additive) this.clear();
     for (const u of this.units) {
-      if (!onMap(u) || !isControllable(u)) continue;
+      if (!onMap(u) || !isControllable(u) || u.busy) continue;
       const s = this.view.toScreen(u.x, u.y);
       if (s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1) u.selected = true;
     }

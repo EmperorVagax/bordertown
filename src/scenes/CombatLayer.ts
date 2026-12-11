@@ -93,6 +93,7 @@ export class CombatLayer {
       const h0 = this.hitT.get(u.id) ?? 0, blue = h0 < 0, ht = Math.abs(h0) - dt;
       if (ht > 0) this.hitT.set(u.id, blue ? -ht : ht); else this.hitT.delete(u.id);
       if (!isAlive(u)) { s.setTint(0x6a6a6a).setRotation(u.heading + 1.2).setDepth(1.6); continue; }
+      if (u.captive) { s.clearTint(); continue; } // taken prisoner: back on their feet, in cuffs
       if (isDown(this.combat, u)) { s.setTint(ht > 0 ? FX.subdual.flash : 0xb8b8b8).setRotation(u.heading - 1.3).setDepth(1.6); continue; } // knocked down: lies on its side
       if (ht > 0) s.setTint(blue ? FX.subdual.flash : 0xff5040); else s.clearTint();
     }

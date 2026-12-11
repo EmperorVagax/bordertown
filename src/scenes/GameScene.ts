@@ -19,6 +19,8 @@ import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact } from '../economy/economy';
 import { travellerAdmitted } from '../economy/income';
 import { DebugMenu } from '../debug/debugMenu';
+import { createPrison, cellDoorLine } from '../prison/prison';
+import { createDetention, updateDetention } from '../prison/detention';
 import { MoneyLayer } from './MoneyLayer';
 
 export const DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -50,6 +52,8 @@ export class GameScene extends Phaser.Scene {
   combat = createCombat(this.units);
   private combatLayer!: CombatLayer;
   economy = createEconomy();
+  detention = createDetention(createPrison());
+  private knockedOutBy = new Map<number, number>(); // prisoner id -> who knocked them out (they take them in)
   private moneyLayer!: MoneyLayer;
 
   constructor() { super('game'); }
@@ -105,7 +109,7 @@ export class GameScene extends Phaser.Scene {
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, combat: this.combat, economy: this.economy, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, combat: this.combat, detention: this.detention, economy: this.economy, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
   }
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
@@ -171,6 +175,19 @@ export class GameScene extends Phaser.Scene {
   /** The road boom across the vehicle gate. */
   private drawBarrier(a: Phaser.GameObjects.Graphics) {
     this.drawBoom(a, PIVOT.x, PIVOT.y, ARM_LEN, this.barrier.k, this.barrier.blocking);
+  }
+
+  /** Barred cell doors (slid aside while open) and cuffs on anyone taken prisoner. */
+  private drawPrison(a: Phaser.GameObjects.Graphics) {
+    for (const c of this.detention.prison.cells) {
+      const d = cellDoorLine(c.index), len = d.x1 - d.x0, shift = len * 0.85 * c.door;
+      a.fillStyle(0x2a2c2e, 1).fillRect(d.x0 + shift, d.y - 2, len, 4);
+      for (let x = d.x0 + shift + 1.5; x < d.x0 + shift + len; x += 4) a.fillStyle(0x9aa0a4, 1).fillRect(x, d.y - 2.5, 1.6, 5);
+    }
+    for (const u of this.units) if (u.captive && onMap(u)) {
+      const c = Math.cos(u.heading), s = Math.sin(u.heading), bx = u.x - c * (u.r - 1), by = u.y - s * (u.r - 1);
+      a.lineStyle(1.4, 0xc8ccd0, 1).strokeCircle(bx - s * 2.2, by + c * 2.2, 1.8).strokeCircle(bx + s * 2.2, by - c * 2.2, 1.8);
+    }
   }
 
   /** The booth's lamp, and the footpath gate at the stop line that swings down when the booth is closed. */
@@ -371,6 +388,8 @@ export class GameScene extends Phaser.Scene {
       if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); // denied: red cross, no announcement
     }
     const shots = updateCombat(this.combat, this.units, dt);
+    for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
+    updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy);
     updateUnits(this.units, dt);
     this.syncSprites();
     this.spawnDust();
@@ -419,6 +438,7 @@ export class GameScene extends Phaser.Scene {
     this.drawCheckpoint(a, dt, css);
     this.drawBarrier(a);
     this.drawBoothState(a);
+    this.drawPrison(a);
     const looked = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
     if (looked) a.lineStyle(2 * css, 0x9fc4ff, 0.95).strokeEllipse(looked.x, looked.y, (looked.r + 6) * 2, (looked.r + 6) * 1.7);
     for (const u of this.units) if (u.selected) {

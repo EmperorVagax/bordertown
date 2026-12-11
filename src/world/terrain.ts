@@ -1,5 +1,6 @@
 import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
 import { world } from './map';
+import { PRISON_LAYOUT } from '../prison/prison';
 
 /** Pre-renders the whole map to a canvas (world units * scale pixels). */
 export function renderTerrain(scale: number): HTMLCanvasElement {
@@ -76,6 +77,7 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
     g.fillStyle = t.rock ? '#a3a7a2' : '#3f7a38'; g.beginPath(); g.arc(cx - 3, cy - 3, t.r * (t.rock ? .55 : .6), 0, 7); g.fill();
   }
   for (const b of world.buildings) {
+    if (b.roofless) continue; // drawn on their own below (the prison)
     const px = b.x * TS, py = b.y * TS, w = b.w * TS, h = b.h * TS;
     g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(px + 5, py + 6, w, h);
     g.fillStyle = '#2d2d2d'; g.fillRect(px, py, w, h);
@@ -108,6 +110,7 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
     g.fillRect(px + t, midY - 8, 3, 16);                                                  // chair back
     g.fillStyle = '#c4392f'; g.fillRect(px + t, py + t, w - 2 * t, 3);                    // red trim along the top wall
   }
+  drawPrison(g);
   g.fillStyle = 'rgba(255,255,255,.75)'; g.font = 'bold 13px system-ui,sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   g.fillText('BORDER CROSSING', 32 * TS, WALL_Y0 * TS - 22);
@@ -115,6 +118,39 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   g.fillText('NEIGHBOURING LAND', 12 * TS, 6 * TS);
   g.fillText('OUR COUNTRY', 12 * TS, (WALL_Y1 + 3) * TS);
   return c;
+}
+
+/**
+ * The prison without its roof: concrete floor, thick outer walls with a doorway in the north wall, a
+ * corridor along the north side and a row of cells, each with a bunk and a bucket. The barred cell
+ * doors are drawn live (they slide open and shut), so here there is only the gap for them.
+ */
+function drawPrison(g: CanvasRenderingContext2D) {
+  const L = PRISON_LAYOUT, px = L.x * TS, py = L.y * TS, w = L.w * TS, h = L.h * TS, t = 5;
+  const cellTop = py + TS;
+  g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(px + 5, py + 6, w, h);
+  g.fillStyle = '#a7a59d'; g.fillRect(px, py, w, h);                     // corridor floor
+  g.fillStyle = '#8f8d86'; g.fillRect(px, cellTop, w, h - TS);           // cell floors, a shade darker
+  g.strokeStyle = 'rgba(0,0,0,.08)'; g.lineWidth = 1;
+  for (let x = px + 8; x < px + w; x += 8) { g.beginPath(); g.moveTo(x, py + t); g.lineTo(x, py + h - t); g.stroke(); }
+  for (let i = 0; i < L.cells; i++) {                                     // bunk and bucket in each cell
+    const cx = px + i * TS;
+    g.fillStyle = '#6b5a44'; g.fillRect(cx + 4, py + h - t - 22, 9, 20);
+    g.fillStyle = '#c9c2b0'; g.fillRect(cx + 5, py + h - t - 21, 7, 6);
+    g.fillStyle = '#55595c'; g.beginPath(); g.arc(cx + TS - 9, py + h - t - 6, 3, 0, 7); g.fill();
+  }
+  g.fillStyle = '#5b5e61';                                                // walls between the cells
+  for (let i = 1; i < L.cells; i++) g.fillRect(px + i * TS - 2, cellTop, 4, h - TS);
+  g.fillStyle = '#3e4144';                                                // the bar rail each door slides along
+  g.fillRect(px, cellTop - 1.5, w, 3);
+  g.fillStyle = '#6c7073';                                                // outer walls, doorway in the north wall
+  const dx0 = (L.entranceX - L.x) * TS + px + 5, dx1 = dx0 + TS - 10;
+  g.fillRect(px, py, dx0 - px, t); g.fillRect(dx1, py, px + w - dx1, t);
+  g.fillRect(px, py + h - t, w, t); g.fillRect(px, py, t, h); g.fillRect(px + w - t, py, t, h);
+  g.fillStyle = '#4d5154'; g.fillRect(dx0 - 2, py - 1, 3, t + 2); g.fillRect(dx1 - 1, py - 1, 3, t + 2); // door frame
+  g.fillStyle = '#d8d2a8'; g.fillRect(px + w - 44, py - 9, 38, 10);                                 // sign over the wall
+  g.fillStyle = '#2b2b2b'; g.font = 'bold 8px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('PRISON', px + w - 25, py - 3.5);
 }
 
 import type { PersonPalette } from '../sim/templates';
