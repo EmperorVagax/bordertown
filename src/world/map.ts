@@ -1,8 +1,11 @@
 import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y, STAFF_X, HUT_X, HUT_Y, HUT_W, HUT_H, HQ } from '../config';
 import { PRISON_LAYOUT as PL } from '../prison/prison';
 
-/** `label` names the building; only those with `showLabel` (Ranger HQ) print it on the map. */
-export interface Building { x: number; y: number; w: number; h: number; color: string; label: string; showLabel: boolean; roofless?: boolean }
+/**
+ * `label` names the building; only those with `showLabel` (Ranger HQ) print it on the map. A `ruin` is a
+ * bombed-out lot: rubble you can build a garage on (see src/town/lots.ts); the footprint stays solid.
+ */
+export interface Building { x: number; y: number; w: number; h: number; color: string; label: string; showLabel: boolean; roofless?: boolean; kind?: 'ruin' | 'apartment' }
 export interface Tree { x: number; y: number; r: number; rock: boolean }
 export interface World { blocked: Uint8Array; buildings: Building[]; trees: Tree[] }
 
@@ -18,8 +21,8 @@ export function buildWorld(): World {
       for (let x = x0; x < x0 + w; x++)
         if (x >= 0 && y >= 0 && x < W && y < H) blocked[y * W + x] = 1;
   };
-  const addBuilding = (x: number, y: number, w: number, h: number, color: string, label: string, showLabel = false) => {
-    buildings.push({ x, y, w, h, color, label, showLabel });
+  const addBuilding = (x: number, y: number, w: number, h: number, color: string, label: string, showLabel = false, kind?: Building['kind']) => {
+    buildings.push({ x, y, w, h, color, label, showLabel, ...(kind ? { kind } : {}) });
     setBlocked(x, y, w, h);
   };
 
@@ -32,14 +35,15 @@ export function buildWorld(): World {
   addBuilding(35, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
   setBlocked(BOOTH_X, BOOTH_Y, 1, 2); // inspection booth (open-topped, drawn in terrain; the inspector sits inside)
   addBuilding(HQ.x, HQ.y, HQ.w, HQ.h, '#4f6f9a', 'Ranger HQ', true);
-  addBuilding(36, 26, 5, 4, '#8a6a3a', 'Garage');
-  addBuilding(22, 31, 5, 3, '#9a5a4a', 'Store');
-  addBuilding(36, 31, 5, 3, '#6e8a4a', 'Clinic');
+  // the rest of the town is in ruins, all but one apartment block the townsfolk live in
+  addBuilding(36, 26, 5, 4, '#8a6a3a', 'Ruin', false, 'ruin');
+  addBuilding(22, 31, 5, 3, '#9a5a4a', 'Ruin', false, 'ruin');
+  addBuilding(36, 31, 5, 3, '#a08a6e', 'Apartments', false, 'apartment');
   // the prison: open-topped like the booth, drawn in terrain (see src/prison/prison.ts)
   buildings.push({ x: PL.x, y: PL.y, w: PL.w, h: PL.h, color: '#8a8f94', label: 'Prison', showLabel: false, roofless: true });
   setBlocked(PL.x, PL.y, PL.w, PL.h);
   for (const [x, y] of [[8, 26], [8, 31], [13, 31], [46, 26], [51, 26], [46, 31], [51, 31]])
-    addBuilding(x, y, 4, 3, ['#a0705a', '#8e8068', '#b08a60', '#7f6f74'][(x + y) % 4], '');
+    addBuilding(x, y, 4, 3, ['#a0705a', '#8e8068', '#b08a60', '#7f6f74'][(x + y) % 4], 'Ruin', false, 'ruin');
 
   for (let i = 0; i < 90; i++) {
     const x = (rnd() * W) | 0, y = (rnd() * (WALL_Y0 - 2)) | 0;
