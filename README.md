@@ -157,14 +157,19 @@ anything yet. Passport fields live in `src/sim/papers.ts`, item kinds in `ITEM_K
 Migrants can also arrive by car. For now a car only comes from the debug menu (**Spawn → Vehicle**).
 - The car drives south down the west lane with the same driving as the jeep (engine catches, slow
   pull-away, gentle braking) and stops in the yellow **stopping zone** just north of the barrier.
-  Further cars queue behind it (up to 3).
+  Further cars queue behind it (up to 3). Migrants' cars show no seat dots (those are for your own vehicles).
+- The officer and the customs guard have their own **hut** on the east verge, open-topped like the
+  booth so you can see them sitting inside. When a car is about halfway down the approach they come
+  out through the door and stand ready on the verge; the check starts once the car has stopped. When
+  no car is around they go back in and sit down.
 - A road **officer** (blue) walks from the east verge to the driver's window and reads the driver's
   passport: same papers, same progress bar and the same reveal in the info panel as on foot. Tap the
   car to open the driver's panel.
-- A **customs guard** (green) then walks once round the car with an under-car mirror. The ring he
-  draws round the car fills in as he goes: that loop is the search progress.
-- When he is back at the driver's door the car is cleared. If the barrier is down it goes up for the
-  car and comes down again once it is through; the car drives into town and off the map.
+- A **customs guard** (green) then walks once round the car with an under-car mirror. His walk
+  round the car is the search; a small bar over the car shows how far he has got.
+- When he is back at the driver's door the car is cleared. If the barrier is up it drives into town
+  and off the map. Only you open or close the barrier: while it is down, a cleared car waits in the
+  stopping zone and the cars behind it queue, until you open it.
 - No car is refused yet: drivers carry valid papers, and `decideCar` in `src/sim/traffic.ts` is the
   hook for turning cars back later. Logic: `src/sim/traffic.ts` (no Phaser), tests in
   `tests/traffic.test.ts`.

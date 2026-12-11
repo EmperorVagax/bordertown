@@ -1,13 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { updateUnits, type Unit } from '../src/sim/units';
 import { createTraffic, updateTraffic, spawnCar, carSlot, windowSpot, searchLoop, loopLength, decideCar, carById, carStatus,
-  STOP_ZONE, OFFICER_POST, GUARD_POST, type Traffic, type TrafficEvent } from '../src/sim/traffic';
-import { createBarrier, updateBarrier, type Barrier } from '../src/sim/barrier';
+  STOP_ZONE, GUARD_POST, OFFICER_SEAT, GUARD_SEAT, HUT_DOOR_IN, ALERT_Y, type Traffic, type TrafficEvent } from '../src/sim/traffic';
+import { createBarrier, updateBarrier, toggleBarrier, type Barrier } from '../src/sim/barrier';
 import { DEFAULT_PAPERS, GAME_DATE } from '../src/sim/papers';
 import { DEBUG_ACTIONS } from '../src/debug/actions';
 import { createEconomy } from '../src/economy/economy';
 import { createCheckpoint } from '../src/sim/checkpoint';
-import { TS, BARRIER_Y, H } from '../src/config';
+import { TS, BARRIER_Y, H, HUT_X, HUT_Y, CAR_STOP_Y } from '../src/config';
+import { isBlockedCell } from '../src/world/map';
 import { TYPES } from '../src/sim/templates';
 
 const DT = 1 / 60;
@@ -35,10 +36,48 @@ const unit = (units: Unit[], id: number) => units.find(u => u.id === id)!;
 const inZone = (u: Unit) => u.x > STOP_ZONE.x0 && u.x < STOP_ZONE.x1 && u.y > STOP_ZONE.y0 && u.y < STOP_ZONE.y1;
 
 describe('road checkpoint staff', () => {
-  it('an officer and a customs guard wait at their posts on the verge', () => {
-    const { units, t } = setup();
-    expect(unit(units, t.officerId)).toMatchObject({ x: OFFICER_POST.x, y: OFFICER_POST.y, role: 'officer' });
-    expect(unit(units, t.guardId)).toMatchObject({ x: GUARD_POST.x, y: GUARD_POST.y, role: 'officer' });
+  it('the officer and the customs guard sit in their hut while the road is quiet', () => {
+    const { units, t, barrier } = setup();
+    run(units, t, barrier, 5);
+    expect(unit(units, t.officerId)).toMatchObject({ x: OFFICER_SEAT.x, y: OFFICER_SEAT.y, role: 'officer' });
+    expect(unit(units, t.guardId)).toMatchObject({ x: GUARD_SEAT.x, y: GUARD_SEAT.y, role: 'officer' });
+    expect(t.officerNav.hut).toBe('in');
+    // the hut keeps cars out, but not its staff
+    expect(isBlockedCell(HUT_X, HUT_Y, 'vehicle')).toBe(true);
+    expect(isBlockedCell(HUT_X, HUT_Y, 'foot')).toBe(false);
+  });
+
+  it('they come out when a car is about halfway down, stand ready, and only start once it has stopped', () => {
+    const { units, t, barrier } = setup();
+    const c = spawnCar(t, units)!;
+    const car = unit(units, c.id), gd = unit(units, t.guardId);
+    let leftAt = -1;
+    run(units, t, barrier, 30, () => t.officerNav.hut !== 'in', () => { leftAt = car.y; });
+    expect(leftAt).toBeGreaterThanOrEqual(ALERT_Y - 20);
+    expect(leftAt).toBeLessThan(CAR_STOP_Y);
+    run(units, t, barrier, 30, () => c.phase !== 'approach', () => {
+      expect(c.driver.checkT).toBe(0); // nobody reads papers while the car is still moving
+    });
+    expect(c.phase).toBe('papers');
+    expect(t.officerNav.hut).toBe('out');
+    expect(t.guardNav.hut).toBe('out');
+    run(units, t, barrier, 2);
+    expect(Math.hypot(gd.x - GUARD_POST.x, gd.y - GUARD_POST.y)).toBeLessThan(8); // standing ready for the search
+  });
+
+  it('once the road is clear again they walk back in through the door and sit down', () => {
+    const { units, t, barrier } = setup();
+    const c = spawnCar(t, units)!;
+    run(units, t, barrier, 120, () => c.phase === 'leaving');
+    const off = unit(units, t.officerId);
+    const path: { x: number; y: number }[] = [];
+    run(units, t, barrier, 20, () => t.officerNav.hut === 'in' && t.guardNav.hut === 'in', () => path.push({ x: off.x, y: off.y }));
+    expect(t.officerNav.hut).toBe('in');
+    expect(Math.hypot(off.x - OFFICER_SEAT.x, off.y - OFFICER_SEAT.y)).toBeLessThan(4);
+    // he crossed the hut's west wall only at the doorway
+    const wallX = HUT_X * TS;
+    for (let i = 1; i < path.length; i++) if ((path[i - 1].x - wallX) * (path[i].x - wallX) <= 0)
+      expect(Math.abs(path[i].y - HUT_DOOR_IN.y)).toBeLessThan(11);
   });
 });
 
@@ -107,7 +146,7 @@ describe('cars at the checkpoint', () => {
     expect(searchLoop(car).every(p => Math.hypot(p.x - car.x, p.y - car.y) > car.r + guard.r)).toBe(true);
   });
 
-  it('once searched, the car drives through into town and off the map, and the staff go back to their posts', () => {
+  it('once searched, the car drives through into town and off the map', () => {
     const { units, t, barrier } = setup();
     const c = spawnCar(t, units)!;
     const ev = run(units, t, barrier, 120, () => t.gone.has(c.id));
@@ -116,24 +155,40 @@ describe('cars at the checkpoint', () => {
     expect(t.passed).toBe(1);
     expect(carById(t, c.id)!.driver.outcome).toBe('admitted');
     expect(carStatus(carById(t, c.id)!).text).toMatch(/Halvik/);
-    run(units, t, barrier, 15);
-    const off = unit(units, t.officerId), gd = unit(units, t.guardId);
-    expect(Math.hypot(off.x - OFFICER_POST.x, off.y - OFFICER_POST.y)).toBeLessThan(6);
-    expect(Math.hypot(gd.x - GUARD_POST.x, gd.y - GUARD_POST.y)).toBeLessThan(6);
   });
 
-  it('with the barrier down, it is raised for the cleared car and lowered again once it is through', () => {
+  it('with the barrier down, a cleared car waits in the stopping zone until the player opens it', () => {
     const { units, t, barrier } = setup(false);
+    const a = spawnCar(t, units)!;
+    run(units, t, barrier, 60, () => a.phase === 'release');
+    const b = spawnCar(t, units)!;
+    run(units, t, barrier, 30);
+    expect(barrier.open).toBe(false); // nobody but the player touches it
+    expect(a.phase).toBe('release');
+    expect(carStatus(a).text).toMatch(/waiting for the barrier/);
+    expect(inZone(unit(units, a.id))).toBe(true);
+    expect(b.phase).toBe('approach'); // queued behind
+    expect(t.passed).toBe(0);
+    toggleBarrier(barrier, units);
+    run(units, t, barrier, 60, () => t.gone.has(a.id));
+    expect(t.gone.has(a.id)).toBe(true);
+    expect(barrier.open).toBe(true); // stays up: not lowered behind the car
+    expect(t.passed).toBe(1);
+  });
+
+  it('if the barrier comes down before a cleared car is through, it stops and waits again', () => {
+    const { units, t, barrier } = setup();
     const c = spawnCar(t, units)!;
-    run(units, t, barrier, 60, () => c.phase === 'release');
-    expect(barrier.open).toBe(false);
-    run(units, t, barrier, 10, () => barrier.open);
-    expect(barrier.open).toBe(true);
-    run(units, t, barrier, 60, () => !c.reclose);
-    expect(barrier.open).toBe(false);
-    expect(unit(units, c.id).y).toBeGreaterThan((BARRIER_Y + 1) * TS);
-    run(units, t, barrier, 60, () => t.gone.has(c.id));
+    run(units, t, barrier, 60, () => c.phase === 'leaving');
+    expect(toggleBarrier(barrier, units)).toBe('closing');
+    run(units, t, barrier, 5);
+    expect(c.phase).toBe('release');
+    expect(unit(units, c.id).y + unit(units, c.id).r).toBeLessThan(BARRIER_Y * TS);
+    toggleBarrier(barrier, units);
+    const ev = run(units, t, barrier, 60, () => t.gone.has(c.id));
     expect(t.gone.has(c.id)).toBe(true);
+    expect(t.passed).toBe(1);
+    expect(ev.filter(e => e.kind === 'passed')).toHaveLength(0); // counted once, when first let through
   });
 
   it('cars queue behind each other and are dealt with one at a time', () => {

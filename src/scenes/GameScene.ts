@@ -319,7 +319,7 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * The road checkpoint: the officer's passport and bar at the driver's window, and the customs guard's
-   * under-car mirror with the loop he has walked so far (the loop is the search progress).
+   * under-car mirror (his walk round the car is the search; the bar over the car shows how far he is).
    */
   private drawTraffic(a: Phaser.GameObjects.Graphics, css: number) {
     const t = this.traffic, by = (id: number) => this.units.find(u => u.id === id);
@@ -337,17 +337,6 @@ export class GameScene extends Phaser.Scene {
         this.bar(a, car.x, car.y - 30, c.driver.seen, css);
       }
       if (c.phase === 'search' && c.loop.length) {
-        // the full loop faintly, the walked part bright: a ring that closes as the search finishes
-        const pts = c.loop, total = pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - pts[i].x, p.y - pts[i].y), 0);
-        a.lineStyle(1.6 * css, 0x9fc4ff, 0.28);
-        for (let i = 1; i < pts.length; i++) a.lineBetween(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y);
-        let left = c.search * total;
-        a.lineStyle(2.6 * css, 0x7dff6a, 0.9);
-        for (let i = 1; i < pts.length && left > 0; i++) {
-          const p0 = pts[i - 1], p1 = pts[i], len = Math.hypot(p1.x - p0.x, p1.y - p0.y), k = Math.min(1, left / len);
-          a.lineBetween(p0.x, p0.y, p0.x + (p1.x - p0.x) * k, p0.y + (p1.y - p0.y) * k);
-          left -= len;
-        }
         const gd = by(t.guardId);
         if (gd) { // pole from the guard's hands to a round mirror pushed under the car's edge
           const dx = car.x - gd.x, dy = car.y - gd.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
@@ -554,9 +543,7 @@ export class GameScene extends Phaser.Scene {
     const shots = updateCombat(this.combat, this.units, dt);
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
-    const wasOpen = this.barrier.open;
     updateTraffic(this.traffic, this.units, this.barrier, dt);
-    if (this.barrier.open !== wasOpen) this.hud.setGate(!this.barrier.open); // raised or lowered for a car
     updateUnits(this.units, dt);
     updateStaffGate(this.staffGate, this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);
@@ -621,7 +608,7 @@ export class GameScene extends Phaser.Scene {
       a.fillStyle(0x7dff6a, 1).fillRect(u.x - 12, u.y - u.r - 12, 24 * u.hp / u.maxHp, 4);
     }
     // seat pips under every vehicle: filled = someone inside (first one drives)
-    for (const u of this.units) if (isVehicle(u) && onMap(u)) {
+    for (const u of this.units) if (isVehicle(u) && onMap(u) && u.role !== 'motorist') { // not on migrants' cars
       const n = TYPES[u.type].seats, w = 4.5, gap = 2, x0 = u.x - (n * w + (n - 1) * gap) / 2, y = u.y + u.r + 8;
       a.fillStyle(0x000000, 0.55).fillRect(x0 - 1.5, y - 1.5, n * w + (n - 1) * gap + 3, w + 3);
       for (let i = 0; i < n; i++) {

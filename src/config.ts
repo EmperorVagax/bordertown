@@ -33,3 +33,6 @@ export const BARRIER_Y = WALL_Y0;           // the row of gate cells it closes t
 export const CAR_LANE_X = (GATE_X0 + 1) * TS;          // centre of the southbound lane
 export const CAR_STOP_Y = (BARRIER_Y - 1) * TS;        // car centre when parked in the stopping zone
 export const ROAD_POST_X = GATE_X1 + 1;                // east verge column where the officer and customs guard wait
+// the road staff's hut on the east verge, north of the guard house: 2x2 cells, open-topped like the booth,
+// door in the west wall onto the verge. Closed to vehicles; people walk in through the door.
+export const HUT_X = ROAD_POST_X + 1, HUT_Y = BARRIER_Y - 5, HUT_W = 2, HUT_H = 2;
