@@ -5,6 +5,7 @@ import type { View } from '../input/view';
 import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
 import type { ForceMode } from '../combat/weapons';
 import { formatMoney } from '../economy/economy';
+import { OrdersMenu } from './ordersMenu';
 
 /** What the soldier toolbar shows for the current selection; null when no armed unit on foot is selected. */
 export interface SoldierState { ready: boolean; stance: StanceId | 'mixed'; force: ForceMode | 'mixed'; weaponName: string }
@@ -73,6 +74,7 @@ export class Hud {
     const end = () => { dragging = false; };
     this.mini.addEventListener('pointerup', end);
     this.mini.addEventListener('pointercancel', end);
+    new OrdersMenu();
   }
 
   setSelectMode(on: boolean) {

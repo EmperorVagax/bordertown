@@ -144,7 +144,7 @@ export class GameScene extends Phaser.Scene {
     this.controls.onFace = (x, y, ang) => this.commandFacing(x, y, ang); // hold + drag: move there and face the drag
     this.radial = new RadialMenu(m => this.hud.toast(m));
     this.radial.onClose = () => { this.radialFor = null; };
-    this.pause = new PauseMenu(() => this.radial.open || !!this.controls.placing);
+    this.pause = new PauseMenu(() => this.radial.open || !!this.controls.placing, this.music);
     this.pause.onChange = p => { // freeze timers and tweens too; update() skips the sim while paused
       this.time.paused = p;
       if (p) this.tweens.pauseAll(); else this.tweens.resumeAll();
