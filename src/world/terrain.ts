@@ -76,25 +76,34 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   return c;
 }
 
-/** Unit sprite sheets drawn facing +x, at `scale`x resolution. */
-export function renderUnitSprite(type: 'ranger' | 'jeep', scale: number): HTMLCanvasElement {
-  const w = type === 'jeep' ? 44 : 32, h = type === 'jeep' ? 32 : 32;
+import type { PersonPalette } from '../sim/templates';
+
+/** Generic top-down human (facing +x): shoulders, head, cap, optional carried gear. */
+export function renderPersonSprite(p: PersonPalette, scale: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 32 * scale; c.height = 32 * scale;
+  const g = c.getContext('2d')!;
+  g.scale(scale, scale); g.translate(16, 16);
+  if (p.gear) { g.fillStyle = p.gear; g.fillRect(3, 5, 11, 2.5); }                         // carried item
+  g.fillStyle = p.outline; g.beginPath(); g.ellipse(-1, 0, 6.2, 9.2, 0, 0, 7); g.fill();   // shoulders
+  g.fillStyle = p.jacket; g.beginPath(); g.ellipse(-1, 0, 4.6, 7.4, 0, 0, 7); g.fill();
+  g.fillStyle = p.skin; g.beginPath(); g.arc(1.5, 0, 4.2, 0, 7); g.fill();                  // head
+  g.fillStyle = p.hat; g.beginPath(); g.arc(0.8, 0, 4.4, Math.PI * 0.55, Math.PI * 1.45, true); g.fill(); // cap
+  g.beginPath(); g.arc(0.2, 0, 3.4, 0, 7); g.fill();
+  return c;
+}
+
+export function renderVehicleSprite(scale: number): HTMLCanvasElement {
+  const w = 44, h = 32;
   const c = document.createElement('canvas');
   c.width = w * scale; c.height = h * scale;
   const g = c.getContext('2d')!;
   g.scale(scale, scale); g.translate(w / 2, h / 2);
-  if (type === 'ranger') {
-    g.fillStyle = '#2f4a2a'; g.beginPath(); g.arc(0, 0, 9, 0, 7); g.fill();
-    g.fillStyle = '#4d7a3e'; g.beginPath(); g.arc(-1, 0, 6, 0, 7); g.fill();
-    g.fillStyle = '#d9c58f'; g.beginPath(); g.arc(2, 0, 4, 0, 7); g.fill();
-    g.fillStyle = '#222'; g.fillRect(3, 5, 11, 2.5);
-  } else {
-    g.fillStyle = '#2b2f26'; g.fillRect(-18, -11, 36, 22);
-    g.fillStyle = '#6a7d4a'; g.fillRect(-16, -9, 32, 18);
-    g.fillStyle = '#9ec0d4'; g.fillRect(4, -7, 8, 14);
-    g.fillStyle = '#222';
-    g.fillRect(-18, -12, 8, 4); g.fillRect(-18, 8, 8, 4); g.fillRect(10, -12, 8, 4); g.fillRect(10, 8, 8, 4);
-  }
+  g.fillStyle = '#2b2f26'; g.fillRect(-18, -11, 36, 22);
+  g.fillStyle = '#6a7d4a'; g.fillRect(-16, -9, 32, 18);
+  g.fillStyle = '#9ec0d4'; g.fillRect(4, -7, 8, 14);
+  g.fillStyle = '#222';
+  g.fillRect(-18, -12, 8, 4); g.fillRect(-18, 8, 8, 4); g.fillRect(10, -12, 8, 4); g.fillRect(10, 8, 8, 4);
   return c;
 }
 

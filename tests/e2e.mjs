@@ -22,11 +22,12 @@ const view = pg => pg.evaluate(() => ({ x: __game.view.x, y: __game.view.y, zoom
 // world -> CSS px on screen
 const css = (pg, wx, wy) => pg.evaluate(([x, y]) => { const s = __game.view.toScreen(x, y); return { x: s.x / __game.DPR, y: s.y / __game.DPR }; }, [wx, wy]);
 const setView = (pg, x, y, zoomCss) => pg.evaluate(([x, y, z]) => { const v = __game.view; if (z) v.zoom = z * __game.DPR; v.x = x; v.y = y; v.clamp(); }, [x, y, zoomCss]);
+const settle = async (pg, ms = 25000) => { const t0 = Date.now(); await sleep(250); while (Date.now() - t0 < ms) { if ((await units(pg)).every(u => u.n === 0)) return; await sleep(150); } };
 const selCount = async pg => (await units(pg)).filter(u => u.sel).length;
 
 async function crossingCheck(pg, tapFn, label) {
   let bad = 0, inWall = 0;
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 400; i++) {
     await sleep(100);
     for (const u of await units(pg)) { const cy = Math.floor(u.y / 32), cx = Math.floor(u.x / 32); if (cy >= 18 && cy <= 19) { inWall++; if (cx < 30 || cx > 33) bad++; } }
     if ((await units(pg)).every(u => u.n === 0) && i > 5) break;
@@ -60,7 +61,7 @@ async function phone(browser) {
   // tap ground moves it
   const tgt = { x: 800, y: 700 }; p = await css(pg, tgt.x, tgt.y);
   await tap(p.x, p.y);
-  await sleep(3500);
+  await settle(pg);
   us = await units(pg); ok('phone: tap-ground moves selected unit A→B', Math.hypot(us[0].x - tgt.x, us[0].y - tgt.y) < 6, Math.hypot(us[0].x - tgt.x, us[0].y - tgt.y).toFixed(1));
 
   // tapping the only selected unit deselects
@@ -142,8 +143,44 @@ async function desktop(browser) {
   p = await css(pg, 800, 700); // may be off-screen at this view; recentre first
   await setView(pg, 500, 380, 1.0); us = await units(pg);
   p = await css(pg, 800, 700);
-  await pg.mouse.click(p.x, p.y, { button: 'right' }); await sleep(3500);
+  await pg.mouse.click(p.x, p.y, { button: 'right' }); await settle(pg);
   us = await units(pg); ok('desktop: right-click moves A→B', Math.hypot(us[0].x - 800, us[0].y - 700) < 6, Math.hypot(us[0].x - 800, us[0].y - 700).toFixed(1));
+
+  // --- walking behaviour: slower, slower turns, dust ---
+  await pg.evaluate(() => { __game.units.forEach(u => (u.selected = false)); });
+  await setView(pg, 600, 480, 1.0);
+  const r0 = (await units(pg)).find(u => u.type === 'ranger');
+  const rp = await css(pg, r0.x, r0.y); await pg.mouse.click(rp.x, rp.y);
+  const back = await css(pg, r0.x, r0.y + 120);                       // ranger starts facing north: send it south
+  await pg.mouse.click(back.x, back.y, { button: 'right' });
+  // measure per simulation update (not wall-clock samples, which jitter)
+  await pg.evaluate(id => {
+    const g = __game, u = g.units.find(q => q.id === id), st = { h: 0, x: 0, y: 0 }; g.walk = { maxT: 0, maxV: 0, early: 0, t: 0 };
+    g.scene.events.on('preupdate', () => { st.h = u.heading; st.x = u.x; st.y = u.y; });
+    g.scene.events.on('postupdate', (_t, d) => {
+      const dt = d / 1000; if (!dt) return;
+      g.walk.maxT = Math.max(g.walk.maxT, Math.abs(Math.atan2(Math.sin(u.heading - st.h), Math.cos(u.heading - st.h))) / dt);
+      g.walk.maxV = Math.max(g.walk.maxV, Math.hypot(u.x - st.x, u.y - st.y) / dt);
+    });
+  }, r0.id);
+  let maxDust = 0, movedEarly = 0;
+  const topSpeed = await pg.evaluate(() => __game.TYPES.ranger.speed), turnRate = await pg.evaluate(() => __game.TYPES.ranger.turnRate);
+  for (let i = 0; i < 70; i++) {
+    await sleep(50);
+    const cur = await pg.evaluate(id => { const u = __game.units.find(q => q.id === id); return { x: u.x, y: u.y, d: __game.dustCount }; }, r0.id);
+    maxDust = Math.max(maxDust, cur.d);
+    if (i === 4) movedEarly = Math.hypot(cur.x - r0.x, cur.y - r0.y);
+  }
+  const { maxT: maxTurn, maxV: maxSpeed } = await pg.evaluate(() => __game.walk);
+  ok('walk: turns no faster than its turn rate', maxTurn <= turnRate * 1.05, `${maxTurn.toFixed(2)} vs ${turnRate} rad/s`);
+  ok('walk: stays under the slower top speed', maxSpeed <= topSpeed * 1.05 && topSpeed < 95, `${maxSpeed.toFixed(0)} vs ${topSpeed} px/s`);
+  ok('walk: pivots before walking off (barely moved in first 250ms)', movedEarly < 6, movedEarly.toFixed(1));
+  ok('walk: kicks up dust while walking', maxDust >= 3, 'peak particles=' + maxDust);
+  await pg.screenshot({ path: join(OUT, 'bt-desktop-dust.png') });
+  await settle(pg);
+  await sleep(1400);
+  ok('walk: dust fades away once stopped', (await pg.evaluate(() => __game.dustCount)) === 0);
+  await pg.evaluate(() => { __game.units.forEach(u => (u.selected = false)); });
 
   await setView(pg, 400, 300, 1.0);
   await pg.mouse.move(5, 5); await pg.mouse.down(); await pg.mouse.move(1270, 700, { steps: 5 }); await pg.mouse.up();

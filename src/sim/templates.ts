@@ -1,0 +1,68 @@
+/**
+ * Mover templates: the stats + look of anything that walks or drives.
+ * `personTemplate()` is the reusable human: give it a name, a palette and a few
+ * stat overrides to get a ranger, civilian, smuggler, guard, ...
+ */
+export interface PersonPalette {
+  outline: string; // shoulders / body edge
+  jacket: string;  // torso
+  hat: string;     // cap or hair, seen from above
+  skin: string;
+  gear: string | null; // carried item (rifle); null for none
+}
+
+export type Sprite =
+  | { kind: 'person'; palette: PersonPalette }
+  | { kind: 'vehicle' };
+
+export interface MoverTemplate {
+  name: string;
+  r: number;            // collision radius (world px)
+  speed: number;        // top speed (px/s)
+  hp: number;
+  steer: 'heading' | 'direct'; // heading: limited turn rate, moves where it faces; direct: instant steering
+  turnRate: number;     // rad/s (steer 'heading' only)
+  accel: number;        // px/s^2 (steer 'heading' only)
+  stride: number;       // world px covered per footstep
+  gait: number;         // 0..1 how much speed pulses with each step (0 = smooth)
+  dust: boolean;        // kicks up dust when stepping
+  sprite: Sprite;
+}
+
+export const PERSON_DEFAULTS: Omit<MoverTemplate, 'name' | 'sprite'> = {
+  r: 9,
+  speed: 66,
+  hp: 100,
+  steer: 'heading',
+  turnRate: 3.2,
+  accel: 190,
+  stride: 15,
+  gait: 0.32,
+  dust: true,
+};
+
+export const DEFAULT_PALETTE: PersonPalette = {
+  outline: '#2f4a2a', jacket: '#4d7a3e', hat: '#d9c58f', skin: '#c99a76', gear: '#222222',
+};
+
+/** A human: slow, deliberate, steps leave dust. Override anything. */
+export function personTemplate(
+  o: Partial<Omit<MoverTemplate, 'sprite'>> & { name: string; palette?: Partial<PersonPalette> },
+): MoverTemplate {
+  const { palette, ...rest } = o;
+  return { ...PERSON_DEFAULTS, ...rest, sprite: { kind: 'person', palette: { ...DEFAULT_PALETTE, ...palette } } };
+}
+
+export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { name: string }): MoverTemplate {
+  return {
+    r: 14, speed: 170, hp: 180, steer: 'direct', turnRate: 8, accel: 600, stride: 20, gait: 0, dust: false,
+    ...o, sprite: { kind: 'vehicle' },
+  };
+}
+
+export const TYPES = {
+  ranger: personTemplate({ name: 'Ranger' }),
+  jeep: vehicleTemplate({ name: 'Jeep' }),
+} satisfies Record<string, MoverTemplate>;
+
+export type UnitType = keyof typeof TYPES;

@@ -16,6 +16,12 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 | Zoom | pinch | wheel |
 | Other | All / Clear / Stop buttons, minimap | Ctrl+A, Esc, X (stop), minimap |
 
+## Units
+`src/sim/templates.ts` defines what a unit *is*. `personTemplate({...})` is the reusable human: slow
+deliberate walk, limited turn rate, acceleration, a stride whose speed pulses with each footstep, and
+dust at the feet. Rangers are one use of it; civilians, smugglers or guards are a name, a palette and
+a few stat overrides away. `vehicleTemplate()` is the same idea for jeeps (instant steering, no dust).
+
 ## Develop
 ```bash
 npm install
