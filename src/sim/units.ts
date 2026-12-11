@@ -53,12 +53,15 @@ export function makeUnit(id: number, type: UnitType, x: number, y: number, role:
 /** Next free unit id. */
 export const nextId = (units: Unit[]) => units.reduce((m, u) => Math.max(m, u.id), 0) + 1;
 
-export function createUnits(rnd: () => number = Math.random): Unit[] {
+/** Rangers on duty at the start; more are hired at Ranger HQ (sim/hiring.ts). */
+export const STARTING_RANGERS = 1;
+
+export function createUnits(rnd: () => number = Math.random, rangers = STARTING_RANGERS): Unit[] {
   const units: Unit[] = [];
   let id = 1;
   const spawn = (type: UnitType, cx: number, cy: number, role: Role = 'player') =>
     units.push(makeUnit(id++, type, cellCenter(cx), cellCenter(cy), role, rnd));
-  for (let i = 0; i < 4; i++) spawn('ranger', 25 + i, 24);
+  for (let i = 0; i < rangers; i++) spawn('ranger', 25 + i, 24);
   spawn('jeep', 38, 24);
   spawn('jeep', 40, 24);
   for (const [cx, cy] of CITIZEN_SPAWNS) spawn('citizen', cx, cy, 'citizen');

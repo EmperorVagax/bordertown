@@ -46,7 +46,7 @@ describe('vehicle crew', () => {
   });
 
   it('only as many people board as there are seats', () => {
-    const units = createUnits();
+    const units = createUnits(Math.random, 4);
     const rangers = units.filter(u => u.type === 'ranger'), j = units.find(u => u.type === 'jeep')!;
     j.crew = [901];                                       // one seat already taken
     const free = TYPES.jeep.seats - 1;
