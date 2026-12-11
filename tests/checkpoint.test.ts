@@ -195,4 +195,18 @@ describe('border checkpoint', () => {
     const first = travellerById(cp, results[0].id)!;
     expect(first.stage).toBe('gone'); // walked off the north edge
   });
+
+  it('the footpath gate swings down when the booth closes and back up when it opens', () => {
+    const { units, cp } = setup();
+    expect(cp.gateK).toBe(1);
+    toggleCheckpoint(cp);
+    run(units, cp, 0.4);
+    expect(cp.gateK).toBeGreaterThan(0.2);
+    expect(cp.gateK).toBeLessThan(0.8);   // mid-swing
+    run(units, cp, 1);
+    expect(cp.gateK).toBe(0);
+    toggleCheckpoint(cp);
+    run(units, cp, 1);
+    expect(cp.gateK).toBe(1);
+  });
 });

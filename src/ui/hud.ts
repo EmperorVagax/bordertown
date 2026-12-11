@@ -17,7 +17,9 @@ export class Hud {
   onStance = (_s: StanceId) => {};
   onMinimap = (_wx: number, _wy: number) => {};
   onPersonClose = () => {};
-  private person = $('person');
+  private person = $('person-col');
+  private personItems = $('person-items');
+  private lastItems = '';
   private personBody = $('person-body');
   private lastPerson = '';
   private mini = $<HTMLCanvasElement>('mini');
@@ -81,10 +83,11 @@ export class Hud {
     this.gateBtn.title = down ? 'Raise the road barrier (G)' : 'Lower the road barrier: stops vehicles (G)';
   }
 
-  /** The traveller info panel on the right; null hides it. */
-  showPerson(html: string | null) {
+  /** The traveller info panel on the right (passport, then an items window under it); null hides it. */
+  showPerson(html: string | null, items = '') {
     if (this.person.hidden !== (html === null)) this.person.hidden = html === null;
     if (html !== null && html !== this.lastPerson) { this.personBody.innerHTML = html; this.lastPerson = html; }
+    if (html !== null && items !== this.lastItems) { this.personItems.innerHTML = items; this.lastItems = items; }
   }
 
   /**

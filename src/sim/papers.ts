@@ -28,9 +28,9 @@ export interface Passport {
   expires: GameDate;
 }
 
-/** Every kind of item a traveller can carry. Add new kinds here. */
+/** Every kind of item a traveller can carry. Add new kinds here (`icon` names a drawing in src/ui/itemIcons.ts). */
 export const ITEM_KINDS = {
-  embassyPapers: { name: 'Embassy papers', blurb: 'A letter of passage stamped by an embassy.' },
+  embassyPapers: { name: 'Embassy papers', blurb: 'A letter of passage stamped by an embassy.', icon: 'papers', color: '#3f9a4a' },
 } as const;
 export type ItemKind = keyof typeof ITEM_KINDS;
 export interface Item { kind: ItemKind }
