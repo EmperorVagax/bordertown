@@ -24,6 +24,7 @@ export interface WeaponDef {
   damage: number;       // hp taken per hit (before spread)
   damageSpread: number; // 0..1: each hit deals damage * (1 +/- spread)
   damageKind: DamageKind;
+  readyWalkSpeed: number; // speed multiplier while walking with the weapon raised
   coneAngle: number;    // rad: half-angle of the aim cone when aiming starts; it narrows to 0
   look: WeaponLook;
 }
@@ -33,6 +34,7 @@ export const WEAPONS = {
     id: 'rifle', name: 'Service rifle',
     range: 320, readyTime: 0.6, aimTime: 1.4, cooldown: 0.5,
     accuracy: 0.6, damage: 18, damageSpread: 0.2, damageKind: 'bullet',
+    readyWalkSpeed: 0.7,
     coneAngle: 0.38,
     look: { length: 16, width: 2.4, body: '#1f1f1f', stock: '#6b4a2e' },
   },

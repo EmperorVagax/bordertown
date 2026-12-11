@@ -4,7 +4,7 @@ import { onMap } from '../sim/units';
 import { type Combat, type ShotEvent, aimCone, muzzle, weaponDef, weaponPose } from '../combat/combat';
 import { WEAPONS } from '../combat/weapons';
 import { healthFraction, isAlive, isHurt } from '../combat/health';
-import { FX, bloodSplat, type Blob } from '../combat/effects';
+import { FX, bloodSplat, deadBarAlpha, type Blob } from '../combat/effects';
 import { renderWeaponSprite } from '../combat/render';
 
 interface Tracer { from: { x: number; y: number }; to: { x: number; y: number }; t: number }
@@ -29,6 +29,7 @@ export class CombatLayer {
   private hitT = new Map<number, number>();
   private floats: Float[] = [];
   private targetMarks: { id: number; t: number }[] = [];
+  private deadT = new Map<number, number>(); // s since each unit died (its health bar fades out)
 
   constructor(private scene: Phaser.Scene, private combat: Combat, private sprite: (id: number) => Phaser.GameObjects.Image | undefined) {
     for (const [id, w] of Object.entries(WEAPONS))
@@ -131,11 +132,19 @@ export class CombatLayer {
     }
 
     // health bars over anyone wounded who is not selected (selected units already show theirs)
+    // the dead keep theirs for a moment, then it fades away
     for (const u of units) {
       if (!onMap(u) || u.selected || !isHurt(u)) continue;
+      let alpha = 1;
+      if (!isAlive(u)) {
+        const t = (this.deadT.get(u.id) ?? 0) + dt;
+        this.deadT.set(u.id, t);
+        alpha = deadBarAlpha(t);
+        if (alpha <= 0) continue;
+      }
       const w = 24, x = u.x - w / 2, y = u.y - u.r - 12;
-      g.fillStyle(0x000000, 0.85).fillRect(x - 1, y - 1, w + 2, 6);
-      g.fillStyle(isAlive(u) ? 0xe0463a : 0x555555, 1).fillRect(x, y, w * healthFraction(u), 4);
+      g.fillStyle(0x000000, 0.85 * alpha).fillRect(x - 1, y - 1, w + 2, 6);
+      g.fillStyle(isAlive(u) ? 0xe0463a : 0x555555, alpha).fillRect(x, y, w * healthFraction(u), 4);
     }
 
     for (const f of this.floats) { f.t += dt; f.text.setPosition(f.x, f.y - FX.floatText.rise * (f.t / FX.floatText.life)).setAlpha(1 - (f.t / FX.floatText.life) ** 2); }

@@ -30,6 +30,8 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 | Get in a vehicle | select rangers, tap the jeep | select rangers, right-click the jeep |
 | Get out | **Get out** button | **Get out** button / E |
 | Attack | select rangers, tap an enemy | select rangers, right-click an enemy |
+| Weapon out / slung | soldier toolbar: **Weapon** button | button / R |
+| Stance | soldier toolbar: **Defensive** / **Aggressive** | buttons / T cycles |
 | Pan | one-finger drag | WASD / arrows / middle-drag |
 | Zoom | pinch | wheel |
 | Other | All / Clear / Stop buttons, minimap | Ctrl+A, Esc, X (stop), minimap |
@@ -65,20 +67,33 @@ from his back and raises it, then aims. The aim cone in front of the muzzle narr
 has closed the shot goes off (60% to hit). A hit takes health (bar over the target, floating
 number, red flash) and leaves blood on the ground; a miss kicks up dust beside him. The rangers
 keep firing until the target is down or they get another order, then sling their rifles again.
+A dead unit's health bar stays a moment, then fades.
+
+Shots need a clear line of fire: trees, rocks, buildings and vehicles block it, the low border wall
+does not. A ranger whose target is hidden walks to the nearest spot in range with a clear shot (if a
+vehicle just drives past, he waits a moment first).
+
+Selecting rangers shows the **soldier toolbar**:
+- **Weapon**: out (raised while walking, 70% speed, ready to aim at once) or slung on the back.
+- **Stance**: *Defensive* (default) only fires when ordered, or back at someone shooting at him
+  (the return-fire hook is in place; nothing shoots at rangers yet). *Aggressive* opens fire by
+  itself on any enemy in range and in view while it has no orders; it does not chase.
 
 Built to be extended, each piece in its own file under `src/combat/`:
 - `weapons.ts` weapon data (`range`, `readyTime`, `aimTime`, `cooldown`, `accuracy`, `damage`,
-  `damageSpread`, `coneAngle`, look) and `LOADOUTS` (which unit type carries what). A new weapon is
+  `damageSpread`, `readyWalkSpeed`, `coneAngle`, look) and `LOADOUTS` (which unit type carries what). A new weapon is
   one entry.
 - `health.ts` damage and death on anything with `hp` / `maxHp`: the place for armour or bleeding.
 - `factions.ts` who is hostile to whom (attack orders only work on enemies).
+- `stances.ts` stance definitions (`pickTarget`, `retaliate`); the toolbar builds its buttons from
+  this list, so a new stance is one entry.
+- `lineOfFire.ts` what blocks a shot (`COVER`: trees, rocks, buildings, vehicles) and the ray test.
 - `combat.ts` attack orders and the walk, ready, aim, fire cycle; `hitChance()` is the hook for
   range, cover or skill modifiers. Returns shot events; no rendering.
 - `effects.ts` blood splats and effect tuning (colours, sizes, lifetimes) as plain data.
 - `src/scenes/CombatLayer.ts` draws it all (weapon sprites, cone, tracers, blood, health bars).
 
-For now line of sight is ignored (the wall is low enough to shoot over) and the target does not
-fire back.
+For now the target does not fire back, and people do not block shots.
 
 ### Barrier and booth controls
 - **Road barrier**: a boom across the road at the gate. Tap it, press the **Close/Open** button, or press **G**.

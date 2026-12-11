@@ -8,12 +8,13 @@ export interface Blob { x: number; y: number; r: number; alpha: number; color: n
 
 export const FX = {
   blood: { color: 0x7a0f0f, dark: 0x4a0808, pool: 6.5, drops: [4, 8] as [number, number], spray: 24 },
-  aimCone: { color: 0xfff3c4, length: 70 }, // world px in front of the muzzle
+  aimCone: { color: 0xfff3c4, length: 40 }, // world px in front of the muzzle
   tracer: { color: 0xffe9a8, life: 0.12, width: 1.4 },
   muzzleFlash: { color: 0xfff1b0, life: 0.07, r: 3.5 },
   impactDust: { color: 0xcdbb92, count: 6, life: 0.5 },
   hitFlash: 0.16,          // s the target's sprite blinks red on a hit
   floatText: { life: 0.9, rise: 16 },
+  deadBarFade: [1.2, 0.5] as [number, number], // s a dead unit's health bar stays, then s to fade out
   maxDecals: 600,          // oldest blood blobs are dropped past this
 } as const;
 
@@ -33,4 +34,10 @@ export function bloodSplat(at: Pt, dir: number, rnd: () => number = Math.random,
     out.push({ x: at.x + Math.cos(a) * d, y: at.y + Math.sin(a) * d, r: 0.6 + rnd() * 1.6 * k, alpha: 0.7 + rnd() * 0.3, color: rnd() < 0.5 ? b.color : b.dark });
   }
   return out;
+}
+
+/** Opacity of a dead unit's health bar `t` seconds after death: stays a moment, then fades to 0. */
+export function deadBarAlpha(t: number): number {
+  const [stay, fade] = FX.deadBarFade;
+  return 1 - Math.max(0, Math.min(1, (t - stay) / fade));
 }

@@ -9,9 +9,12 @@ import { TS, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
 import { Hud } from '../ui/hud';
-import { createCombat, orderAttack, cancelAttack, updateCombat } from '../combat/combat';
+import { createCombat, orderAttack, cancelAttack, updateCombat, setReady, readyState, setStance, stanceOf } from '../combat/combat';
+import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
+import type { SoldierState } from '../ui/hud';
 import { weaponOf } from '../combat/weapons';
 import { CombatLayer } from './CombatLayer';
+import { registerCover } from '../combat/lineOfFire';
 
 export const DPR = Math.min(window.devicePixelRatio || 1, 2);
 const TERRAIN_SCALE = 1.5;
@@ -69,10 +72,15 @@ export class GameScene extends Phaser.Scene {
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
       (x, y, pad) => hitBarrier(this.barrier, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null,
-      name => (name === 'barrier' ? this.toggleGate() : this.toggleBooth()));
+      name => (name === 'barrier' ? this.toggleGate() : this.toggleBooth()),
+      () => this.toggleReady(), () => this.cycleStance());
+    this.hud.onStance = s => this.setStance(s);
     this.hud.onGate = () => this.toggleGate();
     this.hud.setGate(!this.barrier.open);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id));
+    // the barrier arm is cover only while it lies across the road (COVER.barrier decides if it stops bullets)
+    registerCover('barrier', () => this.barrier.k > 0.5 ? [] :
+      [{ kind: 'barrier', rect: { x0: PIVOT.x, y0: PIVOT.y - 2, x1: PIVOT.x + barrierReach(this.barrier), y1: PIVOT.y + 2 } }]);
     this.scale.on('resize', (s: Phaser.Structs.Size) => this.view.resize(s.width, s.height));
 
     const coarse = window.matchMedia('(pointer: coarse)').matches;
@@ -180,6 +188,34 @@ export class GameScene extends Phaser.Scene {
     if (moved.length) this.markers.push({ x: wx, y: wy, t: 0 });
     const empty = sel.filter(u => isVehicle(u) && !u.crew.length);
     if (empty.length) this.hud.toast(`${TYPES[empty[0].type].name} needs a driver: select a ranger and tap the ${TYPES[empty[0].type].name.toLowerCase()} to get in.`);
+  }
+
+  /** Rifle up / sling for the selected armed units (all go up unless every one is already up). */
+  private toggleReady() {
+    const sel = this.units.filter(u => u.selected);
+    const st = readyState(this.combat, sel);
+    if (st === 'none') { this.hud.toast('Select rangers on foot to raise or sling their rifles.'); return; }
+    setReady(this.combat, sel, st !== 'ready');
+  }
+
+  private setStance(s: StanceId) {
+    const n = setStance(this.combat, this.units.filter(u => u.selected), s);
+    if (n) this.hud.toast(`${STANCES[s].label}: ${STANCES[s].hint}`, 2600);
+  }
+
+  /** T on desktop: step to the next stance in the list. */
+  private cycleStance() {
+    const cur = stanceOf(this.combat, this.units.filter(u => u.selected));
+    if (cur === null) return;
+    const i = cur === 'mixed' ? -1 : STANCE_IDS.indexOf(cur);
+    this.setStance(STANCE_IDS[(i + 1) % STANCE_IDS.length]);
+  }
+
+  /** Weapon and stance of the selected armed units on foot, for the soldier toolbar. */
+  private soldierState(): SoldierState | null {
+    const sel = this.units.filter(u => u.selected && onMap(u));
+    const ready = readyState(this.combat, sel), stance = stanceOf(this.combat, sel);
+    return ready === 'none' || stance === null ? null : { ready: ready === 'ready', stance };
   }
 
   private attack(target: Unit) {
@@ -343,6 +379,6 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.hudTimer -= dt;
-    if (this.hudTimer <= 0) { this.hudTimer = 0.08; this.hud.render(this.units, v); }
+    if (this.hudTimer <= 0) { this.hudTimer = 0.08; this.hud.render(this.units, v, this.soldierState()); }
   }
 }

@@ -2,19 +2,27 @@ import { WORLD_W, WORLD_H } from '../config';
 import type { Unit } from '../sim/units';
 import { TYPES, isVehicle, isControllable, onMap } from '../sim/units';
 import type { View } from '../input/view';
+import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
+
+/** What the soldier toolbar shows for the current selection; null when no armed unit on foot is selected. */
+export interface SoldierState { ready: boolean; stance: StanceId | 'mixed' }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** DOM overlay: action buttons, selection readout, minimap, hints. */
 export class Hud {
   selectMode = false;
-  onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {}; onGate = () => {};
+  onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {}; onGate = () => {}; onReady = () => {};
+  onStance = (_s: StanceId) => {};
   onMinimap = (_wx: number, _wy: number) => {};
   private mini = $<HTMLCanvasElement>('mini');
   private mctx = this.mini.getContext('2d')!;
   private info = $('selinfo');
   private modeBtn = $<HTMLButtonElement>('btn-mode');
   private exitBtn = $<HTMLButtonElement>('btn-exit');
+  private readyBtn = $<HTMLButtonElement>('btn-ready');
+  private soldierGroup = $('soldier-tools');
+  private stanceBtns = new Map<StanceId, HTMLButtonElement>();
   private gateBtn = $<HTMLButtonElement>('btn-gate');
   private ctxBar = $('ctxbar'); // contextual actions, shown above the main bar when they apply
   private toastEl = $('toast');
@@ -27,6 +35,16 @@ export class Hud {
     $('btn-clear').addEventListener('click', () => this.onClear());
     $('btn-stop').addEventListener('click', () => this.onStop());
     this.exitBtn.addEventListener('click', () => this.onExit());
+    this.readyBtn.addEventListener('click', () => this.onReady());
+    // one button per stance, built from the stance list so new stances appear by themselves
+    const group = $('stance-btns');
+    for (const id of STANCE_IDS) {
+      const st = STANCES[id], b = document.createElement('button');
+      b.innerHTML = `<span class="ic">${st.icon}</span>${st.label}`;
+      b.title = st.hint; b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => this.onStance(id));
+      group.appendChild(b); this.stanceBtns.set(id, b);
+    }
     this.gateBtn.addEventListener('click', () => this.onGate());
     let dragging = false;
     const move = (e: PointerEvent) => {
@@ -62,7 +80,8 @@ export class Hud {
     this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), ms);
   }
 
-  render(units: Unit[], view: View) {
+  /** `soldier`: weapon and stance of the selected armed units (null hides the soldier tools). */
+  render(units: Unit[], view: View, soldier: SoldierState | null = null) {
     const sel = units.filter(u => u.selected);
     let html: string;
     if (!sel.length) html = 'No units selected';
@@ -82,7 +101,23 @@ export class Hud {
       }
     }
     const canExit = sel.some(u => isVehicle(u) && u.crew.length > 0);
-    if (this.exitBtn.hidden === canExit) { this.exitBtn.hidden = !canExit; this.ctxBar.hidden = !canExit; }
+    const armed = soldier !== null;
+    if (this.exitBtn.hidden === canExit) this.exitBtn.hidden = !canExit;
+    if (this.soldierGroup.hidden === armed) this.soldierGroup.hidden = !armed;
+    if (this.ctxBar.hidden === (canExit || armed)) this.ctxBar.hidden = !(canExit || armed);
+    if (soldier) {
+      const state = soldier.ready ? 'ready' : 'slung';
+      if (this.readyBtn.dataset.state !== state) {
+        this.readyBtn.dataset.state = state;
+        this.readyBtn.innerHTML = soldier.ready ? '<span class="ic">⤒</span>Rifle up' : '<span class="ic">⤓</span>Slung';
+        this.readyBtn.classList.toggle('active', soldier.ready);
+        this.readyBtn.setAttribute('aria-pressed', String(soldier.ready));
+      }
+      for (const [id, b] of this.stanceBtns) {
+        const on = soldier.stance === id;
+        if (b.classList.contains('active') !== on) { b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
+      }
+    }
     if (html !== this.lastInfo) { this.info.innerHTML = html; this.lastInfo = html; }
 
     const m = this.mctx, w = this.mini.width, h = this.mini.height, sx = w / WORLD_W, sy = h / WORLD_H;

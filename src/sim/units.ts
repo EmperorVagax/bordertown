@@ -323,7 +323,7 @@ export function updateUnits(units: Unit[], dt: number): void {
       const am = a.path.length > 0 || a.speedNow > 1, bm = b.path.length > 0 || b.speedNow > 1;
       let wa = am === bm ? 1 : am ? 0.3 : 1.7;
       const av = isVehicle(a), bv = isVehicle(b);
-      if (av !== bv) wa = av ? 0.15 : 1.85;            // people cannot shove a jeep around
+      if (av !== bv) wa = av ? 0 : 2;                  // people cannot shove a jeep around: the person gives way
       const wb = 2 - wa;
       const ax = a.x - nx * push * wa, ay = a.y - ny * push * wa;
       const bx = b.x + nx * push * wb, by = b.y + ny * push * wb;

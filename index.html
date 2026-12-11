@@ -32,10 +32,20 @@
   #selinfo .warn{color:#ffcf6a}
   #ctxbar button[hidden]{display:none}
   #ctxbar button{background:rgba(70,62,30,.92);border-color:rgba(255,226,122,.6)}
+  #ctxbar button.active{background:#ffe27a;color:#2a2208;border-color:#fff}
+  #ctxbar{align-items:flex-end}
+  #soldier-tools{display:flex;gap:8px}
+  #soldier-tools[hidden]{display:none}
+  #soldier-tools .col{display:flex;flex-direction:column;gap:3px}
+  #soldier-tools .col.sep{border-left:1px solid rgba(180,210,150,.3);padding-left:8px}
+  #soldier-tools .cap{font:600 10px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.7);padding-left:2px}
+  #soldier-tools .cap .key{opacity:.55}
+  #soldier-tools .row{display:flex;gap:6px}
+  @media (pointer:coarse){ #soldier-tools .cap .key{display:none} }
   @media (max-height:480px){ #mini{width:150px;height:94px} }
   @media (max-width:560px){ #mini{width:140px;height:88px} #bar button, #ctxbar button{min-width:52px;min-height:52px;padding:4px 8px} #ctxbar{bottom:calc(88px + var(--sab))} }
   /* portrait phones: the button bar needs the full width, so the minimap sits above it on the right */
-  @media (max-width:480px){ #mini{bottom:calc(88px + var(--sab))} #toast{top:calc(78px + var(--sat));max-width:calc(100vw - 20px)} }
+  @media (max-width:480px){ #mini{bottom:calc(88px + var(--sab))} #ctxbar{bottom:calc(186px + var(--sab))} #toast{top:calc(78px + var(--sat));max-width:calc(100vw - 20px)} }
 </style>
 </head>
 <body>
@@ -50,6 +60,12 @@
   <button id="btn-gate" aria-pressed="false" title="Lower the road barrier: stops vehicles (G)"><span class="ic">⊣</span>Close</button>
 </div>
 <div class="panel" id="ctxbar" hidden>
+  <div id="soldier-tools" hidden>
+    <div class="col"><div class="cap">Weapon <span class="key">R</span></div>
+      <div class="row"><button id="btn-ready" title="Weapon out or slung on the back (R)"><span class="ic">⤓</span>Slung</button></div></div>
+    <div class="col sep"><div class="cap">Stance <span class="key">T</span></div>
+      <div class="row" id="stance-btns"></div></div>
+  </div>
   <button id="btn-exit" hidden title="Crew gets out (E)"><span class="ic">⇩</span>Get out</button>
 </div>
 <canvas class="panel" id="mini" width="192" height="120"></canvas>

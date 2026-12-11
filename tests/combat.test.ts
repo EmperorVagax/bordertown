@@ -228,3 +228,216 @@ describe('arms bookkeeping', () => {
     expect(combat.arms.has(999)).toBe(false);
   });
 });
+
+import { blockerBetween, hasLineOfFire, segmentHitsCircle, segmentHitsRect, COVER } from '../src/combat/lineOfFire';
+import { setReady, readyState, BLOCKED_GRACE } from '../src/combat/combat';
+import { deadBarAlpha } from '../src/combat/effects';
+import { cellCenter, world } from '../src/world/map';
+
+const at = (u: Unit, cx: number, cy: number) => { u.x = cellCenter(cx); u.y = cellCenter(cy); u.path = []; };
+
+describe('line of fire', () => {
+  it('geometry helpers', () => {
+    expect(segmentHitsCircle({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 5 }, 8)).toBe(true);
+    expect(segmentHitsCircle({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 20 }, 8)).toBe(false);
+    expect(segmentHitsCircle({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 130, y: 0 }, 8)).toBe(false); // beyond the end
+    const r = { x0: 40, y0: -10, x1: 60, y1: 10 };
+    expect(segmentHitsRect({ x: 0, y: 0 }, { x: 100, y: 0 }, r)).toBe(true);
+    expect(segmentHitsRect({ x: 0, y: 30 }, { x: 100, y: 30 }, r)).toBe(false);
+    expect(segmentHitsRect({ x: 0, y: 0 }, { x: 30, y: 0 }, r)).toBe(false);
+  });
+
+  it('rocks, trees and buildings block; the low border wall does not', () => {
+    const rock = world.trees.find(t => t.rock && t.x === 26 && t.y === 11)!;
+    expect(rock).toBeDefined();
+    expect(blockerBetween({ x: cellCenter(26), y: cellCenter(10) }, { x: cellCenter(26), y: cellCenter(19) })?.kind).toBe('rock');
+    const tree = world.trees.find(t => !t.rock)!;
+    expect(blockerBetween({ x: cellCenter(tree.x) - 60, y: cellCenter(tree.y) }, { x: cellCenter(tree.x) + 60, y: cellCenter(tree.y) })?.kind).toBe('tree');
+    const hq = world.buildings.find(b => b.label === 'Ranger HQ')!;
+    expect(blockerBetween({ x: hq.x * 32 - 20, y: (hq.y + 1) * 32 }, { x: (hq.x + hq.w) * 32 + 20, y: (hq.y + 1) * 32 })?.kind).toBe('building');
+    // straight over the wall, in open ground on both sides
+    expect(hasLineOfFire({ x: cellCenter(24), y: cellCenter(12) }, { x: cellCenter(24), y: cellCenter(21) })).toBe(true);
+  });
+
+  it('vehicles block, unless ignored or switched off in COVER', () => {
+    const { units } = setup();
+    const jeep = units.find(u => u.type === 'jeep')!;
+    at(jeep, 24, 19);
+    const a = { x: cellCenter(24), y: cellCenter(12) }, b = { x: cellCenter(24), y: cellCenter(22) };
+    expect(blockerBetween(a, b, units)?.kind).toBe('vehicle');
+    expect(hasLineOfFire(a, b, units, [jeep.id])).toBe(true);
+    COVER.vehicle = false;
+    try { expect(hasLineOfFire(a, b, units)).toBe(true); } finally { COVER.vehicle = true; }
+  });
+});
+
+describe('shooting around cover', () => {
+  it('a ranger behind a boulder does not fire through it; he moves to a clear spot, then shoots', () => {
+    const { units, combat, ranger, soldier } = setup();
+    at(soldier, 26, 10); at(ranger, 26, 19);
+    expect(hasLineOfFire(ranger, soldier, units)).toBe(false);
+    orderAttack(combat, [ranger], soldier);
+    const x0 = ranger.x;
+    let shot: ShotEvent | undefined;
+    for (let i = 0; i < 20 / DT && !shot; i++) { shot = updateCombat(combat, units, DT, always(0.99))[0]; updateUnits(units, DT); }
+    expect(shot).toBeDefined();
+    expect(Math.abs(ranger.x - x0)).toBeGreaterThan(10);         // stepped aside
+    expect(hasLineOfFire(ranger, soldier, units, [ranger.id, soldier.id])).toBe(true);
+    expect(Math.hypot(ranger.x - soldier.x, ranger.y - soldier.y)).toBeLessThanOrEqual(WEAPONS.rifle.range);
+  });
+
+  it('a jeep in the way stops the shot; after a short wait the ranger repositions and fires', () => {
+    const { units, combat, ranger, soldier } = setup();
+    const jeep = units.find(u => u.type === 'jeep')!;
+    at(ranger, 24, 21); at(jeep, 24, 19);
+    orderAttack(combat, [ranger], soldier);
+    let firstAt = -1;
+    for (let i = 0; i < 20 / DT && firstAt < 0; i++) {
+      if (updateCombat(combat, units, DT, always(0.99)).length) firstAt = i * DT;
+      updateUnits(units, DT);
+    }
+    expect(firstAt).toBeGreaterThan(BLOCKED_GRACE);
+    expect(hasLineOfFire(ranger, soldier, units, [ranger.id, soldier.id])).toBe(true);
+  });
+});
+
+describe('rifle up', () => {
+  it('raises the weapon without a target, walks slower, and slings again when switched off', () => {
+    const { units, combat, ranger, soldier } = setup();
+    const a = combat.arms.get(ranger.id)!;
+    expect(readyState(combat, [ranger])).toBe('slung');
+    expect(readyState(combat, [soldier])).toBe('none');
+    expect(setReady(combat, [ranger, soldier], true)).toBe(1);
+    expect(readyState(combat, [ranger])).toBe('ready');
+    run(units, combat, 1.5);
+    expect(a.raise).toBe(1);
+    expect(ranger.speed).toBeCloseTo(TYPES.ranger.speed * WEAPONS.rifle.readyWalkSpeed);
+    orderMove([ranger], ranger.x - 4 * TS, ranger.y + 2 * TS);
+    run(units, combat, 1);
+    expect(a.raise).toBe(1);                                      // still up while walking
+    setReady(combat, [ranger], false);
+    run(units, combat, 1.5);
+    expect(a.raise).toBe(0);
+    expect(ranger.speed).toBe(TYPES.ranger.speed);
+  });
+
+  it('with the rifle up, it stays up while walking into range for an attack', () => {
+    const { units, combat, ranger, soldier } = setup();
+    const a = combat.arms.get(ranger.id)!;
+    setReady(combat, [ranger], true);
+    run(units, combat, 1);
+    orderAttack(combat, [ranger], soldier);
+    let min = 1;
+    run(units, combat, 3, always(0.99), () => { min = Math.min(min, a.raise); });
+    expect(min).toBe(1);
+  });
+});
+
+describe('dead health bar', () => {
+  it('stays a moment after death, then fades out', () => {
+    expect(deadBarAlpha(0)).toBe(1);
+    expect(deadBarAlpha(1)).toBe(1);
+    expect(deadBarAlpha(1.45)).toBeGreaterThan(0);
+    expect(deadBarAlpha(1.45)).toBeLessThan(1);
+    expect(deadBarAlpha(3)).toBe(0);
+  });
+});
+
+import { setStance, stanceOf, notifyAttacked } from '../src/combat/combat';
+import { STANCES, STANCE_IDS, DEFAULT_STANCE } from '../src/combat/stances';
+
+describe('stances', () => {
+  it('every stance is complete; rangers start defensive', () => {
+    for (const id of STANCE_IDS) { const s = STANCES[id]; expect(s.label).toBeTruthy(); expect(typeof s.pickTarget).toBe('function'); }
+    const { combat, ranger, soldier } = setup();
+    expect(DEFAULT_STANCE).toBe('defensive');
+    expect(stanceOf(combat, [ranger])).toBe('defensive');
+    expect(stanceOf(combat, [soldier])).toBeNull();
+  });
+
+  it('defensive: an enemy in range and in view is left alone', () => {
+    const { units, combat, ranger, soldier } = setup();
+    at(ranger, 24, 20);
+    expect(run(units, combat, 5).length).toBe(0);
+    expect(combat.arms.get(ranger.id)!.target).toBeNull();
+    expect(soldier.hp).toBe(soldier.maxHp);
+  });
+
+  it('aggressive: engages an enemy in range and in view on its own', () => {
+    const { units, combat, ranger, soldier } = setup();
+    at(ranger, 24, 20);
+    setStance(combat, [ranger], 'aggressive');
+    const shots = run(units, combat, 5, always(0.1));
+    expect(shots.length).toBeGreaterThan(0);
+    expect(shots[0].target).toBe(soldier.id);
+  });
+
+  it('aggressive: ignores enemies out of range or hidden behind cover, and does not walk off after them', () => {
+    const far = setup();
+    setStance(far.combat, [far.ranger], 'aggressive');
+    const x = far.ranger.x, y = far.ranger.y;
+    expect(run(far.units, far.combat, 4).length).toBe(0);         // starting spot is out of range
+    expect(Math.hypot(far.ranger.x - x, far.ranger.y - y)).toBeLessThan(TS);
+    const hid = setup();
+    at(hid.soldier, 26, 10); at(hid.ranger, 26, 19);               // boulder between them
+    setStance(hid.combat, [hid.ranger], 'aggressive');
+    expect(run(hid.units, hid.combat, 4).length).toBe(0);
+  });
+
+  it('aggressive: a move order wins; once there and idle it engages again', () => {
+    const { units, combat, ranger } = setup();
+    at(ranger, 24, 20);
+    setStance(combat, [ranger], 'aggressive');
+    run(units, combat, 1);
+    expect(combat.arms.get(ranger.id)!.target).not.toBeNull();
+    cancelAttack(combat, [ranger]);
+    orderMove([ranger], cellCenter(20), cellCenter(21));
+    let fired = 0;
+    run(units, combat, 0.3, always(0.1), () => {});
+    for (let i = 0; i < 1 / DT; i++) { if (updateCombat(combat, units, DT).length && ranger.path.length) fired++; updateUnits(units, DT); }
+    expect(fired).toBe(0);                                       // no shooting while walking under orders
+    const shots = run(units, combat, 8, always(0.1));
+    expect(shots.length).toBeGreaterThan(0);
+  });
+
+  it('being shot at: a defensive unit with nothing to do fights back (return-fire hook)', () => {
+    const { units, combat, ranger, soldier } = setup();
+    notifyAttacked(combat, ranger, soldier);
+    expect(combat.arms.get(ranger.id)!.target).toBe(soldier.id);
+    // a unit already busy keeps its target
+    const citizen = units.find(u => u.type === 'citizen')!;
+    notifyAttacked(combat, ranger, citizen);
+    expect(combat.arms.get(ranger.id)!.target).toBe(soldier.id);
+  });
+});
+
+import { segmentHitsHull, registerCover, unregisterCover } from '../src/combat/lineOfFire';
+import { BOOTH_X, BOOTH_Y } from '../src/config';
+
+describe('line of fire: jeep hull, booth, barrier', () => {
+  it('the jeep blocks along its full length and turns with it', () => {
+    const v = { x: 0, y: 0, heading: 0 };
+    // a shot crossing 17 px ahead of the centre: inside the long hull, outside the old 14 px circle
+    expect(segmentHitsHull({ x: 17, y: -50 }, { x: 17, y: 50 }, v)).toBe(true);
+    expect(segmentHitsHull({ x: 0, y: -50 }, { x: 0, y: 50 }, v)).toBe(true);
+    expect(segmentHitsHull({ x: -50, y: 17 }, { x: 50, y: 17 }, v)).toBe(false); // past its side
+    expect(segmentHitsHull({ x: -50, y: 17 }, { x: 50, y: 17 }, { ...v, heading: Math.PI / 2 })).toBe(true); // turned
+  });
+
+  it('the inspection booth blocks', () => {
+    const y = (BOOTH_Y + 1) * TS;
+    expect(blockerBetween({ x: (BOOTH_X - 3) * TS, y }, { x: (BOOTH_X + 1) * TS + 4, y })?.kind).toBe('booth');
+  });
+
+  it('registered cover (the barrier arm) is checked, and COVER decides whether it stops bullets', () => {
+    const a = { x: 0, y: 100 }, b = { x: 200, y: 100 };
+    registerCover('test-arm', () => [{ kind: 'barrier', rect: { x0: 90, y0: 0, x1: 110, y1: 200 } }]);
+    try {
+      expect(COVER.barrier).toBe(false);
+      expect(blockerBetween(a, b)).toBeNull();          // a thin boom: shot past by default
+      COVER.barrier = true;
+      expect(blockerBetween(a, b)?.kind).toBe('barrier');
+    } finally { COVER.barrier = false; unregisterCover('test-arm'); }
+    expect(blockerBetween(a, b)).toBeNull();
+  });
+});
