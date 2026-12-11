@@ -21,6 +21,7 @@ import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact, formatMoney } from '../economy/economy';
 import { travellerAdmitted, carAdmitted } from '../economy/income';
 import { Music } from '../audio/music';
+import { Sfx } from '../audio/sfx';
 import { DebugMenu } from '../debug/debugMenu';
 import { createPrison, cellDoorLine, cellAt, cellOf, cellRect, inPrison } from '../prison/prison';
 import { buildCell, buildBlocked, CELL_COST } from '../prison/build';
@@ -88,14 +89,16 @@ export class GameScene extends Phaser.Scene {
   private cleanupLayer!: CleanupLayer;
   private coarse = false;         // a touch screen (no mouse pointer to preview with)
 
+  sfx!: Sfx;                      // positional gunshots
   music!: Music;                  // looping background track (pause()/resume() for menus)
 
   constructor() { super('game'); }
 
-  preload() { Music.load(this); }
+  preload() { Music.load(this); Sfx.load(this); }
 
   create() {
     this.music = new Music(this);
+    this.sfx = new Sfx(this, () => this.music.muted);
     this.music.start();           // plays once the browser unlocks audio (first tap or key)
     this.input.keyboard?.on('keydown-M', () => this.music.toggleMute());
     const terrain = renderTerrain(TERRAIN_SCALE);
@@ -145,8 +148,10 @@ export class GameScene extends Phaser.Scene {
     this.radial = new RadialMenu(m => this.hud.toast(m));
     this.radial.onClose = () => { this.radialFor = null; };
     this.pause = new PauseMenu(() => this.radial.open || !!this.controls.placing, this.music);
+    this.music.onMuteChange = () => this.sfx.updateMaster();
     this.pause.onChange = p => { // freeze timers and tweens too; update() skips the sim while paused
       this.time.paused = p;
+      if (p) this.sfx.pause(); else this.sfx.resume();
       if (p) this.tweens.pauseAll(); else this.tweens.resumeAll();
     };
     this.hud.setGate(!this.roadGate.open);
@@ -782,6 +787,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.combatLayer.onShots(shots, this.units);
+    for (const s of shots) if (s.kind === 'ranged') this.sfx.playAt(s.from.x, s.from.y); // every firer, each burst shot
     this.combatLayer.update(this.units, dt, css);
     this.moneyLayer.update(dt);
     this.idleLayer.update(this.units, dt, u => this.sprites.get(u.id)?.rotation ?? u.heading);
