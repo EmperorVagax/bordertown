@@ -1,4 +1,4 @@
-import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y, STAFF_X, HUT_X, HUT_Y, HUT_W, HUT_H, HQ } from '../config';
+import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y, STAFF_X, HUT_X, HUT_Y, HUT_W, HUT_H, HQ, SLIDE_Y } from '../config';
 import { PRISON_LAYOUT as PL } from '../prison/prison';
 
 /**
@@ -79,6 +79,9 @@ export const isStaffOnly = (cx: number, cy: number) => cx >= 0 && cy >= 0 && cx 
 /** Cells closed to vehicles only. Counts, so several sources can block the same cell. */
 const vehicleBlock = new Uint8Array(W * H);
 for (let y = WALL_Y0; y < WALL_Y0 + 2; y++) vehicleBlock[y * W + FOOT_X] = 1; // a jeep must not squeeze through the footpath gap
+// the sliding gate's posts, one cell either side of it: with the guard houses north of them they close the
+// gap between the wall and the gate, so a closed gate can't be driven round (people still walk past)
+vehicleBlock[SLIDE_Y * W + FOOT_X] = 1; vehicleBlock[SLIDE_Y * W + GATE_X1 + 1] = 1;
 // the road staff's hut: solid to vehicles, but its staff walk in and out through the door (see src/sim/traffic.ts)
 for (let y = HUT_Y; y < HUT_Y + HUT_H; y++) for (let x = HUT_X; x < HUT_X + HUT_W; x++) vehicleBlock[y * W + x] = 1;
 
