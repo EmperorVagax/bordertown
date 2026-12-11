@@ -79,7 +79,7 @@ export class Hud {
     this.selectMode = on;
     this.modeBtn.classList.toggle('active', on);
     this.modeBtn.setAttribute('aria-pressed', String(on));
-    this.toast(on ? 'Select mode: tap or drag to add units. Ground taps do nothing.' : 'Move mode: tap ground to move, drag to pan.');
+    this.toast(on ? 'Select mode: tap units or drag a box. Tap empty ground when done.' : 'Move mode: tap ground to move, drag to pan.');
   }
 
   /** Show the road barrier's state on its button (pressed look while it is down). */
