@@ -4,7 +4,7 @@
  * different per person) and then walk on through the gate into town.
  * Pure game logic, no Phaser: the scene draws the booth, stop line and progress bar from this state.
  */
-import { TS, H, LANE_X, BOOTH_X, CHECK_Y, QUEUE_Y0 } from '../config';
+import { H, FOOT_X, BOOTH_X, CHECK_Y, QUEUE_Y0 } from '../config';
 import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
 import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
@@ -27,7 +27,8 @@ export interface CheckpointOptions {
   checkTime: [number, number];   // s per check (random in range)
 }
 
-export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: 6, spawnEvery: [4, 9], checkTime: [3, 7] };
+// arrivals are sparse and irregular: sometimes two close together, sometimes a long quiet spell
+export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: 6, spawnEvery: [6, 28], checkTime: [3, 7] };
 
 export interface Checkpoint {
   inspectorId: number;
@@ -41,17 +42,19 @@ export interface Checkpoint {
   rnd: () => number;
 }
 
-// travellers keep to the middle of the inbound lane (two cells wide), clear of the booth
-const LANE_MID = (LANE_X + 1) * TS;
-export const CHECK_SPOT: Pt = { x: LANE_MID, y: cellCenter(CHECK_Y) };
+// travellers keep to the dirt footpath beside the road
+const PATH_X = cellCenter(FOOT_X);
+export const CHECK_SPOT: Pt = { x: PATH_X, y: cellCenter(CHECK_Y) };
 export const INSPECTOR_SPOT: Pt = { x: cellCenter(BOOTH_X), y: cellCenter(CHECK_Y) };
-export const SPAWN_SPOT: Pt = { x: LANE_MID, y: cellCenter(0) };
-export const EXIT_SPOT: Pt = { x: LANE_MID, y: cellCenter(H - 1) };
+export const SPAWN_SPOT: Pt = { x: PATH_X, y: cellCenter(0) };
+export const EXIT_SPOT: Pt = { x: PATH_X, y: cellCenter(H - 1) };
 /** Waiting spot `i` in the line (0 = right behind the stop line). */
-export const queueSpot = (i: number): Pt => ({ x: LANE_MID, y: cellCenter(QUEUE_Y0 - i) });
+export const queueSpot = (i: number): Pt => ({ x: PATH_X, y: cellCenter(QUEUE_Y0 - i) });
 
 const ARRIVE = 3;   // px: close enough to a spot to count as standing on it
 const between = (r: () => number, [a, b]: [number, number]) => a + r() * (b - a);
+/** Time to the next arrival: skewed toward short gaps with an occasional long lull, so people come in clumps. */
+const gap = (r: () => number, [a, b]: [number, number]) => a + Math.pow(r(), 1.6) * (b - a);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Sets up the checkpoint and adds its inspector to `units`. */
@@ -104,7 +107,7 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): num
       units.push(u); byId.set(u.id, u);
       cp.travellers.set(u.id, { id: u.id, stage: 'queue', checkTime: between(cp.rnd, cp.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0 });
       cp.line.push(u.id);
-      cp.spawnT = between(cp.rnd, cp.opts.spawnEvery);
+      cp.spawnT = gap(cp.rnd, cp.opts.spawnEvery);
     } else cp.spawnT = 0.5; // line full or someone in the way: look again shortly
   }
 

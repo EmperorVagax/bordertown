@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { createUnits, updateUnits, type Unit } from '../src/sim/units';
 import { createCheckpoint, updateCheckpoint, checkProgress, queueSpot, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint } from '../src/sim/checkpoint';
 import { canStand } from '../src/sim/pathfinding';
-import { STOP_LINE_Y, TS, WALL_Y0, WALL_Y1 } from '../src/config';
+import { STOP_LINE_Y, TS, WALL_Y0, WALL_Y1, FOOT_X, GATE_X0, BOOTH_X, BOOTH_Y } from '../src/config';
+import { isBlockedCell, cellOf } from '../src/world/map';
 
 const DT = 1 / 60;
 /** Seeded randomness so runs are repeatable. */
@@ -22,13 +23,28 @@ function run(units: Unit[], cp: Checkpoint, seconds: number, each?: (cleared: nu
 }
 
 describe('border checkpoint', () => {
-  it('the layout is walkable: queue, check spot and inspector spot are free ground north of the wall', () => {
-    for (const p of [CHECK_SPOT, INSPECTOR_SPOT, queueSpot(0), queueSpot(5)]) {
+  it('the layout is walkable: queue and check spot are free ground on the footpath, north of the wall', () => {
+    for (const p of [CHECK_SPOT, queueSpot(0), queueSpot(5)]) {
+      expect(cellOf(p.x)).toBe(FOOT_X);
       expect(canStand(p.x, p.y, 9)).toBe(true);
       expect(p.y).toBeLessThan(WALL_Y0 * TS);
     }
     expect(queueSpot(0).y).toBeLessThan(STOP_LINE_Y * TS);  // waiting happens behind the stop line
     expect(CHECK_SPOT.y).toBeGreaterThan(STOP_LINE_Y * TS); // the check happens past it
+  });
+
+  it('the footpath runs beside the road and has its own gap in the wall', () => {
+    expect(FOOT_X).toBeLessThan(GATE_X0);
+    expect(isBlockedCell(FOOT_X, WALL_Y0)).toBe(false);
+    expect(isBlockedCell(FOOT_X, WALL_Y1)).toBe(false);
+  });
+
+  it('the inspector sits inside the booth, facing the window, and stays put', () => {
+    expect(cellOf(INSPECTOR_SPOT.x)).toBe(BOOTH_X);
+    expect(cellOf(INSPECTOR_SPOT.y)).toBeGreaterThanOrEqual(BOOTH_Y);
+    expect(cellOf(INSPECTOR_SPOT.y)).toBeLessThanOrEqual(BOOTH_Y + 1);
+    expect(isBlockedCell(BOOTH_X, BOOTH_Y)).toBe(true); // nobody else can walk into the booth
+    expect(Math.abs(INSPECTOR_SPOT.y - CHECK_SPOT.y)).toBeLessThan(1); // level with the window
   });
 
   it('adds a stationary inspector that the player does not control', () => {
@@ -87,10 +103,15 @@ describe('border checkpoint', () => {
     expect(cp.travellers.size).toBe(0);
   });
 
-  it('keeps a steady flow: several people get through over a few minutes', () => {
+  it('keeps a sparse, steady flow on the footpath over five minutes', () => {
     const { units, cp } = setup();
-    run(units, cp, 180);
+    let offPath = 0;
+    run(units, cp, 300, () => {
+      for (const u of units) if (u.role === 'traveller' && cellOf(u.x) !== FOOT_X) offPath++;
+    });
     expect(cp.served).toBeGreaterThanOrEqual(10);
-    for (const u of units) expect(canStand(u.x, u.y, u.r)).toBe(true);
+    expect(cp.served).toBeLessThanOrEqual(40); // sparse: well under one every few seconds
+    expect(offPath).toBe(0); // travellers keep to the footpath, never the road
+    for (const u of units) if (u.role !== 'inspector') expect(canStand(u.x, u.y, u.r)).toBe(true);
   });
 });

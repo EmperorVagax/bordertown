@@ -10,11 +10,12 @@ export const GATE_X1 = 33;
 export const WALL_Y0 = 16;
 export const WALL_Y1 = 17;
 
-// Border checkpoint, on the north approach to the gate (all in cells). Travellers walk down the west
-// lane of the road, wait behind the stop line, then step up to the booth one at a time.
-export const LANE_X = GATE_X0;              // the inbound lane travellers use
-export const BOOTH_X = GATE_X0 - 1;         // the inspector's booth, beside the lane
-export const BOOTH_Y = WALL_Y0 - 4;         // two cells tall: BOOTH_Y, BOOTH_Y + 1
-export const CHECK_Y = WALL_Y0 - 2;         // row where the traveller stands to be checked (inspector beside them)
-export const STOP_LINE_Y = WALL_Y0 - 4;     // the stop line is painted along the top edge of this row
+// Border checkpoint, on the north side of the wall (all in cells). Travellers keep off the road: they walk
+// a dirt footpath just west of it, which goes through its own gap in the wall. They wait behind the stop
+// line on the path, then step up to the booth window one at a time. The inspector sits inside the booth.
+export const FOOT_X = GATE_X0 - 1;          // the footpath column, right beside the road
+export const BOOTH_X = FOOT_X - 1;          // the inspector's booth, west of the path
+export const BOOTH_Y = WALL_Y0 - 4;         // two cells tall: BOOTH_Y, BOOTH_Y + 1 (window faces the path)
+export const CHECK_Y = BOOTH_Y + 1;         // row where the traveller stands at the window (inspector seated beside them)
+export const STOP_LINE_Y = BOOTH_Y;         // the stop line is painted along the top edge of this row
 export const QUEUE_Y0 = STOP_LINE_Y - 1;    // first waiting spot, right behind the stop line; the queue grows north

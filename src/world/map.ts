@@ -1,4 +1,4 @@
-import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, BOOTH_X, BOOTH_Y } from '../config';
+import { TS, W, H, GATE_X0, GATE_X1, WALL_Y0, FOOT_X, BOOTH_X, BOOTH_Y } from '../config';
 
 export interface Building { x: number; y: number; w: number; h: number; color: string; label: string }
 export interface Tree { x: number; y: number; r: number; rock: boolean }
@@ -23,12 +23,12 @@ export function buildWorld(): World {
 
   // Border wall with a gate gap
   for (let x = 0; x < W; x++) {
-    if (x >= GATE_X0 && x <= GATE_X1) continue;
+    if ((x >= GATE_X0 && x <= GATE_X1) || x === FOOT_X) continue; // road gate + footpath gap
     setBlocked(x, WALL_Y0, 1, 2);
   }
   addBuilding(27, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
   addBuilding(35, WALL_Y0 - 2, 2, 6, '#7a6a52', 'Guard');
-  addBuilding(BOOTH_X, BOOTH_Y, 1, 2, '#d6dbe0', ''); // inspection booth on the approach road
+  setBlocked(BOOTH_X, BOOTH_Y, 1, 2); // inspection booth (open-topped, drawn in terrain; the inspector sits inside)
   addBuilding(22, 26, 5, 4, '#4f6f9a', 'Ranger HQ');
   addBuilding(36, 26, 5, 4, '#8a6a3a', 'Garage');
   addBuilding(22, 31, 5, 3, '#9a5a4a', 'Store');
