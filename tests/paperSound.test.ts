@@ -65,3 +65,19 @@ describe('paper rustle during checks', () => {
     expect(log.stops).toBe(2);
   });
 });
+
+import { PAPER_SPATIAL, PAPER as P } from '../src/audio/paperSound';
+import { SPATIAL, shotParams, gainFor } from '../src/audio/spatial';
+
+describe('paper rustle spatial mapping', () => {
+  it('is quiet overall and silent a screen-edge away, unlike gunshots', () => {
+    expect(P.volume).toBeLessThanOrEqual(0.15);
+    expect(shotParams(0, 0, 0, 0, 400, 0.5, PAPER_SPATIAL).gain).toBe(1);
+    expect(shotParams(400, 0, 0, 0, 400, 0.5, PAPER_SPATIAL).gain).toBe(0);
+    expect(gainFor(0.9)).toBeGreaterThan(0.3); // gunshot mapping unchanged
+  });
+  it('falls off faster than a gunshot and pans harder', () => {
+    for (const d of [0.3, 0.5, 0.7]) expect(gainFor(d, PAPER_SPATIAL)).toBeLessThan(gainFor(d, SPATIAL));
+    expect(Math.abs(shotParams(100, 0, 0, 0, 400, 0.5, PAPER_SPATIAL).pan)).toBeGreaterThan(Math.abs(shotParams(100, 0, 0, 0, 400).pan));
+  });
+});
