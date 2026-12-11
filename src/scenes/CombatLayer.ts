@@ -58,7 +58,7 @@ export class CombatLayer {
       if (s.kind === 'melee') {                         // a swing: a quick arc, a blue flash and number on a hit
         const sh = units.find(u => u.id === s.shooter);
         if (sh) this.swings.push({ x: sh.x, y: sh.y, dir: Math.atan2(s.to.y - sh.y, s.to.x - sh.x), t: 0, hit: s.hit });
-        if (s.hit) { this.hitT.set(s.target, -FX.hitFlash); if (t) this.float(t.x, t.y - t.r - 8, s.downed ? 'down' : `+${s.subdual}`, FX.subdual.text); }
+        if (s.hit) { this.hitT.set(s.target, -FX.hitFlash); if (t) this.float(t.x, t.y - t.r - 8, s.downed ? 'down' : `-${s.subdual}`, FX.subdual.text); }
         else if (t) this.float(t.x, t.y - t.r - 8, 'miss', '#d8d8c8');
         continue;
       }
@@ -188,7 +188,7 @@ export class CombatLayer {
       for (const st of dizzyStars(this.clock + u.id * 0.7)) star(g, cx + st.x, cy + st.y, d.size * (st.front ? 1 : 0.7), d.color, st.front ? 1 : 0.55);
     }
     // the blue resistance bar on anyone hit with non-lethal force (under the health bar if both show);
-    // full when they drop, then it fades like a dead unit's health bar
+    // it starts full and drains with each hit; empty when they drop, then it fades like a dead unit's health bar
     for (const [id, res] of this.combat.resist) {
       const u = units.find(x => x.id === id);
       if (!u || !onMap(u) || !isAlive(u) || res.value <= 0) continue;
@@ -201,7 +201,7 @@ export class CombatLayer {
       }
       const w = 24, x = u.x - w / 2, y = u.y - u.r - 12 + (isHurt(u) || u.selected ? 6 : 0);
       g.fillStyle(0x000000, 0.85 * alpha).fillRect(x - 1, y - 1, w + 2, 6);
-      g.fillStyle(FX.subdual.color, alpha).fillRect(x, y, w * resistanceFraction(res), 4);
+      g.fillStyle(FX.subdual.color, alpha).fillRect(x, y, w * (1 - resistanceFraction(res)), 4); // drains from full: empty = knocked out
     }
 
     for (const f of this.floats) { f.t += dt; f.text.setPosition(f.x, f.y - FX.floatText.rise * (f.t / FX.floatText.life)).setAlpha(1 - (f.t / FX.floatText.life) ** 2); }

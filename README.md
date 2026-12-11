@@ -85,8 +85,9 @@ vehicle just drives past, he waits a moment first).
 rangers, carry a pistol (shorter range, less damage and accuracy than the rifle) and a baton.
 
 **Non-lethal force**: rangers and guards can switch to their baton (rangers use the same baton for
-now). They walk right up, wind up and swing (75% to hit). A hit fills the target's **blue resistance
-bar**; when it is full the target drops, knocked down but alive, and nobody can attack them any more.
+now). They walk right up, wind up and swing (75% to hit). The target's **blue resistance bar**
+starts full and each hit drains it; when it is empty the target drops, knocked down but alive, and
+nobody can attack them any more.
 The dead and the knocked out lie flat on their back (their own lying-down sprite); the knocked out
 have little stars circling over their head until they are cuffed (`FX.dizzy`).
 With a target on the move they **sprint** to catch up (faster than any runner), then swing. A baton
@@ -94,7 +95,9 @@ hit that doesn't drop the target **staggers** them for a moment: slower, easier 
 fills the blue bar faster. A bullet that doesn't kill staggers too, for a shorter moment. The
 **wounded move slower**: speed falls with lost health, down to 40% near death (`WOUND`). With guns,
 rangers and guards that have engaged someone **keep after them** at a normal run (never a sprint) to
-stay in range and in sight, and only let go past `PURSUIT.lethalGiveUpAt`. Rangers and guards start
+stay in range and in sight, and only let go past `PURSUIT.lethalGiveUpAt`. When a fight a unit
+started on its own is over (the enemy is down, dead, gone or taken to prison), it **walks back to the
+spot it left**; a new order from you cancels that. Rangers and guards start
 **non-lethal** and **aggressive**.
 
 Selecting rangers or guards shows the **soldier toolbar**:

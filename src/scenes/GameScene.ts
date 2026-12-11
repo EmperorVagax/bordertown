@@ -10,7 +10,7 @@ import { TS, BOOTH_X, BOOTH_Y } from '../config';
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
 import { Hud } from '../ui/hud';
-import { createCombat, orderAttack, cancelAttack, updateCombat, setReady, readyState, setStance, stanceOf, setForce, forceOf, weaponDef } from '../combat/combat';
+import { createCombat, orderAttack, cancelAttack, forgetPost, updateCombat, setReady, readyState, setStance, stanceOf, setForce, forceOf, weaponDef } from '../combat/combat';
 import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
 import type { SoldierState } from '../ui/hud';
 import { weaponOf } from '../combat/weapons';
@@ -279,7 +279,7 @@ export class GameScene extends Phaser.Scene {
     if (cur === null) { this.hud.toast('Select rangers or guards on foot to switch weapons.'); return; }
     const next = cur === 'nonLethal' ? 'lethal' : 'nonLethal';
     setForce(this.combat, sel, next);
-    this.hud.toast(next === 'nonLethal' ? 'Non-lethal: batons out. Hits fill the blue bar; when it is full they drop.' : 'Lethal: guns.', 2600);
+    this.hud.toast(next === 'nonLethal' ? 'Non-lethal: batons out. Each hit drains the blue bar; when it is empty they drop.' : 'Lethal: guns.', 2600);
   }
 
   /** T on desktop: step to the next stance in the list. */
@@ -309,6 +309,7 @@ export class GameScene extends Phaser.Scene {
 
   private board(v: Unit) {
     const sel = this.units.filter(u => u.selected && !isVehicle(u) && onMap(u));
+    forgetPost(this.combat, sel);
     const n = orderBoard(sel, v);
     const name = TYPES[v.type].name;
     if (!n) { this.hud.toast(`${name} is full.`); return; }

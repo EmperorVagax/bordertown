@@ -37,6 +37,8 @@ export interface Arms {
   stance: StanceId;      // what it does on its own when idle or shot at (see stances.ts)
   scan: number;          // s until the next look around for enemies (aggressive stances)
   auto: boolean;         // the current target was picked by the stance, not ordered by the player
+  post: Pt | null;       // where it stood when it went after an enemy on its own; it walks back here after
+  returning: boolean;    // on its way back to `post`
 }
 
 export interface Combat {
@@ -63,6 +65,8 @@ export const BLOCKED_GRACE = 0.6;
 /** px: how far an idle unit with a melee weapon looks for enemies to go after (aggressive stance). */
 export const MELEE_SIGHT = 5 * 32;
 const MELEE_REPATH = 0.3;
+/** px: close enough to its post to count as back. */
+const RETURN_CLOSE = 10;
 /** rad: a swing lands if the target is roughly in front. */
 const MELEE_FACING = 0.9;
 
@@ -77,7 +81,7 @@ export function syncArms(c: Combat, units: Unit[]) {
   for (const u of units) {
     if (c.arms.has(u.id)) continue;
     const l = loadoutOf(u.type);
-    if (l) c.arms.set(u.id, { loadout: l, mode: DEFAULT_FORCE, weapon: l[DEFAULT_FORCE], target: null, raise: 0, aim: 0, cooldown: 0, repath: 0, ready: false, blocked: 0, stance: DEFAULT_STANCE, scan: 0, auto: false });
+    if (l) c.arms.set(u.id, { loadout: l, mode: DEFAULT_FORCE, weapon: l[DEFAULT_FORCE], target: null, raise: 0, aim: 0, cooldown: 0, repath: 0, ready: false, blocked: 0, stance: DEFAULT_STANCE, scan: 0, auto: false, post: null, returning: false });
   }
   if (c.arms.size || c.resist.size) {
     const live = new Set(units.map(u => u.id));
@@ -124,7 +128,7 @@ export function orderAttack(c: Combat, list: Unit[], target: Unit): number {
     if (!canAttack(c, u, target)) continue;
     const a = c.arms.get(u.id)!;
     if (a.target !== target.id) { a.target = target.id; a.aim = 0; }
-    a.auto = false;
+    a.auto = false; a.post = null; a.returning = false;
     a.repath = 0; u.path = []; u.boarding = null;
     n++;
   }
@@ -172,6 +176,12 @@ export function readyState(c: Combat, list: Unit[]): 'none' | 'ready' | 'slung' 
 /** Stop attacking (on a move or stop order). The weapon is slung again over the next moments. */
 export function cancelAttack(c: Combat, list: Unit[]) {
   for (const u of list) { const a = c.arms.get(u.id); if (a) { a.target = null; a.aim = 0; } }
+  forgetPost(c, list);
+}
+
+/** The player has given new orders: forget the post they would walk back to. */
+export function forgetPost(c: Combat, list: Unit[]) {
+  for (const u of list) { const a = c.arms.get(u.id); if (a) { a.post = null; a.returning = false; } }
 }
 
 /**
@@ -313,15 +323,28 @@ export function updateCombat(c: Combat, units: Unit[], dt: number, rnd: () => nu
     const melee = w.kind === 'melee';
     if (!t || !canFight(c, u) || u.vehicle !== null || !canAttack(c, u, t)) {
       a.target = null; lower();
-      // idle (no orders at all): the stance may pick a target on its own
+      // done with an enemy it went after on its own (down, dead, gone, or taken in): back to its post
+      if (a.post && canFight(c, u) && u.vehicle === null && u.boarding === null) {
+        const d = Math.hypot(u.x - a.post.x, u.y - a.post.y);
+        if (d <= RETURN_CLOSE) { a.post = null; a.returning = false; }
+        else if (!a.returning || !u.path.length) {
+          const back = findPath(u.x, u.y, u.r, a.post.x, a.post.y);
+          if (back) { u.path = back; u.bestD = Infinity; u.noProg = 0; a.returning = true; } else { a.post = null; a.returning = false; }
+        }
+      }
+      // idle (no orders at all, or walking back to its post): the stance may pick a target on its own
       a.scan -= dt;
-      if (a.scan <= 0 && canFight(c, u) && u.vehicle === null && !u.path.length && u.boarding === null) {
+      if (a.scan <= 0 && canFight(c, u) && u.vehicle === null && (!u.path.length || a.returning) && u.boarding === null) {
         a.scan = SCAN_EVERY;
         const pick = STANCES[a.stance].pickTarget({
           self: u, units, range: melee ? MELEE_SIGHT : w.range,
           isEnemy: e => canAttack(c, u, e), clearShot: e => clearShot(u, e, units),
         });
-        if (pick) { a.target = pick.id; a.aim = 0; a.repath = 0; a.auto = true; }
+        if (pick) {
+          if (!a.post) a.post = { x: u.x, y: u.y }; // remember where it stood
+          if (a.returning) { u.path = []; a.returning = false; }
+          a.target = pick.id; a.aim = 0; a.repath = 0; a.auto = true;
+        }
       }
       continue;
     }

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createUnits, updateUnits, type Unit } from '../src/sim/units';
 import { createCheckpoint, updateCheckpoint, spawnTraveller, travellerById, type Checkpoint } from '../src/sim/checkpoint';
 import { DEFAULT_PAPERS } from '../src/sim/papers';
-import { createCombat, updateCombat, canAttack, type Combat } from '../src/combat/combat';
+import { createCombat, updateCombat, canAttack, cancelAttack, type Combat } from '../src/combat/combat';
 import { applySubdual } from '../src/combat/subdual';
 import { canStand } from '../src/sim/pathfinding';
 import { isBlockedCell, world } from '../src/world/map';
@@ -128,5 +128,50 @@ describe('detainment', () => {
     const t = spawnTraveller(cp, units)!;
     knockOut(combat, t);
     expect(isDetainable(combat, t)).toBe(false);
+  });
+});
+
+describe('back to post', () => {
+  const homes = (units: Unit[], c: Combat) => new Map(units.filter(u => c.arms.has(u.id)).map(u => [u.id, { x: u.x, y: u.y }]));
+  const awayFrom = (units: Unit[], h: Map<number, { x: number; y: number }>) =>
+    Math.max(...[...h].map(([id, p]) => { const u = units.find(x => x.id === id)!; return Math.hypot(u.x - p.x, u.y - p.y); }));
+
+  it('after taking a prisoner in, the escort and the other chasers walk back to where they stood', () => {
+    const { units, cp, combat, det } = setup();
+    const home = homes(units, combat);
+    const u = spawnTraveller(cp, units, 'fleeing')!;
+    const by = new Map<number, number>(), rnd = lcg(5);
+    let maxAway = 0;
+    for (let t = 0; t < 240 && !(u.captive === 'jailed' && det.jobs.length === 0); t += DT) { tick(units, cp, combat, det, rnd, by); maxAway = Math.max(maxAway, awayFrom(units, home)); }
+    expect(u.captive).toBe('jailed');
+    expect(maxAway).toBeGreaterThan(3 * 32);
+    for (let t = 0; t < 40; t += DT) tick(units, cp, combat, det, rnd, by);
+    expect(awayFrom(units, home)).toBeLessThan(16);
+    expect([...combat.arms.values()].every(a => a.post === null)).toBe(true);
+  });
+
+  it('with the prison full, they knock them out, leave them and go back', () => {
+    const { units, cp, combat, det } = setup();
+    for (const c of det.prison.cells) c.occupant = 900 + c.index;
+    const home = homes(units, combat);
+    const u = spawnTraveller(cp, units, 'fleeing')!;
+    const tr = travellerById(cp, u.id)!;
+    const by = new Map<number, number>(), rnd = lcg(5);
+    for (let t = 0; t < 120 && tr.outcome !== 'caught'; t += DT) tick(units, cp, combat, det, rnd, by);
+    expect(tr.outcome).toBe('caught');
+    for (let t = 0; t < 40; t += DT) tick(units, cp, combat, det, rnd, by);
+    expect(u.down).toBe(true); expect(u.captive).toBeUndefined();
+    expect(awayFrom(units, home)).toBeLessThan(16);
+  });
+
+  it('a move order from the player cancels the walk back', () => {
+    const { units, combat } = setup();
+    const r = units.find(u => u.type === 'ranger')!;
+    const a = combat.arms.get(r.id)!;
+    a.post = { x: r.x - 200, y: r.y };
+    updateCombat(combat, units, DT);
+    expect(a.returning).toBe(true);
+    cancelAttack(combat, [r]);
+    expect(a.post).toBeNull(); expect(a.returning).toBe(false);
   });
 });
