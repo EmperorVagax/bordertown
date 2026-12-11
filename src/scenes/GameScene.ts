@@ -27,6 +27,7 @@ import { buildCell, buildBlocked, CELL_COST } from '../prison/build';
 import { createLife, updateLife } from '../prison/life';
 import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '../prison/actions';
 import { RadialMenu } from '../ui/radialMenu';
+import { PauseMenu } from '../ui/pauseMenu';
 import { createTown, lotAt, buildGarage, buyJeep, garageBlocked, jeepBlocked, PRICES_TOWN, type Lot } from '../town/lots';
 import { renderGarage } from '../town/art';
 import { HIRES, hire, hireBlocked, hitHq, hqCenter } from '../sim/hiring';
@@ -57,6 +58,7 @@ export class GameScene extends Phaser.Scene {
   traffic: Traffic = createTraffic(this.units); // cars at the road checkpoint (debug spawns only for now)
   private inspecting: number | null = null; // traveller shown in the info panel
   private radial!: RadialMenu;
+  private pause!: PauseMenu;
   private radialFor: { id: number; list: CaptiveAction[]; sig: string } | null = null; // who the radial menu is open on
   view = new View();
   controls!: Controls;
@@ -142,6 +144,11 @@ export class GameScene extends Phaser.Scene {
     this.controls.onFace = (x, y, ang) => this.commandFacing(x, y, ang); // hold + drag: move there and face the drag
     this.radial = new RadialMenu(m => this.hud.toast(m));
     this.radial.onClose = () => { this.radialFor = null; };
+    this.pause = new PauseMenu(() => this.radial.open || !!this.controls.placing, this.music);
+    this.pause.onChange = p => { // freeze timers and tweens too; update() skips the sim while paused
+      this.time.paused = p;
+      if (p) this.tweens.pauseAll(); else this.tweens.resumeAll();
+    };
     this.hud.setGate(!this.roadGate.open);
     this.hud.setFunds(this.economy.funds);
     onTransaction(this.economy, tx => this.hud.setFunds(tx.balance, tx.amount));
@@ -704,6 +711,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(_t: number, delta: number) {
+    if (this.pause.paused) return;
     const dt = Math.min(0.05, delta / 1000);
     this.controls.update(dt);
     updateBarrier(this.barrier, this.units, dt);

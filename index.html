@@ -144,6 +144,18 @@
     font:600 13px system-ui,sans-serif;touch-action:manipulation}
   #debug-menu button:active{background:rgba(160,40,120,.95)}
   /* radial menu: a ring of options around what was tapped */
+  #pause-btn{position:relative;width:40px;min-height:40px;flex:none;border:1px solid rgba(180,210,150,.45);border-radius:8px;background:rgba(28,40,22,.88);color:#e8efe0;font:700 13px system-ui,sans-serif;letter-spacing:-.15em;touch-action:manipulation}
+  #pause-btn[hidden],#pause-overlay[hidden]{display:none}
+  #pause-overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(8,12,6,.6);touch-action:none}
+  #pause-overlay .box{padding:20px 28px;border-radius:10px;background:rgba(28,40,22,.96);border:1px solid rgba(180,210,150,.45);text-align:center;font-family:system-ui,sans-serif;color:#e8efe0}
+  #pause-overlay .set{margin-top:16px;padding-top:12px;border-top:1px solid rgba(180,210,150,.3);text-align:left}
+  #pause-overlay .set .cap{font:600 10px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.7);margin-bottom:8px}
+  #pause-overlay .set .row{display:flex;align-items:center;gap:12px}
+  #pause-overlay .set input[type=range]{flex:1;min-width:150px;height:32px;accent-color:#7dff6a;touch-action:pan-x}
+  #pause-overlay .set button{min-width:84px;min-height:44px;font-size:14px}
+  #pause-overlay .set button.on{background:rgba(120,30,25,.92);border-color:#ff8a7a}
+  #pause-overlay .ttl{font-weight:700;font-size:22px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:14px}
+  #pause-overlay button{min-width:140px;min-height:44px;border-radius:8px;border:1px solid rgba(180,210,150,.55);background:rgba(60,90,40,.95);color:#e8efe0;font:700 16px system-ui,sans-serif;touch-action:manipulation}
   #radial-backdrop{position:fixed;inset:0;z-index:7;touch-action:none}
   #radial-backdrop[hidden],#radial[hidden]{display:none}
   #radial{position:fixed;z-index:8;touch-action:none;filter:drop-shadow(0 3px 6px rgba(0,0,0,.45))}
