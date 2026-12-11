@@ -17,6 +17,7 @@ export class OrdersMenu {
   private root = document.getElementById('orders') as HTMLElement;
   private btn = document.getElementById('orders-btn') as HTMLButtonElement;
   private tabs: HTMLButtonElement[] = [];
+  private missionList: HTMLUListElement | null = null;
 
   constructor() {
     // out of the corner cluster, so the terminal stacks above the rest of the HUD
@@ -49,6 +50,7 @@ export class OrdersMenu {
       pane.hidden = true;
       pane.append(el('p', 'lead', tab.intro));
       const ul = document.createElement('ul');
+      if (tab.id === 'missions') this.missionList = ul;
       tab.entries.forEach((entry, n) => {
         const li = document.createElement('li');
         li.dataset.order = entry.id;
@@ -98,6 +100,18 @@ export class OrdersMenu {
   }
 
   close() { this.toggle(false); }
+
+  /** Live mission objectives, listed after the standing orders of the Missions tab. */
+  setMissions(lines: string[]) {
+    if (!this.missionList) return;
+    this.missionList.querySelectorAll('li[data-mission]').forEach(n => n.remove());
+    lines.forEach(l => {
+      const li = document.createElement('li');
+      li.dataset.mission = '1';
+      li.append(el('span', 'num', '>>'), el('span', 'ttl', l), el('span', 'st', 'Active'));
+      this.missionList!.appendChild(li);
+    });
+  }
 
   show(id: string) {
     for (const tab of this.tabs) {

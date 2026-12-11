@@ -31,6 +31,7 @@ import { createLife, updateLife } from '../prison/life';
 import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '../prison/actions';
 import { RadialMenu } from '../ui/radialMenu';
 import { PauseMenu } from '../ui/pauseMenu';
+import { createMissionLog, startNextMission, recordMissionEvent, missionLines, type MissionDef } from '../sim/missions';
 import { createTown, lotAt, buildGarage, buyJeep, garageBlocked, jeepBlocked, PRICES_TOWN, type Lot } from '../town/lots';
 import { renderGarage } from '../town/art';
 import { HIRES, hire, hireBlocked, hitHq, hqCenter } from '../sim/hiring';
@@ -64,6 +65,7 @@ export class GameScene extends Phaser.Scene {
   private inspecting: number | null = null; // traveller shown in the info panel
   private radial!: RadialMenu;
   private pause!: PauseMenu;
+  private missions = createMissionLog();
   private radialFor: { id: number; list: CaptiveAction[]; sig: string } | null = null; // who the radial menu is open on
   view = new View();
   controls!: Controls;
@@ -161,6 +163,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.setGate(!this.roadGate.open);
     this.hud.setFunds(this.economy.funds);
     onTransaction(this.economy, tx => this.hud.setFunds(tx.balance, tx.amount));
+    this.announceMission(startNextMission(this.missions), 'brief');
     this.moneyLayer = new MoneyLayer(this, this.economy);
     this.idleLayer = new IdleLayer(this, this.idle);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id), this.blood);
@@ -570,7 +573,21 @@ export class GameScene extends Phaser.Scene {
    * A traveller passed inspection and is let into town: the one place that reacts to it
    * (green tick over them, entry fee paid with a "+$2" over the inspector).
    */
+  /** Pop up a mission's brief or completion message and refresh the HUD objectives. */
+  private announceMission(m: MissionDef | null, kind: 'brief' | 'complete') {
+    this.hud.setMission(missionLines(this.missions));
+    if (m) this.hud.popup.show({ id: `${m.id}:${kind}`, lines: m[kind], tone: kind === 'complete' ? 'amber' : 'green' });
+  }
+
+  /** One person or car was let through the checkpoint: count it for the mission (once, at the pay events). */
+  private countAdmitted() {
+    const done = recordMissionEvent(this.missions, 'admitted');
+    this.announceMission(done, 'complete');
+    if (done) this.announceMission(startNextMission(this.missions), 'brief');
+  }
+
   private travellerAdmitted(id: number) {
+    this.countAdmitted();
     const u = this.units.find(x => x.id === id);
     if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: true });
     const insp = this.units.find(x => x.id === this.checkpoint.inspectorId);
@@ -721,7 +738,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(_t: number, delta: number) {
-    if (this.pause.paused) return;
+    if (this.pause.paused || this.hud.popup.open) return; // a CRT message holds the sim until dismissed
     const dt = Math.min(0.05, delta / 1000);
     this.controls.update(dt);
     updateBarrier(this.barrier, this.units, dt);
@@ -744,6 +761,7 @@ export class GameScene extends Phaser.Scene {
     for (const e of updateTraffic(this.traffic, this.units, this.barrier, this.roadGate, dt)) {
       if (e.kind !== 'passed') continue;
       const car = this.units.find(u => u.id === e.carId); // cleared: entry fee, "+$4" over the car
+      this.countAdmitted();
       carAdmitted(this.economy, car ? { x: car.x, y: car.y - car.r - 6 } : null);
     }
     if (this.roadGate.open !== gateWas) this.hud.setGate(!this.roadGate.open);
