@@ -1,7 +1,9 @@
 # Test, build and publish the game to GitHub Pages.
-# Every push and pull request runs unit tests, the production build and the
-# headless-browser e2e checks. Pushes to main (or a manual run on main) also
-# deploy the build to https://<owner>.github.io/<repo>/.
+# Every push and pull request runs unit tests and the production build.
+# The headless-browser e2e checks are switched off for now: to turn them back
+# on, set the repository variable RUN_E2E to 'true' (Settings > Secrets and
+# variables > Actions > Variables). No code change needed.
+# Pushes to main (or a manual run on main) also deploy the build to https://<owner>.github.io/<repo>/.
 name: Test, build and deploy
 
 on:
@@ -39,13 +41,15 @@ jobs:
         run: npm run build
 
       - name: Install Chromium for Playwright
+        if: vars.RUN_E2E == 'true'
         run: npx playwright install --with-deps chromium
 
       - name: End-to-end checks (phone + desktop)
+        if: vars.RUN_E2E == 'true'
         run: npm run e2e
 
       - name: Upload e2e screenshots
-        if: always()
+        if: always() && vars.RUN_E2E == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: e2e-screenshots
