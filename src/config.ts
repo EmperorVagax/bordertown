@@ -22,3 +22,9 @@ export const QUEUE_Y0 = STOP_LINE_Y - 1;    // first waiting spot, right behind 
 
 // Road barrier (boom gate) across the vehicle gate, hinged on the west post. Stops vehicles only.
 export const BARRIER_Y = WALL_Y0;           // the row of gate cells it closes to vehicles
+
+// Road checkpoint for migrants' cars (world px / cells). Cars come south down the west lane, stop in
+// the stopping zone just north of the barrier, and the road staff wait on the east verge.
+export const CAR_LANE_X = (GATE_X0 + 1) * TS;          // centre of the southbound lane
+export const CAR_STOP_Y = (BARRIER_Y - 1) * TS;        // car centre when parked in the stopping zone
+export const ROAD_POST_X = GATE_X1 + 1;                // east verge column where the officer and customs guard wait

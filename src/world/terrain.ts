@@ -266,4 +266,35 @@ export function renderVehicleSprite(scale: number): HTMLCanvasElement {
   return c;
 }
 
+/**
+ * A civilian saloon seen from above, facing +x, in `paint`: rounded body, bonnet, windscreen, roof,
+ * rear window and boot; driver on the left. Original art on the same 44x32 canvas as the jeep.
+ */
+export function renderCarSprite(paint: string, scale: number): HTMLCanvasElement {
+  const w = 44, h = 32;
+  const c = document.createElement('canvas');
+  c.width = w * scale; c.height = h * scale;
+  const g = c.getContext('2d')!;
+  g.scale(scale, scale); g.translate(w / 2, h / 2);
+  const rr = (x: number, y: number, rw: number, rh: number, r: number) => {
+    g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + rw, y, x + rw, y + rh, r); g.arcTo(x + rw, y + rh, x, y + rh, r);
+    g.arcTo(x, y + rh, x, y, r); g.arcTo(x, y, x + rw, y, r); g.closePath();
+  };
+  g.fillStyle = '#151515'; g.fillRect(-22, 6, 4, 2);                                       // exhaust
+  for (const [tx, ty] of [[-14, -12.5], [-14, 8.5], [8, -12.5], [8, 8.5]]) { g.fillStyle = '#141414'; rr(tx, ty, 8, 4, 1.4); g.fill(); }
+  g.fillStyle = 'rgba(0,0,0,.55)'; rr(-20, -11, 40, 22, 6); g.fill();                     // body edge
+  g.fillStyle = paint; rr(-19.2, -10.2, 38.4, 20.4, 5.5); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.14)'; rr(5, -8, 13, 16, 3); g.fill();                    // bonnet sheen
+  g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(5, -0.4, 13, 0.8);
+  g.fillStyle = '#9cc3d6'; rr(0, -8.5, 5, 17, 1.6); g.fill();                              // windscreen
+  g.fillStyle = 'rgba(0,0,0,.25)'; rr(-11, -8.8, 11.5, 17.6, 2); g.fill();                  // roof shadow line
+  g.fillStyle = paint; rr(-10.5, -8.2, 10.5, 16.4, 2); g.fill();                           // roof
+  g.fillStyle = 'rgba(255,255,255,.12)'; rr(-9.5, -7, 8.5, 5, 1.5); g.fill();
+  g.fillStyle = '#86aebf'; rr(-15, -7.5, 4, 15, 1.4); g.fill();                            // rear window
+  g.fillStyle = '#f4ebbd'; g.beginPath(); g.arc(18.4, -7, 1.4, 0, 7); g.arc(18.4, 7, 1.4, 0, 7); g.fill(); // headlamps
+  g.fillStyle = '#c0392b'; g.fillRect(-19.6, -8.5, 1.2, 3); g.fillRect(-19.6, 5.5, 1.2, 3);                  // tail lamps
+  g.fillStyle = '#222'; g.fillRect(1, -11.2, 2, 1.6); g.fillRect(1, 9.6, 2, 1.6);                              // mirrors
+  return c;
+}
+
 export { H };

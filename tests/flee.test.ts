@@ -9,6 +9,7 @@ import { PURSUIT, STAGGER } from '../src/combat/tactics';
 import { areHostile } from '../src/combat/factions';
 import { DEBUG_ACTIONS } from '../src/debug/actions';
 import { createEconomy } from '../src/economy/economy';
+import { createTraffic } from '../src/sim/traffic';
 
 const DT = 1 / 60;
 const lcg = (s: number) => () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -127,7 +128,7 @@ describe('debug actions', () => {
   it('add and subtract money through the economy, and spawn both kinds of migrant', () => {
     const { units, cp } = setup();
     const economy = createEconomy();
-    const ctx = { economy, checkpoint: cp, units };
+    const ctx = { economy, checkpoint: cp, traffic: createTraffic(units), units };
     const before = economy.funds;
     const act = (id: string) => DEBUG_ACTIONS.find(a => a.id === id)!.run(ctx);
     act('money+100'); expect(economy.funds).toBe(before + 100);
