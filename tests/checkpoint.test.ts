@@ -9,8 +9,9 @@ const DT = 1 / 60;
 /** Seeded randomness so runs are repeatable. */
 const seeded = (s = 7) => () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
 
+/** Rangers and jeeps, no wandering townsfolk: they stroll at random and could bump a traveller aside. */
 function setup(opts = {}) {
-  const units = createUnits();
+  const units = createUnits(seeded(3)).filter(u => u.role !== 'citizen');
   const cp = createCheckpoint(units, opts, seeded());
   return { units, cp };
 }
@@ -55,7 +56,7 @@ describe('border checkpoint', () => {
     run(units, cp, 20);
     expect(Math.hypot(insp.x - INSPECTOR_SPOT.x, insp.y - INSPECTOR_SPOT.y)).toBeLessThan(4);
     expect(isControllable(insp)).toBe(false);
-    expect(units.filter(u => u.role !== 'inspector' && u.role !== 'traveller').length).toBe(createUnits().length);
+    expect(units.filter(u => u.role !== 'inspector' && u.role !== 'traveller').length).toBe(createUnits().filter(u => u.role !== 'citizen').length);
   });
 
   it('travellers arrive from the north and wait in line behind the stop line, one checked at a time', () => {
@@ -118,5 +119,12 @@ describe('border checkpoint', () => {
     expect(cp.served).toBeLessThanOrEqual(40); // sparse: well under one every few seconds
     expect(offPath).toBe(0); // travellers keep to the footpath, never the road
     for (const u of units) if (u.role !== 'inspector') expect(canStand(u.x, u.y, u.r)).toBe(true);
+  });
+
+  it('still works with townsfolk wandering about', () => {
+    const units = createUnits(seeded(11));
+    const cp = createCheckpoint(units, {}, seeded());
+    run(units, cp, 240);
+    expect(cp.served).toBeGreaterThanOrEqual(8);
   });
 });
