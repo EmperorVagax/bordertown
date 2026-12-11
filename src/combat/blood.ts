@@ -4,14 +4,30 @@
  * Pure logic, no Phaser.
  */
 import type { Pt } from '../sim/pathfinding';
-import { FX, type Blob } from './effects';
+import { FX, dryGoneAt, type Blob } from './effects';
 
 export interface Blood {
   blobs: Blob[];
   version: number; // bumped on every change, so the renderer knows to redraw
+  dryT: number;    // s since the drying last asked for a redraw
 }
 
-export const createBlood = (): Blood => ({ blobs: [], version: 0 });
+export const createBlood = (): Blood => ({ blobs: [], version: 0, dryT: 0 });
+
+/**
+ * Blood dries where it lies: every blob ages, darkens and fades (see `bloodLook` in effects.ts), and is
+ * gone once fully dried. Redraws only every FX.bloodDry.redrawEvery s, since the change is slow.
+ */
+export function dryBlood(b: Blood, dt: number) {
+  if (!b.blobs.length) return;
+  for (const o of b.blobs) o.age = (o.age ?? 0) + dt;
+  b.dryT += dt;
+  if (b.dryT < FX.bloodDry.redrawEvery) return;
+  b.dryT = 0;
+  const gone = dryGoneAt();
+  b.blobs = b.blobs.filter(o => (o.age ?? 0) < gone);
+  b.version++;
+}
 
 /** Splash new blobs; the oldest are dropped past FX.maxDecals. */
 export function addBlood(b: Blood, blobs: Blob[]) {
