@@ -15,6 +15,10 @@ export class Hud {
   onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {}; onGate = () => {}; onReady = () => {};
   onStance = (_s: StanceId) => {};
   onMinimap = (_wx: number, _wy: number) => {};
+  onPersonClose = () => {};
+  private person = $('person');
+  private personBody = $('person-body');
+  private lastPerson = '';
   private mini = $<HTMLCanvasElement>('mini');
   private mctx = this.mini.getContext('2d')!;
   private info = $('selinfo');
@@ -35,6 +39,7 @@ export class Hud {
     $('btn-clear').addEventListener('click', () => this.onClear());
     $('btn-stop').addEventListener('click', () => this.onStop());
     this.exitBtn.addEventListener('click', () => this.onExit());
+    $('person-close').addEventListener('click', () => this.onPersonClose());
     this.readyBtn.addEventListener('click', () => this.onReady());
     // one button per stance, built from the stance list so new stances appear by themselves
     const group = $('stance-btns');
@@ -71,6 +76,12 @@ export class Hud {
     this.gateBtn.setAttribute('aria-pressed', String(down));
     this.gateBtn.lastChild!.textContent = down ? 'Open' : 'Close';
     this.gateBtn.title = down ? 'Raise the road barrier (G)' : 'Lower the road barrier: stops vehicles (G)';
+  }
+
+  /** The traveller info panel on the right; null hides it. */
+  showPerson(html: string | null) {
+    if (this.person.hidden !== (html === null)) this.person.hidden = html === null;
+    if (html !== null && html !== this.lastPerson) { this.personBody.innerHTML = html; this.lastPerson = html; }
   }
 
   toast(msg: string, ms = 3200) {
