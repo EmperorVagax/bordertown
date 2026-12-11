@@ -90,4 +90,8 @@ export const isBlockedCell = (cx: number, cy: number, layer: Layer = 'foot'): bo
   cx < 0 || cy < 0 || cx >= W || cy >= H || world.blocked[cy * W + cx] === 1 ||
   (layer === 'vehicle' && vehicleBlock[cy * W + cx] > 0) || (layer !== 'staff' && staffOnly[cy * W + cx] === 1);
 export const cellOf = (v: number): number => Math.floor(v / TS);
+
+/** Paved road: the main road north-south through the gate, and the town road east-west (as painted in terrain.ts). */
+export const isRoadCell = (cx: number, cy: number): boolean =>
+  (cx >= GATE_X0 && cx <= GATE_X1 && cy >= 0 && cy < H) || ((cy === 23 || cy === 24) && cx >= 6 && cx < 58);
 export const cellCenter = (c: number): number => c * TS + TS / 2;
