@@ -28,7 +28,7 @@
   #bar button.busy{background:rgba(40,42,48,.92);border-color:rgba(200,200,210,.45);color:rgba(232,239,224,.75)}
   @media (max-width:400px){ #bar{gap:5px;padding:6px} #bar button{min-width:46px;padding:4px 6px;font-size:12px} }
   #mini{right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));width:192px;height:120px;touch-action:none;cursor:pointer;background:#000;padding:0}
-  #funds{right:calc(10px + var(--sar));top:calc(10px + var(--sat));padding:6px 12px;font:700 18px system-ui,sans-serif;
+  #funds{right:calc(58px + var(--sar));top:calc(10px + var(--sat));padding:6px 12px;font:700 18px system-ui,sans-serif;
     font-variant-numeric:tabular-nums;pointer-events:none;display:flex;align-items:center;gap:6px}
   #funds .lbl{font:600 10px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.65)}
   #funds.debt #funds-val{color:#ff8a7a}
@@ -97,6 +97,12 @@
     font:600 13px system-ui,sans-serif;touch-action:manipulation}
   #debug-menu button:active{background:rgba(160,40,120,.95)}
   /* radial menu: a ring of options around what was tapped */
+  #pause-btn{position:fixed;right:calc(10px + var(--sar));top:calc(10px + var(--sat));width:40px;height:40px;z-index:5;border:1px solid rgba(180,210,150,.45);border-radius:8px;background:rgba(28,40,22,.88);color:#e8efe0;font:700 13px system-ui,sans-serif;letter-spacing:-.15em;touch-action:manipulation}
+  #pause-btn[hidden],#pause-overlay[hidden]{display:none}
+  #pause-overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(8,12,6,.6);touch-action:none}
+  #pause-overlay .box{padding:20px 28px;border-radius:10px;background:rgba(28,40,22,.96);border:1px solid rgba(180,210,150,.45);text-align:center;font-family:system-ui,sans-serif;color:#e8efe0}
+  #pause-overlay .ttl{font-weight:700;font-size:22px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:14px}
+  #pause-overlay button{min-width:140px;min-height:44px;border-radius:8px;border:1px solid rgba(180,210,150,.55);background:rgba(60,90,40,.95);color:#e8efe0;font:700 16px system-ui,sans-serif;touch-action:manipulation}
   #radial-backdrop{position:fixed;inset:0;z-index:7;touch-action:none}
   #radial-backdrop[hidden],#radial[hidden]{display:none}
   #radial{position:fixed;z-index:8;touch-action:none;filter:drop-shadow(0 3px 6px rgba(0,0,0,.45))}
