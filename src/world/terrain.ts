@@ -1,4 +1,5 @@
-import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y, STAFF_X, STAFF_PATH_Y0, STAFF_PATH_Y1, HUT_X, HUT_Y, HUT_W, HUT_H } from '../config';
+import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y, STAFF_X, STAFF_PATH_Y0, STAFF_PATH_Y1, HUT_X, HUT_Y, HUT_W, HUT_H, PEN } from '../config';
+import { penFenceCells } from '../sim/queuePen';
 import { world } from './map';
 import { PRISON_LAYOUT, cellWidth, bunkRect, bucketSpot } from '../prison/prison';
 import { VAN } from '../cleanup/van';
@@ -83,6 +84,19 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   g.font = 'bold 8px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
   g.fillStyle = 'rgba(250,250,245,.8)';
   g.fillText('STOP', FOOT_X * TS + TS / 2 - 1, STOP_LINE_Y * TS + 4);
+
+  // queue pen: low barrier fences (posts with two rails), one cell each, joined to their neighbours
+  const fence = penFenceCells(PEN), fenced = new Set(fence.map(([x, y]) => x + ',' + y));
+  for (const [fx, fy] of fence) {
+    const px = fx * TS, py = fy * TS, mx = px + TS / 2, my = py + TS / 2;
+    g.strokeStyle = '#b8b2a2'; g.lineWidth = 2;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (!fenced.has((fx + dx) + ',' + (fy + dy))) continue;
+      g.beginPath(); g.moveTo(mx, my); g.lineTo(mx + dx * TS / 2, my + dy * TS / 2); g.stroke();
+    }
+    g.fillStyle = '#5a5648'; g.fillRect(mx - 3, my - 3, 6, 6);
+    g.fillStyle = '#e0b43a'; g.fillRect(mx - 2, my - 2, 4, 4);
+  }
 
   for (const t of world.trees) {
     const cx = cc(t.x), cy = cc(t.y);

@@ -4,7 +4,8 @@
  * different per person) and then walk on through the gate into town.
  * Pure game logic, no Phaser: the scene draws the booth, stop line and progress bar from this state.
  */
-import { TS, H, FOOT_X, BOOTH_X, BOOTH_Y, CHECK_Y, QUEUE_Y0, STOP_LINE_Y } from '../config';
+import { TS, H, FOOT_X, BOOTH_X, BOOTH_Y, CHECK_Y, STOP_LINE_Y, PEN } from '../config';
+import { penSlots, penEntrance } from './queuePen';
 import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
 import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
@@ -39,15 +40,17 @@ export type Outcome = 'admitted' | 'denied' | 'sentBack' | 'escaped' | 'caught' 
 export interface CheckResult { id: number; admit: boolean; reasons: string[] }
 
 export interface CheckpointOptions {
-  maxQueue: number;              // waiting spots behind the stop line
-  spawnEvery: [number, number];  // s between arrivals (random in range)
+  maxQueue: number;              // most people who can wait in the pen (capped by the pen's size)
+  spawnEvery: [number, number];  // s between arrivals (random in range); each arrival is a group
+  groupSize: [number, number];   // people per arrival, whole numbers (random in range)
+  groupGap: number;              // s between the members of a group walking in
   checkTime: [number, number];   // s per check (random in range)
   papers: PapersOptions;         // how travellers' papers are generated
   today: GameDate;               // the in-game date the inspector checks expiry against
 }
 
-// arrivals are sparse and irregular: sometimes two close together, sometimes a long quiet spell
-export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: 6, spawnEvery: [6, 28], checkTime: [3, 7], papers: DEFAULT_PAPERS, today: GAME_DATE };
+// arrivals are irregular: small groups, sometimes two close together, sometimes a lull
+export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: 30, spawnEvery: [4, 14], groupSize: [1, 3], groupGap: 0.9, checkTime: [3, 7], papers: DEFAULT_PAPERS, today: GAME_DATE };
 
 export interface Checkpoint {
   inspectorId: number;
@@ -57,6 +60,7 @@ export interface Checkpoint {
   line: number[];          // waiting, front first
   current: number | null;  // called forward or being checked
   spawnT: number;          // s until the next arrival
+  groupLeft: number;       // more members of the current group still to walk in
   served: number;          // travellers cleared so far
   turnedBack: number;      // travellers sent back north (booth closed on them)
   deported: number;        // taken north of the wall by a guard and let go
@@ -81,8 +85,11 @@ export const RETURN_SPOT: Pt = { x: cellCenter(BOOTH_X), y: cellCenter(0) };
 export const FOOT_GATE = { x: FOOT_X * TS + 1, y: STOP_LINE_Y * TS + 1, len: TS - 6 };
 export const FOOT_GATE_SWING = 0.8; // s for a full swing
 
+/** Waiting spots along the zig-zag pen, front first (0 = right behind the stop line). */
+export const PEN_SLOTS: Pt[] = penSlots(PEN);
+export const PEN_ENTRANCE: Pt = penEntrance(PEN);
 /** Waiting spot `i` in the line (0 = right behind the stop line). */
-export const queueSpot = (i: number): Pt => ({ x: PATH_X, y: cellCenter(QUEUE_Y0 - i) });
+export const queueSpot = (i: number): Pt => PEN_SLOTS[Math.min(i, PEN_SLOTS.length - 1)];
 
 const GONE_KEPT = 20; // departed travellers remembered for the info panel
 const ARRIVE = 3;   // px: close enough to a spot to count as standing on it
@@ -94,12 +101,12 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Sets up the checkpoint and adds its inspector to `units`. */
 export function createCheckpoint(units: Unit[], opts: Partial<CheckpointOptions> = {}, rnd: () => number = Math.random): Checkpoint {
   const o = { ...DEFAULT_OPTIONS, ...opts };
-  // the line can't run off the top of the map
-  o.maxQueue = Math.max(1, Math.min(o.maxQueue, QUEUE_Y0));
+  // the line can't be longer than the pen
+  o.maxQueue = Math.max(1, Math.min(o.maxQueue, PEN_SLOTS.length));
   const insp = makeUnit(nextId(units), 'inspector', INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 'inspector');
   insp.heading = 0; // faces the lane
   units.push(insp);
-  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, denied: 0, escaped: 0, caught: 0, deported: 0, closed: false, gateK: 1, opts: o, rnd };
+  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, groupLeft: 0, served: 0, turnedBack: 0, denied: 0, escaped: 0, caught: 0, deported: 0, closed: false, gateK: 1, opts: o, rnd };
 }
 
 /** Send `u` to `p` (re-plans only when the target changes, or when it got pushed off and stopped). */
@@ -134,12 +141,18 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
   const gs = dt / FOOT_GATE_SWING;
   cp.gateK = cp.closed ? Math.max(0, cp.gateK - gs) : Math.min(1, cp.gateK + gs);
 
-  // arrivals: one at a time from the north edge, while there is room in the line
+  // arrivals: small groups from the north edge, one member at a time, while there is room in the line
   cp.spawnT -= dt;
   if (cp.spawnT <= 0) {
     const u = spawnTraveller(cp, units);
-    if (u) { byId.set(u.id, u); cp.spawnT = gap(cp.rnd, cp.opts.spawnEvery); }
-    else cp.spawnT = 0.5; // line full or someone in the way: look again shortly
+    if (u) {
+      byId.set(u.id, u);
+      if (cp.groupLeft === 0) { // first of a new group
+        const [lo, hi] = cp.opts.groupSize;
+        cp.groupLeft = Math.max(1, Math.round(lo + cp.rnd() * (hi - lo))) - 1;
+      } else cp.groupLeft--;
+      cp.spawnT = cp.groupLeft > 0 ? cp.opts.groupGap : gap(cp.rnd, cp.opts.spawnEvery);
+    } else { cp.spawnT = 0.5; if (cp.line.length >= cp.opts.maxQueue) cp.groupLeft = 0; } // line full or someone in the way: look again shortly
   }
 
   // the line: everyone shuffles up to their spot
