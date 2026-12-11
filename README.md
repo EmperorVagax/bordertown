@@ -27,6 +27,8 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 |---|---|---|
 | Select | tap a unit; **Select** mode: tap/drag to add | click, drag a box, Shift to add |
 | Move | tap the ground | right-click |
+| Deselect | tap a building, the wall or a tree; Clear | click empty ground; Esc |
+| Close info / radial menu | tap anywhere else | click anywhere else |
 | Get in a vehicle | select rangers, tap the jeep | select rangers, right-click the jeep |
 | Get out | **Get out** button | **Get out** button / E |
 | Attack | select rangers, tap an enemy | select rangers, right-click an enemy |

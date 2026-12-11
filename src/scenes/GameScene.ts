@@ -115,6 +115,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.onStance = s => this.setStance(s);
     this.hud.onGate = () => this.toggleGate();
     this.hud.onPersonClose = () => { this.inspecting = null; this.radial.close(); };
+    this.controls.onTapAway = () => { this.inspecting = null; this.radial.close(); }; // tap elsewhere: let go of what you were looking at
     this.radial = new RadialMenu(m => this.hud.toast(m));
     this.radial.onClose = () => { this.radialFor = null; };
     this.hud.setGate(!this.barrier.open);
