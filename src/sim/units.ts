@@ -7,8 +7,8 @@ import type { Faction } from '../combat/factions';
 
 export { TYPES, TRAVELLER_TYPES, CAR_TYPES, type UnitType } from './templates';
 
-/** What a unit is doing in the world: the player's own, townsfolk, or people at the border checkpoint. */
-export type Role = 'player' | 'citizen' | 'traveller' | 'inspector' | 'enemy' | 'motorist' | 'officer';
+/** What a unit is doing in the world: the player's own, townsfolk, people at the border checkpoint, or a called-in service (cleanup crew). */
+export type Role = 'player' | 'citizen' | 'traveller' | 'inspector' | 'enemy' | 'motorist' | 'officer' | 'service';
 
 export interface Unit {
   id: number; type: UnitType; role: Role; r: number; speed: number; hp: number; maxHp: number;

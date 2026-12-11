@@ -14,10 +14,16 @@ interface Touch { x: number; y: number; sx: number; sy: number }
  *   select mode: tap unit = toggle; one-finger drag = box (adds); ground taps do nothing
  *   two fingers: pinch zoom + pan (any mode)
  * Mouse (secondary): left click/drag = select/box, right click = move (on a vehicle: get in, on an enemy: attack),
- *   E = get out, R = weapon out / slung, T = next stance, F = lethal / non-lethal, wheel = zoom, middle-drag / WASD / arrows = pan.
+ *   E = get out, R = weapon out / slung, T = next stance, F = lethal / non-lethal, C = cleanup crew, wheel = zoom, middle-drag / WASD / arrows = pan.
+ * Placing (cleanup crew): the next tap / left click picks the spot; right click or Esc cancels.
  */
 export class Controls {
   box: Box | null = null;
+  /** Picking a spot on the map (the cleanup crew): the next tap or left click goes here instead of to units. */
+  placing: ((wx: number, wy: number) => void) | null = null;
+  onCancelPlacing = () => {};
+  /** The mouse pointer in world px (desktop), for previews; null when not over the map. */
+  hover: { x: number; y: number } | null = null;
   private touches = new Map<number, Touch>();
   private multi = false;       // two+ fingers down
   private ignoreUntilUp = false; // after a pinch, ignore the remaining finger
@@ -54,7 +60,7 @@ export class Controls {
     window.addEventListener('keydown', e => {
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); this.selectAll(); return; }
-      if (k === 'escape') this.clear();
+      if (k === 'escape') { if (this.placing) this.onCancelPlacing(); else this.clear(); }
       if (k === 'x') this.stop();
       if (k === 'e') this.onExit();
       if (k === 'r') this.onReady();
@@ -62,6 +68,7 @@ export class Controls {
       if (k === 'f') this.onForce();
       if (k === 'g') this.onFixture('barrier');
       if (k === 'b') this.onFixture('booth');
+      if (k === 'c' && !e.ctrlKey && !e.metaKey) this.hud.onCleanup();
       this.keys.add(k);
     });
     window.addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase()));
@@ -152,6 +159,7 @@ export class Controls {
       return;
     }
     const btn = (p.event as MouseEvent).button;
+    if (btn === 2 && this.placing) { this.onCancelPlacing(); return; } // right click: never mind
     if (btn === 0) this.mouseLeft = { sx: p.x, sy: p.y, shift: (p.event as MouseEvent).shiftKey };
     else if (btn === 1) this.mousePan = { x: p.x, y: p.y };
     else if (btn === 2) {
@@ -185,6 +193,7 @@ export class Controls {
       }
       return;
     }
+    this.hover = this.view.toWorld(p.x, p.y);
     if (this.mousePan) {
       this.view.panBy(p.x - this.mousePan.x, p.y - this.mousePan.y);
       this.mousePan = { x: p.x, y: p.y };
@@ -215,6 +224,7 @@ export class Controls {
     if (btn !== 0 || !this.mouseLeft) return;
     const l = this.mouseLeft; this.mouseLeft = null;
     if (this.box) { this.applyBox(this.box, l.shift); this.box = null; return; }
+    if (this.placing) { const w = this.view.toWorld(l.sx, l.sy); this.placing(w.x, w.y); return; }
     const hit = this.pickUnit(l.sx, l.sy, false);
     const fx = hit ? null : this.fixtureAt(l.sx, l.sy, false);
     if (fx) { this.onFixture(fx); return; } // clicking the barrier or booth works it, and keeps the selection
@@ -223,6 +233,7 @@ export class Controls {
   }
 
   private tap(px: number, py: number) {
+    if (this.placing) { const w = this.view.toWorld(px, py); this.placing(w.x, w.y); return; }
     const hit = this.pickUnit(px, py, true);
     if (this.hud.selectMode) { if (hit) hit.selected = !hit.selected; return; }
     if (this.wantsBoard(hit)) { this.onBoard(hit!); return; }

@@ -1,6 +1,7 @@
 import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
 import { world } from './map';
 import { PRISON_LAYOUT } from '../prison/prison';
+import { VAN } from '../cleanup/van';
 
 /** Pre-renders the whole map to a canvas (world units * scale pixels). */
 export function renderTerrain(scale: number): HTMLCanvasElement {
@@ -298,3 +299,48 @@ export function renderCarSprite(paint: string, scale: number): HTMLCanvasElement
 }
 
 export { H };
+
+/**
+ * The cleanup crew's box van seen from above, facing +x: a short cab with a windscreen and an amber
+ * beacon on its roof, then a long windowless cargo box in charcoal with roof ribs, a grey stripe
+ * down each side and two rear doors (the crew loads through the back). Original art; drawn on a
+ * 54x34 world-px canvas, centred like the other vehicles.
+ */
+export function renderVanSprite(scale: number): HTMLCanvasElement {
+  const w = 54, h = 34, L = VAN.length / 2, Wd = VAN.width / 2;
+  const c = document.createElement('canvas');
+  c.width = w * scale; c.height = h * scale;
+  const g = c.getContext('2d')!;
+  g.scale(scale, scale); g.translate(w / 2, h / 2);
+  const rr = (x: number, y: number, rw: number, rh: number, r: number) => {
+    g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + rw, y, x + rw, y + rh, r); g.arcTo(x + rw, y + rh, x, y + rh, r);
+    g.arcTo(x, y + rh, x, y, r); g.arcTo(x, y, x + rw, y, r); g.closePath();
+  };
+  const BODY = '#2a2c30', BODY_LIGHT = '#3a3d42', EDGE = '#0e0f11';
+  g.fillStyle = '#151515'; g.fillRect(-L - 1, 7.5, 4, 2);                                       // exhaust
+  for (const [tx, ty] of [[-L + 5, -Wd - 1.5], [-L + 5, Wd - 2.5], [L - 15, -Wd - 1.5], [L - 15, Wd - 2.5]]) {
+    g.fillStyle = '#121212'; rr(tx, ty, 9, 4, 1.4); g.fill();                                      // tyres
+  }
+  g.fillStyle = EDGE; rr(-L, -Wd, VAN.length, VAN.width, 3); g.fill();                           // body edge
+  // cab: rounded nose, bonnet, windscreen, cab roof with the beacon
+  g.fillStyle = BODY_LIGHT; rr(L - 14, -Wd + 1, 13.5, VAN.width - 2, 4); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.1)'; rr(L - 6, -Wd + 3, 5, VAN.width - 6, 2); g.fill();
+  g.fillStyle = '#8fb3c6'; rr(L - 11, -Wd + 2.5, 4, VAN.width - 5, 1.4); g.fill();               // windscreen
+  g.fillStyle = BODY; rr(L - 16, -Wd + 2, 5.5, VAN.width - 4, 1.2); g.fill();                    // cab roof
+  g.fillStyle = '#e8902a'; g.beginPath(); g.arc(L - 13.2, 0, 1.9, 0, 7); g.fill();               // amber beacon
+  g.fillStyle = 'rgba(255,220,150,.7)'; g.beginPath(); g.arc(L - 13.6, -0.5, 0.8, 0, 7); g.fill();
+  g.fillStyle = '#f2e9bd'; g.beginPath(); g.arc(L - 1.2, -Wd + 3.5, 1.4, 0, 7); g.arc(L - 1.2, Wd - 3.5, 1.4, 0, 7); g.fill(); // headlamps
+  g.fillStyle = '#1a1a1a'; g.fillRect(L - 12, -Wd - 1.2, 2, 1.6); g.fillRect(L - 12, Wd - 0.4, 2, 1.6);                          // mirrors
+  // cargo box: a little wider than the cab, with roof ribs and a grey side stripe
+  g.fillStyle = EDGE; rr(-L, -Wd, VAN.length - 16, VAN.width, 2.5); g.fill();
+  g.fillStyle = BODY; rr(-L + 1, -Wd + 1, VAN.length - 18, VAN.width - 2, 2); g.fill();
+  g.fillStyle = 'rgba(0,0,0,.28)'; for (let x = -L + 6; x < L - 18; x += 5) g.fillRect(x, -Wd + 2, 1, VAN.width - 4);
+  g.fillStyle = 'rgba(255,255,255,.06)'; rr(-L + 3, -Wd + 3, VAN.length - 22, 6, 1.5); g.fill();
+  g.fillStyle = '#9a9ea4'; g.fillRect(-L + 1, -Wd + 1, VAN.length - 18, 1.2); g.fillRect(-L + 1, Wd - 2.2, VAN.length - 18, 1.2);
+  // rear doors: split down the middle, with handles and red tail lamps
+  g.fillStyle = '#1e2024'; g.fillRect(-L, -Wd + 2, 2.2, VAN.width - 4);
+  g.fillStyle = '#5c6066'; g.fillRect(-L, -0.35, 2.2, 0.7);
+  g.fillStyle = '#b8bcc0'; g.fillRect(-L + 0.6, -2.6, 1, 1.4); g.fillRect(-L + 0.6, 1.2, 1, 1.4);
+  g.fillStyle = '#c0392b'; g.fillRect(-L - 0.4, -Wd + 1.5, 1.4, 3); g.fillRect(-L - 0.4, Wd - 4.5, 1.4, 3);
+  return c;
+}
