@@ -391,8 +391,9 @@ export class GameScene extends Phaser.Scene {
   /**
    * The road checkpoint: the officer's passport and bar at the driver's window, and the customs guard's
    * under-car mirror (his walk round the car is the search; the bar over the car shows how far he is).
+   * The mirror and its pole go on `b`, under the sprites, so the mirror slides under the car body.
    */
-  private drawTraffic(a: Phaser.GameObjects.Graphics, css: number) {
+  private drawTraffic(a: Phaser.GameObjects.Graphics, b: Phaser.GameObjects.Graphics, css: number) {
     const t = this.traffic, by = (id: number) => this.units.find(u => u.id === id);
     for (const c of t.cars) {
       const car = by(c.id);
@@ -412,10 +413,10 @@ export class GameScene extends Phaser.Scene {
         if (gd) { // pole from the guard's hands to a round mirror pushed under the car's edge
           const dx = car.x - gd.x, dy = car.y - gd.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
           const hx = gd.x + ux * 6, hy = gd.y + uy * 6, mx = gd.x + ux * 19, my = gd.y + uy * 19;
-          a.lineStyle(1.6, 0x2a2a2a, 1).lineBetween(hx, hy, mx, my);
-          a.fillStyle(0x1e2226, 1).fillCircle(mx, my, 4.6);
-          a.fillStyle(0xbfe0f0, 1).fillCircle(mx, my, 3.4);
-          a.fillStyle(0xffffff, 0.8).fillCircle(mx - 1, my - 1, 1.1);
+          b.lineStyle(1.6, 0x2a2a2a, 1).lineBetween(hx, hy, mx, my);
+          b.fillStyle(0x1e2226, 1).fillCircle(mx, my, 4.6);
+          b.fillStyle(0xbfe0f0, 1).fillCircle(mx, my, 3.4);
+          b.fillStyle(0xffffff, 0.8).fillCircle(mx - 1, my - 1, 1.1);
         }
         this.bar(a, car.x, car.y - 30, c.search, css, 0x7dff6a);
       }
@@ -686,7 +687,7 @@ export class GameScene extends Phaser.Scene {
     const a = this.above; a.clear();
     this.drawSmoke(a, dt);
     this.drawCheckpoint(a, dt, css);
-    this.drawTraffic(a, css);
+    this.drawTraffic(a, b, css);
     this.drawBarrier(a);
     this.drawBoothState(a);
     this.drawPrison(a);
