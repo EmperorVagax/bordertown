@@ -1,4 +1,4 @@
-import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y } from '../config';
+import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y, STAFF_X, STAFF_PATH_Y0, STAFF_PATH_Y1 } from '../config';
 import { world } from './map';
 import { PRISON_LAYOUT } from '../prison/prison';
 
@@ -32,6 +32,18 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
       g.fillRect(x0 + 3 + rnd() * (w - 8), y + rnd() * 4, 2 + rnd() * 3, 2);
     }
   }
+  // staff-only dirt track west of the crossing, to the metal gate (narrower and fainter than the footpath)
+  {
+    let s2 = 4242;
+    const r2 = () => (s2 = (Math.imul(s2, 1664525) + 1013904223) >>> 0) / 4294967296;
+    const x0 = STAFF_X * TS + 7, w = TS - 14, y0 = STAFF_PATH_Y0 * TS, y1 = STAFF_PATH_Y1 * TS;
+    g.fillStyle = '#7a6849'; g.fillRect(x0 - 2, y0, w + 4, y1 - y0);
+    g.fillStyle = '#937d5a'; g.fillRect(x0, y0, w, y1 - y0);
+    for (let y = y0; y < y1; y += 6) {
+      g.fillStyle = 'rgba(70,58,38,.3)'; g.fillRect(x0 - 3 + r2() * 3, y, 2 + r2() * 2, 3 + r2() * 4);
+      g.fillRect(x0 + w - r2() * 3, y + 2, 2 + r2() * 2, 3 + r2() * 4);
+    }
+  }
   // roads
   g.fillStyle = '#4a4a46';
   g.fillRect(GATE_X0 * TS - 4, 0, (GATE_X1 - GATE_X0 + 1) * TS + 8, WORLD_H);
@@ -50,7 +62,7 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   g.fillStyle = 'rgba(200,60,50,.18)';
   g.fillRect(0, (WALL_Y0 - 1) * TS, WORLD_W, 4 * TS);
   for (let x = 0; x < W; x++) {
-    if ((x >= GATE_X0 && x <= GATE_X1) || x === FOOT_X) continue;
+    if ((x >= GATE_X0 && x <= GATE_X1) || x === FOOT_X || x === STAFF_X) continue;
     const px = x * TS, py = WALL_Y0 * TS;
     g.fillStyle = '#3a3b3c'; g.fillRect(px, py + 4, TS, TS * 2 - 4);
     g.fillStyle = '#8f9396'; g.fillRect(px, py, TS, TS * 2 - 6);

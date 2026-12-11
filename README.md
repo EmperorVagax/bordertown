@@ -92,7 +92,9 @@ The dead and the knocked out lie flat on their back (their own lying-down sprite
 have little stars circling over their head until they are cuffed (`FX.dizzy`).
 With a target on the move they **sprint** to catch up (faster than any runner), then swing. A baton
 hit that doesn't drop the target **staggers** them for a moment: slower, easier to hit, and each hit
-fills the blue bar faster. A bullet that doesn't kill staggers too, for a shorter moment. The
+fills the blue bar faster. **Guns hit more often up close** and less far off (`RANGE_ACCURACY`: a
+bonus by distance as a share of range; the weapon's own accuracy applies at half range). A bullet
+that doesn't kill staggers too, for a shorter moment. The
 **wounded move slower**: speed falls with lost health, down to 40% near death (`WOUND`). With guns,
 rangers and guards that have engaged someone **keep after them** at a normal run (never a sprint) to
 stay in range and in sight, and only let go past `PURSUIT.lethalGiveUpAt`. When a fight a unit
@@ -186,12 +188,16 @@ them to the prison, through the corridor and into a free cell. The door slides s
 stays there. The escort then walks back out and takes orders again; while escorting, they can't
 be selected and don't fight. If **all cells are full**, nobody is taken in: they are left where they fell.
 
-Knocked-out **migrants** are not taken in on their own: tap one and a **radial menu** opens with
-**Deport** (a guard drags them north of the wall and lets go; they walk home) and **Detain** (cuffed
-and taken to a cell; greyed out when the prison is full). Tap an occupied **cell** to see who is inside
-(the info panel) and get **Deport**: a guard fetches them out of the cell, takes them north of the wall
-and lets go. After any job the guard walks back to their post. Enemy soldiers are still taken in
-straight away (`DETENTION.auto`).
+Tap someone knocked out (or being led off, until they are inside) and a **radial menu** opens with
+**Deport** (the guard takes them out through the staff gate and lets go just north of it; they walk
+home) and **Detain** (cuffed and taken to a cell; greyed out when the prison is full). Tap an occupied
+**cell** to see who is inside (the info panel) and get **Deport**: a guard fetches them out of the cell
+and takes them out the same way. After any job the guard walks back to their post. Without an order,
+everyone knocked out is taken to a cell while one is free (`DETENTION.auto`).
+
+**Staff gate**: west of the crossing a dirt track runs from the town road to a metal gate in the wall.
+Only rangers and guards can use it (the map's `staff` layer; everyone else is routed round by the
+crossing); it swings open as they come near (`src/world/staffGate.ts`).
 
 - `src/prison/prison.ts` the building (`PRISON_LAYOUT`: footprint, entrance, number of cells), the
   cells and doors, timings (`PRISON`).

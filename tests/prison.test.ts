@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { createUnits, updateUnits, type Unit } from '../src/sim/units';
+import { createUnits, updateUnits, layerOf, type Unit } from '../src/sim/units';
 import { createCheckpoint, updateCheckpoint, spawnTraveller, travellerById, sendHome, type Checkpoint } from '../src/sim/checkpoint';
 import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor } from '../src/prison/actions';
-import { WALL_Y0, TS } from '../src/config';
+import { WALL_Y0, TS, STAFF_X } from '../src/config';
+import { findPath } from '../src/sim/pathfinding';
+import { createStaffGate, updateStaffGate, STAFF_GATE } from '../src/world/staffGate';
 import { DEFAULT_PAPERS } from '../src/sim/papers';
 import { createCombat, updateCombat, canAttack, cancelAttack, type Combat } from '../src/combat/combat';
 import { applySubdual } from '../src/combat/subdual';
@@ -51,7 +53,7 @@ describe('prison building', () => {
 });
 
 describe('detainment', () => {
-  it('a knocked-out fugitive waits for an order; Detain sends a guard who cuffs them, walks them to a cell and locks them in', () => {
+  it('a knocked-out fugitive is cuffed by whoever downed them, walked to a cell and locked in, without an order', () => {
     const { units, cp, combat, det } = setup();
     const u = spawnTraveller(cp, units, 'fleeing')!;
     const tr = travellerById(cp, u.id)!;
@@ -59,13 +61,7 @@ describe('detainment', () => {
     let escortId: number | null = null, sawCuffed = false, sawBusy = false;
     for (let t = 0; t < 240 && u.captive !== 'jailed'; t += DT) {
       tick(units, cp, combat, det, rnd, by);
-      if (u.down && !u.captive && !jobFor(det, u.id)) {
-        expect(det.jobs.length).toBe(0); // migrants are not taken in on their own
-        for (let k = 0; k < 30; k++) tick(units, cp, combat, det, rnd, by);
-        expect(det.jobs.length).toBe(0);
-        expect(orderDetain(det, combat, units, u)).toBeNull();
-      }
-      if (det.jobs.length && escortId === null) { escortId = det.jobs[0].escort; expect(units.find(x => x.id === escortId)!.type).toBe('guard'); }
+      if (det.jobs.length && escortId === null) { escortId = det.jobs[0].escort; expect(escortId).toBe(by.get(u.id)); }
       if (u.captive === 'cuffed') sawCuffed = true;
       if (escortId !== null && units.find(x => x.id === escortId)!.busy) sawBusy = true;
     }
@@ -123,8 +119,7 @@ describe('detainment', () => {
     a.faction = 'fugitive';
     const soldier = units.find(u => u.type === 'soldier')!;
     knockOut(combat, soldier); knockOut(combat, a);
-    assignJobs(det, combat, units);       // the soldier is taken in on his own
-    expect(orderDetain(det, combat, units, a)).toBeNull(); // the migrant on order
+    assignJobs(det, combat, units);       // both are taken in on their own
     expect(det.jobs.length).toBe(2);
     expect(new Set(det.jobs.map(j => j.cell)).size).toBe(2);
     expect(new Set(det.jobs.map(j => j.escort)).size).toBe(2);
@@ -152,7 +147,6 @@ describe('back to post', () => {
     let maxAway = 0;
     for (let t = 0; t < 240 && !(u.captive === 'jailed' && det.jobs.length === 0); t += DT) {
       tick(units, cp, combat, det, rnd, by); maxAway = Math.max(maxAway, awayFrom(units, home));
-      if (u.down && !u.captive && !jobFor(det, u.id)) orderDetain(det, combat, units, u);
     }
     expect(u.captive).toBe('jailed');
     expect(maxAway).toBeGreaterThan(3 * 32);
@@ -245,7 +239,7 @@ describe('deport and the radial actions', () => {
     const cell = det.prison.cells.find(c => c.occupant === u.id)!;
     expect(actionsFor(CELL_ACTIONS, { det, combat, units }, u).map(a => [a.action.id, a.blocked])).toEqual([['deport', null]]);
     expect(orderDeport(det, combat, units, u)).toBeNull();
-    expect(orderDeport(det, combat, units, u)).toBe('Someone is already on it');
+    expect(orderDeport(det, combat, units, u)).toBe('Already being deported');
     let sawOpen = false;
     for (let t = 0; t < 120 && u.captive; t += DT) { tick(units, cp, combat, det, rnd, by); if (cell.door >= 1) sawOpen = true; }
     expect(sawOpen).toBe(true);
@@ -255,5 +249,81 @@ describe('deport and the radial actions', () => {
     expect(tr.outcome).toBe('deported');
     for (let t = 0; t < 3; t += DT) tick(units, cp, combat, det, rnd, by);
     expect(cell.door).toBe(0);
+  });
+});
+
+describe('staff gate', () => {
+  it('only rangers and guards can use it; everyone else goes round by the crossing', () => {
+    for (let y = WALL_Y0; y < WALL_Y0 + 2; y++) {
+      expect(isBlockedCell(STAFF_X, y, 'staff')).toBe(false);
+      expect(isBlockedCell(STAFF_X, y, 'foot')).toBe(true);
+      expect(isBlockedCell(STAFF_X, y, 'vehicle')).toBe(true);
+    }
+    const from = { x: STAFF_X * TS + 16, y: (WALL_Y0 + 4) * TS + 16 }, to = DEPORT_SPOT;
+    const crosses = (p: { x: number; y: number }[]) => p.some(q => Math.floor(q.x / TS) === STAFF_X && Math.floor(q.y / TS) >= WALL_Y0 && Math.floor(q.y / TS) <= WALL_Y0 + 1);
+    const staff = findPath(from.x, from.y, 9, to.x, to.y, 'staff')!, foot = findPath(from.x, from.y, 9, to.x, to.y, 'foot')!;
+    expect(staff.length).toBeGreaterThan(0); expect(foot.length).toBeGreaterThan(0);
+    const len = (p: { x: number; y: number }[]) => p.reduce((a, q, i) => a + (i ? Math.hypot(q.x - p[i - 1].x, q.y - p[i - 1].y) : 0), 0);
+    expect(len([from, ...staff])).toBeLessThan(len([from, ...foot]) / 2); // straight through vs round by the footpath
+    expect(crosses(foot)).toBe(false);
+    const { units } = setup();
+    expect(layerOf(units.find(u => u.type === 'guard')!)).toBe('staff');
+    expect(layerOf(units.find(u => u.type === 'ranger')!)).toBe('staff');
+    expect(layerOf(units.find(u => u.role === 'inspector')!)).toBe('foot');
+  });
+
+  it('deported people are let go just north of the staff gate, and the guard takes them through it', () => {
+    expect(Math.abs(Math.floor(DEPORT_SPOT.x / TS) - STAFF_X)).toBeLessThanOrEqual(1);
+    expect(DEPORT_SPOT.y).toBeLessThan(WALL_Y0 * TS);
+    const { units, cp, combat, det } = setup();
+    units.splice(units.findIndex(x => x.type === 'soldier'), 1);
+    const u = spawnTraveller(cp, units)!;
+    u.faction = 'fugitive'; u.x = 31 * TS + 16; u.y = 21 * TS + 16; cp.line.splice(cp.line.indexOf(u.id), 1);
+    travellerById(cp, u.id)!.stage = 'caught';
+    knockOut(combat, u);
+    const by = new Map<number, number>(), rnd = lcg(3);
+    tick(units, cp, combat, det, rnd, by);
+    expect(jobFor(det, u.id)!.kind).toBe('detain');                         // taken to a cell by default
+    expect(orderDeport(det, combat, units, u)).toBeNull();                   // ... unless the player says otherwise
+    expect(jobFor(det, u.id)!.kind).toBe('deport');
+    expect(det.prison.cells.every(c => c.reserved === null)).toBe(true);     // the cell is free again
+    let throughGate = false;
+    for (let t = 0; t < 120; t += DT) {
+      tick(units, cp, combat, det, rnd, by);
+      if (Math.floor(u.x / TS) === STAFF_X && Math.floor(u.y / TS) >= WALL_Y0 && Math.floor(u.y / TS) <= WALL_Y0 + 1) throughGate = true;
+      if (!u.down && !u.captive) break;
+    }
+    expect(throughGate).toBe(true);
+    expect(travellerById(cp, u.id)!.outcome).toBe('deported');
+  });
+
+  it('with the prison full, a knocked-out migrant stays down until the player deports them', () => {
+    const { units, cp, combat, det } = setup();
+    for (const c of det.prison.cells) c.occupant = 900 + c.index;
+    const u = spawnTraveller(cp, units)!;
+    u.faction = 'fugitive'; u.x = 31 * TS + 16; u.y = 21 * TS + 16; cp.line.splice(cp.line.indexOf(u.id), 1);
+    knockOut(combat, u);
+    const by = new Map<number, number>(), rnd = lcg(3);
+    for (let t = 0; t < 3; t += DT) tick(units, cp, combat, det, rnd, by);
+    expect(jobFor(det, u.id)).toBeUndefined();
+    const acts = actionsFor(DOWNED_ACTIONS, { det, combat, units }, u);
+    expect(acts.map(a => [a.action.id, a.blocked])).toEqual([['deport', null], ['detain', 'The prison is full']]);
+  });
+});
+
+describe('staff gate look', () => {
+  it('swings open when a ranger or guard comes near, not for anyone else, and shuts again', () => {
+    const { units } = setup();
+    const g = createStaffGate();
+    const guard = units.find(u => u.type === 'guard')!, cx = STAFF_GATE.x + STAFF_GATE.w / 2, cy = STAFF_GATE.y + STAFF_GATE.h / 2;
+    const others = units.filter(u => u !== guard);
+    for (const u of others) { u.x = 2 * TS; u.y = 30 * TS; }
+    guard.x = cx; guard.y = cy - TS;
+    for (let t = 0; t < 1; t += DT) updateStaffGate(g, units, DT);
+    expect(g.open).toBe(true); expect(g.k).toBe(1);
+    guard.x = cx + 10 * TS;
+    const tr = units.find(u => u.role === 'inspector')!; tr.x = cx; tr.y = cy - TS;
+    for (let t = 0; t < 1; t += DT) updateStaffGate(g, units, DT);
+    expect(g.open).toBe(false); expect(g.k).toBe(0);
   });
 });
