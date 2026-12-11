@@ -1,3 +1,4 @@
+import type { Stamina } from './stamina';
 import { cellOf, cellCenter, isBlockedCell } from '../world/map';
 import { canStand, findPath, freeCellsNear, type Pt, type Layer } from './pathfinding';
 import { TYPES, type UnitType } from './templates';
@@ -32,6 +33,7 @@ export interface Unit {
   wander: Wander | null;   // set for citizens: they stroll around town on their own
   down?: boolean;          // knocked down by non-lethal force: alive, but lies still
   speedMul?: number;       // speed factor from what it is doing (sprinting, fleeing); 1 when unset
+  stamina?: Stamina;       // sprint stamina, created on the first sprint order
   slowMul?: number;        // speed factor from what was done to it (staggered); 1 when unset
   captive?: 'cuffed' | 'jailed'; // taken prisoner: led away in cuffs, then locked in a cell
   busy?: 'escort';         // on a job of its own (taking a prisoner in): can't be selected or ordered

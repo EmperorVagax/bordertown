@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { WORLD_W, WORLD_H } from '../config';
+import { newStamina, stepStamina, STAMINA } from '../sim/stamina';
 import { createUnits, orderMove, orderMoveFacing, formationSpots, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
 import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, renderVanSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
@@ -158,6 +159,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.onGate = () => this.toggleGate();
     this.hud.onPersonClose = () => { this.inspecting = null; this.radial.close(); };
     this.controls.onTapAway = () => { this.inspecting = null; this.radial.close(); }; // tap elsewhere: let go of what you were looking at
+    this.controls.onSprint = (x, y) => this.commandSprint(x, y); // double tap / double right click: sprint there
     this.controls.onFace = (x, y, ang) => this.commandFacing(x, y, ang); // hold + drag: move there and face the drag
     this.radial = new RadialMenu(m => this.hud.toast(m));
     this.radial.onClose = () => { this.radialFor = null; };
@@ -602,15 +604,22 @@ export class GameScene extends Phaser.Scene {
     travellerAdmitted(this.economy, insp ? { x: insp.x, y: insp.y - insp.r - 6 } : u ? { x: u.x, y: u.y - u.r - 6 } : null);
   }
 
+  private commandSprint(wx: number, wy: number) {
+    this.command(wx, wy);
+    for (const u of this.units) if (u.selected && !isVehicle(u) && u.path.length) (u.stamina ??= newStamina()).sprint = true;
+  }
+
   private commandFacing(wx: number, wy: number, angle: number) {
     const sel = this.units.filter(u => u.selected);
     cancelAttack(this.combat, sel);
+    for (const u of sel) if (u.stamina) u.stamina.sprint = false;
     if (orderMoveFacing(sel, wx, wy, angle).length) this.markers.push({ x: wx, y: wy, t: 0 });
   }
 
   private command(wx: number, wy: number) {
     const sel = this.units.filter(u => u.selected);
     cancelAttack(this.combat, sel);
+    for (const u of sel) if (u.stamina) u.stamina.sprint = false; // a plain move is a walk
     const moved = orderMove(sel, wx, wy);
     if (moved.length) this.markers.push({ x: wx, y: wy, t: 0 });
     const empty = sel.filter(u => isVehicle(u) && !u.crew.length);
@@ -778,6 +787,14 @@ export class GameScene extends Phaser.Scene {
     if (fp) checking.push(fp.id);
     for (const c of this.traffic.cars) if (c.phase === 'papers' && c.driver.checkT > 0) checking.push(c.id);
     this.paper.update(checking, dt);
+    for (const u of this.units) {                       // sprint stamina: only those who ever sprinted carry it
+      if (!u.stamina) continue;
+      const alive = onMap(u) && u.hp > 0 && !u.down;
+      const was = u.stamina.active;
+      u.stamina.active = stepStamina(u.stamina, alive && u.path.length > 0, dt);
+      if (u.stamina.active) u.speedMul = Math.max(u.speedMul ?? 1, STAMINA.sprintMul);
+      else if (was) u.speedMul = 1;
+    }
     updateUnits(this.units, dt);
     updateStaffGate(this.staffGate, this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);

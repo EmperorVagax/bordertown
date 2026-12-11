@@ -3,6 +3,7 @@ import { isVehicle, isControllable, onMap, type Unit } from '../sim/units';
 import type { View } from './view';
 import { tapDeselects, holdAction, SELECT_HOLD } from './tapRules';
 import type { Hud } from '../ui/hud';
+import { isDoubleTap } from '../sim/stamina';
 import { canAttack, type Combat } from '../combat/combat';
 
 /** Facing drag: hold this long (s) on the ground before dragging; drags shorter than minDrag (css px) are plain moves. */
@@ -44,6 +45,9 @@ export class Controls {
   onTapAway = () => {};
   /** Move the selection to world (x, y) and face `angle` there (a hold-and-drag on the ground). */
   onFace = (_wx: number, _wy: number, _angle: number) => {};
+  /** Double tap / double right click on a move target: the selection sprints there. */
+  onSprint = (_wx: number, _wy: number) => {};
+  private lastMove: { t: number; x: number; y: number } | null = null; // the last plain move order, screen px
   /** A facing drag in progress, screen px: from where it was pressed to where the pointer is now. */
   facing: Box | null = null;
   private holdT = 0;                    // s the single finger has been held still on the ground
@@ -192,7 +196,7 @@ export class Controls {
     else if (btn === 1) this.mousePan = { x: p.x, y: p.y };
     else if (btn === 2) {
       const enemy = this.pickEnemy(p.x, p.y, false);
-      if (enemy) { this.onAttack(enemy); return; }
+      if (enemy) { this.lastMove = null; this.onAttack(enemy); return; }
       const hit = this.pickUnit(p.x, p.y, false);
       if (this.wantsBoard(hit)) { this.onBoard(hit!); return; }
       if (this.selected.length) this.rightDown = { sx: p.x, sy: p.y }; // a move on release; dragged first, a facing move
@@ -259,7 +263,7 @@ export class Controls {
     if (btn === 2) {
       const r = this.rightDown; this.rightDown = null;
       if (this.facing) { this.finishFacing(); return; }
-      if (r && this.selected.length) { const w = this.view.toWorld(r.sx, r.sy); this.onMove(w.x, w.y); }
+      if (r && this.selected.length) this.moveOrder(r.sx, r.sy);
       return;
     }
     if (btn !== 0 || !this.mouseLeft) return;
@@ -294,11 +298,18 @@ export class Controls {
     navigator.vibrate?.(25);
   }
 
+  /** A plain move order at screen (px, py); the second one on the same spot in quick succession is a sprint. */
+  private moveOrder(px: number, py: number) {
+    const w = this.view.toWorld(px, py), now = performance.now();
+    if (isDoubleTap(this.lastMove, now, px, py, this.dpr)) { this.lastMove = null; this.onSprint(w.x, w.y); }
+    else { this.lastMove = { t: now, x: px, y: py }; this.onMove(w.x, w.y); }
+  }
+
   /** Release a facing drag: move there facing the drag; too short a drag is a plain move. */
   private finishFacing() {
     const f = this.facing!; this.facing = null;
     const a = this.view.toWorld(f.sx, f.sy), b = this.view.toWorld(f.cx, f.cy);
-    if (Math.hypot(f.cx - f.sx, f.cy - f.sy) < FACING.minDrag * this.dpr) this.onMove(a.x, a.y);
+    if (Math.hypot(f.cx - f.sx, f.cy - f.sy) < FACING.minDrag * this.dpr) this.moveOrder(f.sx, f.sy);
     else this.onFace(a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x));
   }
 
@@ -329,7 +340,7 @@ export class Controls {
     if (this.selected.length) {
       const w = this.view.toWorld(px, py);
       // open ground is a move order; a building, wall, tree or rock is nowhere to go: let them go instead
-      if (tapDeselects(w.x, w.y)) this.clear(); else this.onMove(w.x, w.y);
+      if (tapDeselects(w.x, w.y)) this.clear(); else this.moveOrder(px, py);
     }
     return false;
   }

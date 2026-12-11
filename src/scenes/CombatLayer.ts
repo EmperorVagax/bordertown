@@ -5,6 +5,7 @@ import { type Combat, type ShotEvent, aimCone, muzzle, weaponDef, weaponPose, sw
 import { resistanceFraction } from '../combat/subdual';
 import { WEAPONS } from '../combat/weapons';
 import { healthFraction, isAlive, isHurt } from '../combat/health';
+import { staminaFraction, staminaBarAlpha } from '../sim/stamina';
 import { FX, bloodSplat, deadBarAlpha, dizzyStars, bloodLook } from '../combat/effects';
 import { addBlood, type Blood } from '../combat/blood';
 import { renderWeaponSprite } from '../combat/render';
@@ -39,6 +40,7 @@ export class CombatLayer {
   private swings: { x: number; y: number; dir: number; t: number; hit: boolean }[] = []; // baton strikes
   private downT = new Map<number, number>(); // s since each unit was knocked down (its bar fades out)
   private clock = 0; // s, drives looping effects
+  private fullT = new Map<number, number>(); // s each unit's stamina has been full (its bar fades out)
   private deadT = new Map<number, number>(); // s since each unit died (its health bar fades out)
 
   constructor(private scene: Phaser.Scene, private combat: Combat, private sprite: (id: number) => Phaser.GameObjects.Image | undefined,
@@ -202,6 +204,21 @@ export class CombatLayer {
       const w = 24, x = u.x - w / 2, y = u.y - u.r - 12 + (isHurt(u) || u.selected ? 6 : 0);
       g.fillStyle(0x000000, 0.85 * alpha).fillRect(x - 1, y - 1, w + 2, 6);
       g.fillStyle(FX.subdual.color, alpha).fillRect(x, y, w * (1 - resistanceFraction(res)), 4); // drains from full: empty = knocked out
+    }
+
+    // sprint stamina: a slim cyan bar UNDER the unit's feet (health and the blue resistance bar sit above the head),
+    // shown while sprinting or recovering, faded out once full; grey-blue when winded
+    for (const u of units) {
+      const st = u.stamina;
+      if (!st || !onMap(u) || !isAlive(u)) continue;
+      const full = st.value >= st.max;
+      const ft = full ? (this.fullT.get(u.id) ?? 0) + dt : 0;
+      this.fullT.set(u.id, ft);
+      const alpha = staminaBarAlpha(st, ft);
+      if (alpha <= 0) continue;
+      const w = 20, x = u.x - w / 2, y = u.y + u.r + 3;
+      g.fillStyle(0x000000, 0.8 * alpha).fillRect(x - 1, y - 1, w + 2, 5);
+      g.fillStyle(st.winded ? 0x6f8fa8 : 0x3fe0d0, alpha).fillRect(x, y, w * staminaFraction(st), 3);
     }
 
     for (const f of this.floats) { f.t += dt; f.text.setPosition(f.x, f.y - FX.floatText.rise * (f.t / FX.floatText.life)).setAlpha(1 - (f.t / FX.floatText.life) ** 2); }
