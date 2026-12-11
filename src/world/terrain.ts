@@ -93,12 +93,16 @@ export function renderPersonSprite(p: PersonPalette, scale: number): HTMLCanvasE
   return c;
 }
 
+/** Where the exhaust pipe opens, in sprite-local world px (x forward, y to the right). */
+export const EXHAUST = { x: -21, y: 6.25 };
+
 export function renderVehicleSprite(scale: number): HTMLCanvasElement {
   const w = 44, h = 32;
   const c = document.createElement('canvas');
   c.width = w * scale; c.height = h * scale;
   const g = c.getContext('2d')!;
   g.scale(scale, scale); g.translate(w / 2, h / 2);
+  g.fillStyle = '#1a1a1a'; g.fillRect(-21, 5, 4, 2.5);   // exhaust pipe sticking out the back
   g.fillStyle = '#2b2f26'; g.fillRect(-18, -11, 36, 22);
   g.fillStyle = '#6a7d4a'; g.fillRect(-16, -9, 32, 18);
   g.fillStyle = '#9ec0d4'; g.fillRect(4, -7, 8, 14);

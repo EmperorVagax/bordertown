@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { Unit } from '../sim/units';
+import { isVehicle, onMap, type Unit } from '../sim/units';
 import type { View } from './view';
 import type { Hud } from '../ui/hud';
 
@@ -8,11 +8,12 @@ interface Touch { x: number; y: number; sx: number; sy: number }
 
 /**
  * Touch (primary):
- *   normal mode: tap unit = select it; tap ground = move selection; one-finger drag = pan
+ *   normal mode: tap unit = select it; tap ground = move selection; one-finger drag = pan;
+ *     with soldiers selected, tap a vehicle = they get in
  *   select mode: tap unit = toggle; one-finger drag = box (adds); ground taps do nothing
  *   two fingers: pinch zoom + pan (any mode)
- * Mouse (secondary): left click/drag = select/box, right click = move, wheel = zoom,
- *   middle-drag / WASD / arrows = pan.
+ * Mouse (secondary): left click/drag = select/box, right click = move (on a vehicle: get in),
+ *   E = get out, wheel = zoom, middle-drag / WASD / arrows = pan.
  */
 export class Controls {
   box: Box | null = null;
@@ -29,6 +30,7 @@ export class Controls {
   constructor(
     scene: Phaser.Scene, private view: View, private units: Unit[], private hud: Hud,
     private onMove: (wx: number, wy: number) => void, dpr: number,
+    private onBoard: (vehicle: Unit) => void = () => {}, private onExit: () => void = () => {},
   ) {
     this.dpr = dpr;
     const input = scene.input;
@@ -47,6 +49,7 @@ export class Controls {
       if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); this.selectAll(); return; }
       if (k === 'escape') this.clear();
       if (k === 'x') this.stop();
+      if (k === 'e') this.onExit();
       this.keys.add(k);
     });
     window.addEventListener('keyup', e => this.keys.delete(e.key.toLowerCase()));
@@ -54,13 +57,18 @@ export class Controls {
     hud.onAll = () => this.selectAll();
     hud.onClear = () => this.clear();
     hud.onStop = () => this.stop();
+    hud.onExit = () => this.onExit();
     hud.onMinimap = (wx, wy) => this.view.centerOn(wx, wy);
   }
 
-  selectAll() { this.units.forEach(u => (u.selected = true)); }
+  selectAll() { this.units.forEach(u => (u.selected = onMap(u))); }
   clear() { this.units.forEach(u => (u.selected = false)); }
   stop() { this.units.forEach(u => { if (u.selected) u.path = []; }); }
   get selected() { return this.units.filter(u => u.selected); }
+  /** Soldiers on foot are selected and `v` is a vehicle they could get into. */
+  private wantsBoard(v: Unit | null): boolean {
+    return !!v && isVehicle(v) && !v.selected && this.selected.some(u => !isVehicle(u) && onMap(u));
+  }
 
   update(dt: number) {
     const sp = (520 * dt * this.view.zoom) / this.dpr; // device px/frame
@@ -78,6 +86,7 @@ export class Controls {
     const pad = ((touch ? 18 : 8) * this.dpr) / this.view.zoom;
     let best: Unit | null = null, bd = Infinity;
     for (const u of this.units) {
+      if (!onMap(u)) continue;
       const d = Math.hypot(u.x - w.x, u.y - w.y);
       if (d <= u.r + pad && d < bd) { best = u; bd = d; }
     }
@@ -88,6 +97,7 @@ export class Controls {
     const x0 = Math.min(b.sx, b.cx), x1 = Math.max(b.sx, b.cx), y0 = Math.min(b.sy, b.cy), y1 = Math.max(b.sy, b.cy);
     if (!additive) this.clear();
     for (const u of this.units) {
+      if (!onMap(u)) continue;
       const s = this.view.toScreen(u.x, u.y);
       if (s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1) u.selected = true;
     }
@@ -111,6 +121,8 @@ export class Controls {
     if (btn === 0) this.mouseLeft = { sx: p.x, sy: p.y, shift: (p.event as MouseEvent).shiftKey };
     else if (btn === 1) this.mousePan = { x: p.x, y: p.y };
     else if (btn === 2) {
+      const hit = this.pickUnit(p.x, p.y, false);
+      if (this.wantsBoard(hit)) { this.onBoard(hit!); return; }
       const w = this.view.toWorld(p.x, p.y);
       if (this.selected.length) this.onMove(w.x, w.y);
     }
@@ -175,6 +187,7 @@ export class Controls {
   private tap(px: number, py: number) {
     const hit = this.pickUnit(px, py, true);
     if (this.hud.selectMode) { if (hit) hit.selected = !hit.selected; return; }
+    if (this.wantsBoard(hit)) { this.onBoard(hit!); return; }
     if (hit) {
       const only = this.selected.length === 1 && hit.selected;
       this.clear();

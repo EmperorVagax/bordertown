@@ -28,14 +28,14 @@ describe('pathfinding', () => {
 });
 
 describe('units', () => {
-  it('a group ordered across the border arrives and never overlaps walls', () => {
+  it('a group ordered across the border arrives and never overlaps walls (empty jeeps stay put)', () => {
     const units = createUnits();
+    const jeeps = units.filter(u => u.type === 'jeep').map(u => ({ u, x: u.x, y: u.y }));
     orderMove(units, cellCenter(20), cellCenter(6));
     for (let i = 0; i < 60 * 40; i++) updateUnits(units, 1 / 60);
-    for (const u of units) {
-      expect(canStand(u.x, u.y, u.r)).toBe(true);
-      expect(u.y).toBeLessThan(WALL_Y0 * 32);
-    }
+    for (const u of units) expect(canStand(u.x, u.y, u.r)).toBe(true);
+    for (const u of units.filter(q => q.type === 'ranger')) expect(u.y).toBeLessThan(WALL_Y0 * 32);
+    for (const j of jeeps) expect(Math.hypot(j.u.x - j.x, j.u.y - j.y)).toBeLessThan(1);
   });
 });
 
@@ -54,7 +54,7 @@ describe('person template', () => {
   it('rangers are slower than the old prototype speed (95) and turn deliberately', () => {
     expect(TYPES.ranger.speed).toBeLessThan(95);
     expect(TYPES.ranger.turnRate).toBeLessThan(5);
-    expect(TYPES.jeep.steer).toBe('direct');
+    expect(TYPES.jeep.steer).toBe('drive');
   });
 });
 
@@ -112,10 +112,4 @@ describe('ranger walking', () => {
     for (let i = 0; i < 120; i++) { updateUnits([u], DT); expect(u.stepped).toBe(false); }
   });
 
-  it('jeeps keep their old direct steering and reach the target', () => {
-    const j = createUnits().find(u => u.type === 'jeep')!;
-    orderMove([j], cellCenter(48), cellCenter(24));
-    for (let i = 0; i < 60 * 12; i++) updateUnits([j], DT);
-    expect(Math.hypot(j.x - cellCenter(48), j.y - cellCenter(24))).toBeLessThan(6);
-  });
 });

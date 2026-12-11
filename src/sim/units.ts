@@ -12,6 +12,16 @@ export interface Unit {
   stepSide: 1 | -1;   // which foot is down (alternates)
   stepped: boolean;   // true for the update in which a foot landed
   bestD: number; noProg: number; // progress watchdog for the current waypoint
+  // --- crew (people) ---
+  vehicle: number | null;  // id of the vehicle this person rides in (hidden from the map while inside)
+  boarding: number | null; // id of the vehicle this person is walking to, to get in
+  boardTries: number;
+  // --- vehicles ---
+  crew: number[];          // ids of the people inside; crew[0] drives
+  engine: 'off' | 'starting' | 'running';
+  engineT: number;         // seconds spent cranking the engine
+  started: boolean;        // true for the update in which the engine caught
+  unload: boolean;         // crew gets out as soon as the vehicle has rolled to a stop
 }
 
 export function createUnits(): Unit[] {
@@ -21,7 +31,8 @@ export function createUnits(): Unit[] {
     const t = TYPES[type];
     units.push({ id: id++, type, r: t.r, speed: t.speed, hp: t.hp, maxHp: t.hp,
       x: cellCenter(cx), y: cellCenter(cy), heading: -Math.PI / 2, path: [], selected: false, stuck: 0,
-      speedNow: 0, gaitPhase: 0, stepSide: 1, stepped: false, bestD: Infinity, noProg: 0 });
+      speedNow: 0, gaitPhase: 0, stepSide: 1, stepped: false, bestD: Infinity, noProg: 0,
+      vehicle: null, boarding: null, boardTries: 0, crew: [], engine: 'off', engineT: 0, started: false, unload: false });
   };
   for (let i = 0; i < 6; i++) spawn('ranger', 24 + i, 24);
   spawn('jeep', 38, 24);
@@ -29,9 +40,20 @@ export function createUnits(): Unit[] {
   return units;
 }
 
-/** Send the given units toward (wx, wy); a group is spread over distinct free cells. */
-export function orderMove(list: Unit[], wx: number, wy: number): void {
-  if (!list.length) return;
+export const isVehicle = (u: Unit) => TYPES[u.type].seats > 0;
+/** On the map (not sitting inside a vehicle). */
+export const onMap = (u: Unit) => u.vehicle === null;
+/** Can take a move order: a person on foot, or a vehicle with a driver. */
+export const canMove = (u: Unit) => onMap(u) && (!isVehicle(u) || u.crew.length > 0);
+export const freeSeats = (v: Unit) => TYPES[v.type].seats - v.crew.length;
+
+/**
+ * Send the given units toward (wx, wy); a group is spread over distinct free cells.
+ * Empty vehicles and people inside vehicles are skipped. Returns the units that got the order.
+ */
+export function orderMove(all: Unit[], wx: number, wy: number): Unit[] {
+  const list = all.filter(canMove);
+  if (!list.length) return list;
   const cells = freeCellsNear(wx, wy, list.length);
   const pool = cells.slice();
   const sorted = list.slice().sort((a, b) => Math.hypot(a.x - wx, a.y - wy) - Math.hypot(b.x - wx, b.y - wy));
@@ -47,8 +69,64 @@ export function orderMove(list: Unit[], wx: number, wy: number): void {
     const tx = exact ? wx : cellCenter(c[0]);
     const ty = exact ? wy : cellCenter(c[1]);
     u.path = findPath(u.x, u.y, u.r, tx, ty) ?? [];
-    u.stuck = 0; u.bestD = Infinity; u.noProg = 0;
+    u.stuck = 0; u.bestD = Infinity; u.noProg = 0; u.boarding = null;
+    if (isVehicle(u)) { u.unload = false; if (u.path.length && u.engine === 'off') { u.engine = 'starting'; u.engineT = 0; } }
   }
+  return list;
+}
+
+const BOARD_REACH = 10; // px gap between a person's edge and the vehicle's edge at which they climb in
+
+/**
+ * People in `list` walk to vehicle `v` and get in, nearest first, as long as seats are free.
+ * Returns how many were sent to board (0 when the vehicle is full).
+ */
+export function orderBoard(list: Unit[], v: Unit): number {
+  if (!isVehicle(v) || !onMap(v)) return 0;
+  const people = list.filter(u => onMap(u) && !isVehicle(u))
+    .sort((a, b) => Math.hypot(a.x - v.x, a.y - v.y) - Math.hypot(b.x - v.x, b.y - v.y));
+  const n = Math.min(people.length, freeSeats(v));
+  people.slice(0, n).forEach(p => {
+    p.boarding = v.id; p.boardTries = 0;
+    p.path = findPath(p.x, p.y, p.r, v.x, v.y) ?? [];
+    p.stuck = 0; p.bestD = Infinity; p.noProg = 0;
+  });
+  return n;
+}
+
+/** The crew gets out once the vehicle has stopped (it brakes now if it is moving). */
+export function orderUnload(list: Unit[]): number {
+  let n = 0;
+  for (const v of list) if (isVehicle(v) && v.crew.length) { v.path = []; v.unload = true; n++; }
+  return n;
+}
+
+function board(p: Unit, v: Unit) {
+  p.vehicle = v.id; p.boarding = null; p.path = []; p.speedNow = 0; p.x = v.x; p.y = v.y;
+  if (p.selected) { p.selected = false; v.selected = true; }
+  v.crew.push(p.id);
+}
+
+/** Put the crew on standable spots around the stopped vehicle; the engine is switched off. */
+function unloadNow(v: Unit, byId: Map<number, Unit>) {
+  const crew = v.crew.map(id => byId.get(id)!).filter(Boolean);
+  const used: Pt[] = [];
+  const spots: Pt[] = [];
+  // sides first (doors), then behind, then in front, at growing distance
+  for (const dist of [v.r + 11, v.r + 22, v.r + 34]) for (const a of [Math.PI / 2, -Math.PI / 2, Math.PI, Math.PI * 0.75, -Math.PI * 0.75, 0, Math.PI / 4, -Math.PI / 4]) {
+    spots.push({ x: v.x + Math.cos(v.heading + a) * dist, y: v.y + Math.sin(v.heading + a) * dist });
+  }
+  const fallback = freeCellsNear(v.x, v.y, crew.length + 4).map(c => ({ x: cellCenter(c[0]), y: cellCenter(c[1]) }));
+  for (const p of crew) {
+    const spot = [...spots, ...fallback].find(s => canStand(s.x, s.y, p.r) && used.every(q => Math.hypot(q.x - s.x, q.y - s.y) >= p.r * 2))
+      ?? { x: v.x, y: v.y };
+    used.push(spot);
+    p.x = spot.x; p.y = spot.y; p.vehicle = null; p.heading = v.heading; p.speedNow = 0; p.path = [];
+    p.stuck = 0; p.bestD = Infinity; p.noProg = 0;
+    if (v.selected) p.selected = true;
+  }
+  v.selected = false;
+  v.crew = []; v.unload = false; v.engine = 'off'; v.engineT = 0;
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -56,25 +134,85 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 function nextWaypoint(u: Unit) { u.path.shift(); u.bestD = Infinity; u.noProg = 0; }
 
-/** Instant-steering movement (vehicles). */
-function moveDirect(u: Unit, dt: number) {
-  const wp = u.path[0];
-  const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
-  const step = u.speed * dt;
-  if (d <= Math.max(step, u.path.length === 1 ? 2 : 6)) {
-    if (canStand(wp.x, wp.y, u.r)) { u.x = wp.x; u.y = wp.y; }
-    nextWaypoint(u);
-    return;
+/** Corner speed at the joint between segments a->b and b->c: full speed straight on, crawling at hairpins. */
+function cornerSpeed(top: number, a: Pt, b: Pt, c: Pt) {
+  const t = Math.abs(wrap(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x)));
+  return top * (0.22 + 0.78 * Math.pow(Math.cos(t / 2), 4));
+}
+
+/** Highest speed from which the vehicle can still brake down for every corner ahead and stop at the end. */
+export function brakingLimit(u: Unit): number {
+  const t = TYPES[u.type];
+  let lim = t.speed, dist = 0, prev: Pt = { x: u.x, y: u.y };
+  for (let i = 0; i < u.path.length; i++) {
+    const p = u.path[i];
+    dist += Math.hypot(p.x - prev.x, p.y - prev.y);
+    const vEnd = i === u.path.length - 1 ? 0 : cornerSpeed(t.speed, prev, p, u.path[i + 1]);
+    lim = Math.min(lim, Math.sqrt(vEnd * vEnd + 2 * t.brake * 0.85 * dist));
+    if (dist > (t.speed * t.speed) / (2 * t.brake) + 40) break; // nothing further away can matter
+    prev = p;
   }
-  const vx = dx / d * step, vy = dy / d * step;
+  return lim;
+}
+
+function rollForward(u: Unit, dt: number) {
+  const step = u.speedNow * dt;
+  const vx = Math.cos(u.heading) * step, vy = Math.sin(u.heading) * step;
   const ox = u.x, oy = u.y;
   if (canStand(u.x + vx, u.y + vy, u.r)) { u.x += vx; u.y += vy; }
   else if (canStand(u.x + vx, u.y, u.r)) u.x += vx;
   else if (canStand(u.x, u.y + vy, u.r)) u.y += vy;
-  u.speedNow = step / dt;
-  u.stuck = Math.hypot(u.x - ox, u.y - oy) < step * 0.2 ? u.stuck + dt : 0;
-  if (u.stuck > 1.2) { u.path = []; u.stuck = 0; }
-  u.heading += wrap(Math.atan2(dy, dx) - u.heading) * Math.min(1, dt * 10);
+  const moved = Math.hypot(u.x - ox, u.y - oy);
+  if (moved < step * 0.2) u.speedNow *= 0.5; // scraping a wall bleeds speed
+  return { moved, step };
+}
+
+/**
+ * Driving (vehicles): needs a driver and a running engine, turns only as fast as it is rolling allows,
+ * pulls away gently and builds speed, and brakes ahead of corners and the destination.
+ */
+function drive(u: Unit, dt: number) {
+  const t = TYPES[u.type];
+  if (!u.crew.length) { u.path = []; u.engine = 'off'; }
+  if (u.engine === 'starting') {
+    u.engineT += dt;
+    if (u.engineT >= t.startTime) { u.engine = 'running'; u.started = true; }
+  }
+  if (!u.path.length || u.engine !== 'running') {   // no orders (or still cranking): brake to a halt
+    u.speedNow = Math.max(0, u.speedNow - t.brake * dt);
+    if (u.speedNow > 0) rollForward(u, dt);
+    return;
+  }
+  const wp = u.path[0];
+  const isLast = u.path.length === 1;
+  const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
+  if (!isLast && d <= 12) { nextWaypoint(u); return; }
+  if (isLast && d <= Math.max(u.speedNow * dt, 0.75)) {
+    if (canStand(wp.x, wp.y, u.r)) { u.x = wp.x; u.y = wp.y; }
+    u.speedNow = 0;
+    nextWaypoint(u);
+    return;
+  }
+  // steering: a car cannot turn on the spot; it turns faster the more it rolls
+  const roll = Math.min(1, u.speedNow / 45);
+  const rate = t.turnRate * (0.35 + 0.65 * roll);
+  const want = wrap(Math.atan2(dy, dx) - u.heading);
+  u.heading = wrap(u.heading + clamp(want, -rate * dt, rate * dt));
+  const facing = Math.max(0, Math.cos(wrap(Math.atan2(dy, dx) - u.heading)));
+  // crawl (never fully zero) so it can always creep round a tight turn or onto its final spot
+  let crawl = facing > 0.3 ? 14 : 6;
+  if (isLast) crawl = Math.min(crawl, 2 + d * 1.5); // ease onto the final spot
+  const target = Math.max(Math.min(t.speed * facing * facing, brakingLimit(u)), crawl);
+  if (u.speedNow < target) {
+    // pulls away gently, then gets into its stride
+    const pull = 0.4 + 0.6 * Math.min(1, u.speedNow / 60);
+    u.speedNow = Math.min(target, u.speedNow + t.accel * pull * dt);
+  } else u.speedNow = Math.max(target, u.speedNow - t.brake * dt);
+  const { moved, step } = rollForward(u, dt);
+  if (u.speedNow > 5) u.stuck = moved < step * 0.2 ? u.stuck + dt : 0;
+  if (u.stuck > 1.5) { u.path = []; u.stuck = 0; return; }
+  if (d < u.bestD - 1) { u.bestD = d; u.noProg = 0; } else u.noProg += dt;
+  if (u.noProg > 4) nextWaypoint(u);
 }
 
 /**
@@ -120,20 +258,48 @@ function moveWalk(u: Unit, dt: number) {
   if (u.noProg > 3) nextWaypoint(u);
 }
 
-export function updateUnits(units: Unit[], dt: number): void {
-  for (const u of units) {
-    u.stepped = false;
-    if (!u.path.length) { u.speedNow = 0; continue; }
-    if (TYPES[u.type].steer === 'heading') moveWalk(u, dt); else moveDirect(u, dt);
+/** A person walking to a vehicle: climb in when close, follow it if it drove off, give up if unreachable. */
+function updateBoarding(p: Unit, byId: Map<number, Unit>) {
+  const v = byId.get(p.boarding!);
+  if (!v || !onMap(v) || freeSeats(v) <= 0) { p.boarding = null; return; }
+  if (Math.hypot(v.x - p.x, v.y - p.y) <= p.r + v.r + BOARD_REACH && v.speedNow < 5) { board(p, v); return; }
+  if (!p.path.length) {
+    if (++p.boardTries > 3) { p.boarding = null; return; }
+    p.path = findPath(p.x, p.y, p.r, v.x, v.y) ?? [];
+    p.bestD = Infinity; p.noProg = 0;
   }
+}
+
+export function updateUnits(units: Unit[], dt: number): void {
+  const byId = new Map(units.map(u => [u.id, u]));
+  for (const u of units) {
+    u.stepped = false; u.started = false;
+    if (!onMap(u)) {                                   // riding: carried along
+      const v = byId.get(u.vehicle!);
+      if (v) { u.x = v.x; u.y = v.y; u.heading = v.heading; }
+      continue;
+    }
+    if (isVehicle(u)) {
+      drive(u, dt);
+      if (u.unload && u.speedNow < 1) unloadNow(u, byId);
+      continue;
+    }
+    if (u.boarding !== null) { updateBoarding(u, byId); if (!onMap(u)) continue; }
+    if (!u.path.length) { u.speedNow = 0; continue; }
+    moveWalk(u, dt);
+  }
+  const live = units.filter(onMap);
   for (let it = 0; it < 2; it++) {
-    for (let i = 0; i < units.length; i++) for (let j = i + 1; j < units.length; j++) {
-      const a = units[i], b = units[j];
+    for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+      const a = live[i], b = live[j];
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = a.r + b.r;
       if (d >= min) continue;
       const push = (min - d) / 2, nx = dx / d, ny = dy / d;
-      const am = a.path.length > 0, bm = b.path.length > 0;
-      const wa = am === bm ? 1 : am ? 0.3 : 1.7, wb = 2 - wa;
+      const am = a.path.length > 0 || a.speedNow > 1, bm = b.path.length > 0 || b.speedNow > 1;
+      let wa = am === bm ? 1 : am ? 0.3 : 1.7;
+      const av = isVehicle(a), bv = isVehicle(b);
+      if (av !== bv) wa = av ? 0.15 : 1.85;            // people cannot shove a jeep around
+      const wb = 2 - wa;
       const ax = a.x - nx * push * wa, ay = a.y - ny * push * wa;
       const bx = b.x + nx * push * wb, by = b.y + ny * push * wb;
       if (canStand(ax, ay, a.r)) { a.x = ax; a.y = ay; }

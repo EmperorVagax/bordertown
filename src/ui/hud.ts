@@ -1,6 +1,6 @@
 import { WORLD_W, WORLD_H } from '../config';
 import type { Unit } from '../sim/units';
-import { TYPES } from '../sim/units';
+import { TYPES, isVehicle, onMap } from '../sim/units';
 import type { View } from '../input/view';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -8,12 +8,14 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 /** DOM overlay: action buttons, selection readout, minimap, hints. */
 export class Hud {
   selectMode = false;
-  onAll = () => {}; onClear = () => {}; onStop = () => {};
+  onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {};
   onMinimap = (_wx: number, _wy: number) => {};
   private mini = $<HTMLCanvasElement>('mini');
   private mctx = this.mini.getContext('2d')!;
   private info = $('selinfo');
   private modeBtn = $<HTMLButtonElement>('btn-mode');
+  private exitBtn = $<HTMLButtonElement>('btn-exit');
+  private ctxBar = $('ctxbar'); // contextual actions, shown above the main bar when they apply
   private toastEl = $('toast');
   private toastTimer = 0;
   private lastInfo = '';
@@ -23,6 +25,7 @@ export class Hud {
     $('btn-all').addEventListener('click', () => this.onAll());
     $('btn-clear').addEventListener('click', () => this.onClear());
     $('btn-stop').addEventListener('click', () => this.onStop());
+    this.exitBtn.addEventListener('click', () => this.onExit());
     let dragging = false;
     const move = (e: PointerEvent) => {
       const r = this.mini.getBoundingClientRect();
@@ -58,12 +61,24 @@ export class Hud {
       sel.forEach(u => (c[u.type] = (c[u.type] || 0) + 1));
       const parts = Object.entries(c).map(([k, n]) => `${n} ${TYPES[k as keyof typeof TYPES].name}${n > 1 ? 's' : ''}`);
       html = `<b>${sel.length} selected</b><br>${parts.join(', ')}`;
+      const vs = sel.filter(isVehicle);
+      if (vs.length === 1) {
+        const v = vs[0], t = TYPES[v.type];
+        html += !v.crew.length ? '<br><span class="warn">Empty: needs a driver</span>'
+          : `<br>Crew ${v.crew.length}/${t.seats} · ${v.engine === 'starting' ? 'starting…' : v.engine === 'running' ? 'engine on' : 'engine off'}`;
+      } else if (vs.length > 1) {
+        const empty = vs.filter(v => !v.crew.length).length;
+        if (empty) html += `<br><span class="warn">${empty} without a driver</span>`;
+      }
     }
+    const canExit = sel.some(u => isVehicle(u) && u.crew.length > 0);
+    if (this.exitBtn.hidden === canExit) { this.exitBtn.hidden = !canExit; this.ctxBar.hidden = !canExit; }
     if (html !== this.lastInfo) { this.info.innerHTML = html; this.lastInfo = html; }
 
     const m = this.mctx, w = this.mini.width, h = this.mini.height, sx = w / WORLD_W, sy = h / WORLD_H;
     m.drawImage(this.terrain, 0, 0, w, h);
     for (const u of units) {
+      if (!onMap(u)) continue;
       m.fillStyle = u.selected ? '#7dff6a' : '#e8e8a0';
       m.fillRect(u.x * sx - 1.5, u.y * sy - 1.5, 3, 3);
     }

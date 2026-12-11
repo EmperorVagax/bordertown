@@ -20,9 +20,12 @@ export interface MoverTemplate {
   r: number;            // collision radius (world px)
   speed: number;        // top speed (px/s)
   hp: number;
-  steer: 'heading' | 'direct'; // heading: limited turn rate, moves where it faces; direct: instant steering
-  turnRate: number;     // rad/s (steer 'heading' only)
-  accel: number;        // px/s^2 (steer 'heading' only)
+  steer: 'heading' | 'drive'; // heading: walks where it faces; drive: needs a driver, engine, momentum
+  turnRate: number;     // rad/s (at full speed for 'drive'; slower when barely rolling)
+  accel: number;        // px/s^2
+  brake: number;        // px/s^2 deceleration when slowing or stopping
+  seats: number;        // 0 for people; vehicles need at least one occupant (the driver) to move
+  startTime: number;    // s the engine takes to catch before it can drive (vehicles)
   stride: number;       // world px covered per footstep
   gait: number;         // 0..1 how much speed pulses with each step (0 = smooth)
   dust: boolean;        // kicks up dust when stepping
@@ -36,6 +39,9 @@ export const PERSON_DEFAULTS: Omit<MoverTemplate, 'name' | 'sprite'> = {
   steer: 'heading',
   turnRate: 3.2,
   accel: 190,
+  brake: 570,
+  seats: 0,
+  startTime: 0,
   stride: 15,
   gait: 0.32,
   dust: true,
@@ -53,9 +59,15 @@ export function personTemplate(
   return { ...PERSON_DEFAULTS, ...rest, sprite: { kind: 'person', palette: { ...DEFAULT_PALETTE, ...palette } } };
 }
 
+/**
+ * A vehicle: starts empty and only moves with someone in the driver's seat. The engine needs a
+ * moment to catch, it pulls away slowly, gathers speed, and brakes gently (it plans its braking
+ * ahead of corners and the destination).
+ */
 export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { name: string }): MoverTemplate {
   return {
-    r: 14, speed: 170, hp: 180, steer: 'direct', turnRate: 8, accel: 600, stride: 20, gait: 0, dust: false,
+    r: 14, speed: 170, hp: 180, steer: 'drive', turnRate: 2.8, accel: 75, brake: 120, seats: 4, startTime: 0.7,
+    stride: 20, gait: 0, dust: false,
     ...o, sprite: { kind: 'vehicle' },
   };
 }
