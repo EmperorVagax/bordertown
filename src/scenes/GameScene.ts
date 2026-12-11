@@ -250,7 +250,7 @@ export class GameScene extends Phaser.Scene {
 
   private stopCleanupPlacing(msg?: string) {
     this.controls.placing = null;
-    this.hud.setCleanup(this.cleanup.jobs.length ? 'out' : 'ready');
+    this.hud.setCleanup(this.cleanup.jobs.length >= this.cleanup.opts.maxJobs ? 'out' : 'ready');
     if (msg) this.hud.toast(msg, 1800);
   }
 
@@ -601,10 +601,12 @@ export class GameScene extends Phaser.Scene {
     const shots = updateCombat(this.combat, this.units, dt);
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
-    this.onCleanupEvents(updateCleanup(this.cleanup, this.units, this.blood, dt, { idle: this.idle }));
+    const wasOpen = this.barrier.open;
+    this.onCleanupEvents(updateCleanup(this.cleanup, this.units, this.blood, dt, { idle: this.idle, barrier: this.barrier }));
     dryBlood(this.blood, dt);
-    if (!this.controls.placing) this.hud.setCleanup(this.cleanup.jobs.length ? 'out' : 'ready');
+    if (!this.controls.placing) this.hud.setCleanup(this.cleanup.jobs.length >= this.cleanup.opts.maxJobs ? 'out' : 'ready');
     updateTraffic(this.traffic, this.units, this.barrier, dt);
+    if (this.barrier.open !== wasOpen) this.hud.setGate(!this.barrier.open); // raised or lowered for a car or the cleanup van
     updateUnits(this.units, dt);
     updateStaffGate(this.staffGate, this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);
@@ -669,8 +671,9 @@ export class GameScene extends Phaser.Scene {
       a.fillStyle(0x000000, 0.6).fillRect(u.x - 12, u.y - u.r - 12, 24, 4);
       a.fillStyle(0x7dff6a, 1).fillRect(u.x - 12, u.y - u.r - 12, 24 * u.hp / u.maxHp, 4);
     }
-    // seat pips under every vehicle: filled = someone inside (first one drives)
-    for (const u of this.units) if (isVehicle(u) && onMap(u) && u.role !== 'motorist') { // not on migrants' cars
+    // seat pips under the player's own vehicles (the jeeps): filled = someone inside (first one drives).
+    // The game's own vehicles (migrants' cars, the cleanup van) have none.
+    for (const u of this.units) if (isVehicle(u) && onMap(u) && TYPES[u.type].controllable) {
       const n = TYPES[u.type].seats, w = 4.5, gap = 2, x0 = u.x - (n * w + (n - 1) * gap) / 2, y = u.y + u.r + 14; // clear of the vehicle's edge
       a.fillStyle(0x000000, 0.55).fillRect(x0 - 1.5, y - 1.5, n * w + (n - 1) * gap + 3, w + 3);
       for (let i = 0; i < n; i++) {

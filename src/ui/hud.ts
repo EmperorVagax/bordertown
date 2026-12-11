@@ -91,8 +91,8 @@ export class Hud {
   }
 
   /**
-   * The cleanup button: `placing` (pressed look: the next tap on the map picks the spot), `out` (the crew
-   * is on a job) or `ready`.
+   * The cleanup button: `placing` (pressed look: the next tap on the map picks the spot), `out` (the crews
+   * are all out on jobs) or `ready`.
    */
   setCleanup(state: 'ready' | 'placing' | 'out') {
     const b = this.cleanupBtn;
@@ -101,7 +101,7 @@ export class Hud {
     b.classList.toggle('active', state === 'placing');
     b.classList.toggle('busy', state === 'out');
     b.setAttribute('aria-pressed', String(state === 'placing'));
-    b.lastChild!.textContent = state === 'placing' ? 'Cancel' : state === 'out' ? 'Crew out' : 'Cleanup';
+    b.lastChild!.textContent = state === 'placing' ? 'Cancel' : state === 'out' ? 'Crews out' : 'Cleanup';
   }
 
   /** The traveller info panel on the right (passport, then an items window under it); null hides it. */

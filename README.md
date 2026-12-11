@@ -226,19 +226,31 @@ info panel. The geometry (`src/ui/radial.ts`) is pure and tested.
 ## Cleanup crew
 `src/cleanup/` is a service the Warden calls in to clear away the dead and the blood. Press **Cleanup** in
 the bottom bar, then tap (or click) a spot on the map; on desktop a dashed ring follows the pointer and
-shows the area. A charcoal box van drives in from the west edge of town on the town road, with the same
-driving as every vehicle, and stops at the edge of the area. Two people in black get out and the rear
-doors swing open. Every body lying within **4 cells (128 px)** of the spot is dragged, one per worker, to
-the back of the van and loaded in; once all bodies are in, they sweep the blood away patch by patch with a
-push broom (each patch fades as it is swept). Then they climb back in, the doors shut and the van drives
-back off the west edge with the bodies. If there is nothing to clean when they get out, they look around
-(the idle look-around), get back in and leave. One crew is out at a time; the button reads **Crew out**
-until they are gone.
+shows what the crew sees from there at first. A charcoal box van drives in from the west edge of town and
+stops near the spot. Two people in black get out and the rear doors swing open.
 
-Tuning lives in `CLEANUP` (radius, parking distance, lift / load / sweep times). Blood is shared data
-(`src/combat/blood.ts`): combat adds it, the crew removes it, CombatLayer draws it. `updateCleanup`
-returns events (`arrived`, `loaded`, `swept`, `done`, `departed`) and `GameScene.onCleanupEvents` is the one
-place that reacts, so a price for the service can hook into the economy there later. No cost yet.
+- **Bodies** (the dead, lying on the ground) are dragged, one per worker, nearest first, to the nearest
+  loading point on the van: either side door (it slides open) or the back.
+- **Blood**: once every body is in, they sweep it away patch by patch with a push broom (each patch fades).
+- **Searching on**: they start with what lies within **4 cells** of the spot. Every body they pick up and
+  every patch they sweep lets them see 4 cells further from there, so they follow a trail of bodies and
+  blood until nothing is left in sight. They never go more than **14 cells** from the van.
+- **Nothing to clean**: they look around (the idle look-around), get back in and leave.
+- Then they climb back in and the van drives back off the west edge with the bodies.
+- Up to **two crews** can be out at once; two crews never go for the same body or the same blood. The
+  button reads **Crews out** while both are out.
+
+**Driving**: the van keeps to the paved road (off-road cells cost 3x in its pathfinding, and path smoothing
+never cuts a corner across the grass) and leaves it only for the last stretch. To reach the other side
+of the wall it uses the road gate, the only gap a vehicle fits through (the staff gate and footpath are
+one cell wide): it waits in the east lane (cars waiting for inspection use the west lane), raises the
+barrier if it is down, drives through, and lowers it again behind itself, both ways.
+
+Tuning lives in `CLEANUP` (sight, range, parking distance, lift / load / sweep times, crews at once).
+Blood is shared data (`src/combat/blood.ts`): combat adds it, the crew removes it, CombatLayer draws it.
+`updateCleanup` returns events (`arrived`, `loaded`, `swept`, `done`, `departed`) and
+`GameScene.onCleanupEvents` is the one place that reacts, so a price for the service can hook into the
+economy there later. No cost yet.
 
 ## Debug menu
 For testing, a small **DBG** tab on the left edge (or the ` key) opens a menu: add or take $100 (through
