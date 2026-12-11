@@ -40,7 +40,7 @@ deliberate walk, limited turn rate, acceleration, a stride whose speed pulses wi
 dust at the feet. Rangers are one use of it; civilians, smugglers or guards are a name, a palette and
 a few stat overrides away. `vehicleTemplate()` is the same idea for jeeps.
 
-Vehicles start empty and only move with someone inside (the first one in drives; a jeep seats 4).
+Vehicles start empty and only move with someone inside (the first one in drives; a jeep seats 2: driver and passenger).
 Riders are hidden and carried along; the seat pips under a vehicle show who is in. When ordered to
 move, the engine takes a moment to catch (black smoke puff from the exhaust), the jeep pulls away
 slowly and builds speed, can't turn on the spot, and brakes gently ahead of corners and its
