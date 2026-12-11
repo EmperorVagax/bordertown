@@ -10,7 +10,7 @@ import { TS, BOOTH_X, BOOTH_Y } from '../config';
 import { View } from '../input/view';
 import { Controls } from '../input/controls';
 import { Hud } from '../ui/hud';
-import { createCombat, orderAttack, cancelAttack, updateCombat, setReady, readyState, setStance, stanceOf } from '../combat/combat';
+import { createCombat, orderAttack, cancelAttack, updateCombat, setReady, readyState, setStance, stanceOf, setForce, forceOf, weaponDef } from '../combat/combat';
 import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
 import type { SoldierState } from '../ui/hud';
 import { weaponOf } from '../combat/weapons';
@@ -80,7 +80,8 @@ export class GameScene extends Phaser.Scene {
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
       (x, y, pad) => this.pickTraveller(x, y, pad) ?? (hitBarrier(this.barrier, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null),
       name => (name === 'barrier' ? this.toggleGate() : name === 'booth' ? this.toggleBooth() : this.inspectPerson(Number(name.split(':')[1]))),
-      () => this.toggleReady(), () => this.cycleStance());
+      () => this.toggleReady(), () => this.cycleStance(), () => this.toggleForce());
+    this.hud.onForce = () => this.toggleForce();
     this.hud.onStance = s => this.setStance(s);
     this.hud.onGate = () => this.toggleGate();
     this.hud.onPersonClose = () => { this.inspecting = null; };
@@ -231,17 +232,27 @@ export class GameScene extends Phaser.Scene {
     if (empty.length) this.hud.toast(`${TYPES[empty[0].type].name} needs a driver: select a ranger and tap the ${TYPES[empty[0].type].name.toLowerCase()} to get in.`);
   }
 
-  /** Rifle up / sling for the selected armed units (all go up unless every one is already up). */
+  /** Weapon out / put away for the selected armed units (all go up unless every one is already up). */
   private toggleReady() {
     const sel = this.units.filter(u => u.selected);
     const st = readyState(this.combat, sel);
-    if (st === 'none') { this.hud.toast('Select rangers on foot to raise or sling their rifles.'); return; }
+    if (st === 'none') { this.hud.toast('Select rangers or guards on foot to draw or put away their weapons.'); return; }
     setReady(this.combat, sel, st !== 'ready');
   }
 
   private setStance(s: StanceId) {
     const n = setStance(this.combat, this.units.filter(u => u.selected), s);
     if (n) this.hud.toast(`${STANCES[s].label}: ${STANCES[s].hint}`, 2600);
+  }
+
+  /** Lethal / non-lethal for the selected armed units (all go non-lethal unless every one already is). */
+  private toggleForce() {
+    const sel = this.units.filter(u => u.selected && onMap(u));
+    const cur = forceOf(this.combat, sel);
+    if (cur === null) { this.hud.toast('Select rangers or guards on foot to switch weapons.'); return; }
+    const next = cur === 'nonLethal' ? 'lethal' : 'nonLethal';
+    setForce(this.combat, sel, next);
+    this.hud.toast(next === 'nonLethal' ? 'Non-lethal: batons out. Hits fill the blue bar; when it is full they drop.' : 'Lethal: guns.', 2600);
   }
 
   /** T on desktop: step to the next stance in the list. */
@@ -256,13 +267,17 @@ export class GameScene extends Phaser.Scene {
   private soldierState(): SoldierState | null {
     const sel = this.units.filter(u => u.selected && onMap(u));
     const ready = readyState(this.combat, sel), stance = stanceOf(this.combat, sel);
-    return ready === 'none' || stance === null ? null : { ready: ready === 'ready', stance };
+    const force = forceOf(this.combat, sel);
+    if (ready === 'none' || stance === null || force === null) return null;
+    // the button names the weapon in hand when the whole selection holds the same kind
+    const names = new Set(sel.map(u => this.combat.arms.get(u.id)).filter(a => !!a).map(a => weaponDef(a!).name.split(' ').pop()!));
+    return { ready: ready === 'ready', stance, force, weaponName: names.size === 1 ? [...names][0] : 'Weapon' };
   }
 
   private attack(target: Unit) {
     const n = orderAttack(this.combat, this.units.filter(u => u.selected), target);
     if (n) this.combatLayer.markTarget(target);
-    else this.hud.toast('Only armed rangers on foot can attack.');
+    else this.hud.toast('Only armed rangers and guards on foot can attack.');
   }
 
   private board(v: Unit) {

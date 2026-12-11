@@ -6,6 +6,7 @@ export type Faction = 'warden' | 'town' | 'union';
 /** Unit types not listed belong to the town (civilians). */
 export const FACTION_OF: Partial<Record<UnitType, Faction>> = {
   ranger: 'warden',
+  guard: 'warden',
   jeep: 'warden',
   soldier: 'union',
 };

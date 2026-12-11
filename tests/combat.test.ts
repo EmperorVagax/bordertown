@@ -32,9 +32,10 @@ describe('weapons data', () => {
     for (const w of Object.values(WEAPONS)) {
       expect(w.range).toBeGreaterThan(0); expect(w.aimTime).toBeGreaterThan(0); expect(w.readyTime).toBeGreaterThan(0);
       expect(w.accuracy).toBeGreaterThanOrEqual(0); expect(w.accuracy).toBeLessThanOrEqual(1);
-      expect(w.damage).toBeGreaterThan(0); expect(w.coneAngle).toBeGreaterThan(0);
+      expect(w.damage + w.subdual).toBeGreaterThan(0);
+      if (w.kind === 'ranged') expect(w.coneAngle).toBeGreaterThan(0);
     }
-    for (const id of Object.values(LOADOUTS)) expect(WEAPONS[id!]).toBeDefined();
+    for (const l of Object.values(LOADOUTS)) { expect(WEAPONS[l!.lethal]).toBeDefined(); expect(WEAPONS[l!.nonLethal]).toBeDefined(); }
     expect(weaponOf('ranger')?.id).toBe('rifle');
     expect(weaponOf('citizen')).toBeNull();
     expect(WEAPONS.rifle.accuracy).toBe(0.6);
@@ -439,5 +440,120 @@ describe('line of fire: jeep hull, booth, barrier', () => {
       expect(blockerBetween(a, b)?.kind).toBe('barrier');
     } finally { COVER.barrier = false; unregisterCover('test-arm'); }
     expect(blockerBetween(a, b)).toBeNull();
+  });
+});
+
+import { setForce, forceOf, isDown, inReach } from '../src/combat/combat';
+import { applySubdual, newResistance, isSubdued, resistanceFraction } from '../src/combat/subdual';
+import { GUARD_SPAWNS, isControllable } from '../src/sim/units';
+
+describe('guards', () => {
+  it('two guards stand by the checkpoint on our side, under the player\'s command, on the Warden\'s side', () => {
+    const { units, combat } = setup();
+    const gs = units.filter(u => u.type === 'guard');
+    expect(gs.length).toBe(GUARD_SPAWNS.length);
+    for (const g of gs) {
+      expect(canStand(g.x, g.y, g.r)).toBe(true);
+      expect(g.y).toBeGreaterThan((WALL_Y0 + 2) * TS);
+      expect(isControllable(g)).toBe(true);
+      expect(factionOf('guard')).toBe('warden');
+      expect(combat.arms.get(g.id)!.weapon).toBe('pistol');
+    }
+  });
+
+  it('the pistol is weaker than the rifle; both carry the baton for non-lethal', () => {
+    const p = WEAPONS.pistol, r = WEAPONS.rifle;
+    expect(p.damage).toBeLessThan(r.damage); expect(p.range).toBeLessThan(r.range); expect(p.accuracy).toBeLessThan(r.accuracy);
+    expect(LOADOUTS.guard).toEqual({ lethal: 'pistol', nonLethal: 'baton' });
+    expect(LOADOUTS.ranger).toEqual({ lethal: 'rifle', nonLethal: 'baton' });
+    expect(WEAPONS.baton.kind).toBe('melee'); expect(WEAPONS.baton.damage).toBe(0); expect(WEAPONS.baton.subdual).toBeGreaterThan(0);
+  });
+
+  it('a guard with the pistol walks into its shorter range and shoots', () => {
+    const { units, combat, soldier } = setup();
+    const g = units.find(u => u.type === 'guard')!;
+    orderAttack(combat, [g], soldier);
+    let shot: ShotEvent | undefined;
+    for (let i = 0; i < 40 / DT && !shot; i++) { shot = updateCombat(combat, units, DT, always(0.1))[0]; updateUnits(units, DT); }
+    expect(shot?.weapon).toBe('pistol');
+    expect(Math.hypot(g.x - soldier.x, g.y - soldier.y)).toBeLessThanOrEqual(WEAPONS.pistol.range);
+    expect(soldier.hp).toBeLessThan(soldier.maxHp);
+  });
+});
+
+describe('subdual', () => {
+  it('fills up to the max and reports the knock-down once', () => {
+    const r = newResistance('soldier');
+    expect(r.max).toBe(100);
+    expect(applySubdual(r, 60)).toEqual({ dealt: 60, downed: false });
+    expect(resistanceFraction(r)).toBeCloseTo(0.6);
+    expect(applySubdual(r, 60)).toEqual({ dealt: 40, downed: true });
+    expect(isSubdued(r)).toBe(true);
+    expect(applySubdual(r, 10)).toEqual({ dealt: 0, downed: false });
+  });
+});
+
+describe('non-lethal force', () => {
+  it('the force toggle swaps rifle and baton (put away first, then drawn again)', () => {
+    const { units, combat, ranger } = setup();
+    const a = combat.arms.get(ranger.id)!;
+    setReady(combat, [ranger], true); run(units, combat, 1);
+    expect(a.raise).toBe(1);
+    expect(forceOf(combat, [ranger])).toBe('lethal');
+    expect(setForce(combat, [ranger], 'nonLethal')).toBe(1);
+    expect(a.weapon).toBe('baton'); expect(a.raise).toBe(0);
+    expect(forceOf(combat, [ranger])).toBe('nonLethal');
+    setForce(combat, [ranger], 'lethal');
+    expect(a.weapon).toBe('rifle');
+  });
+
+  it('with batons, a ranger walks right up, swings, fills the blue bar, and the target drops alive', () => {
+    const { units, combat, ranger, soldier } = setup();
+    setForce(combat, [ranger], 'nonLethal');
+    orderAttack(combat, [ranger], soldier);
+    const shots = run(units, combat, 60, lcg(11));
+    const swings = shots.filter(s => s.kind === 'melee');
+    expect(swings.length).toBe(shots.length);
+    expect(swings.some(s => !s.hit) || swings.every(s => s.hit)).toBe(true);
+    expect(isDown(combat, soldier)).toBe(true);
+    expect(soldier.down).toBe(true);
+    expect(isAlive(soldier)).toBe(true);
+    expect(soldier.hp).toBe(soldier.maxHp);                       // no wounds from a baton
+    expect(combat.resist.get(soldier.id)!.value).toBe(100);
+    expect(swings.filter(s => s.downed).length).toBe(1);
+    expect(inReach(ranger, soldier, WEAPONS.baton)).toBe(true);    // it walked over to him
+    expect(combat.arms.get(ranger.id)!.target).toBeNull();
+  });
+
+  it('someone knocked down lies still and can\'t be attacked any more, with either weapon', () => {
+    const { units, combat, ranger, soldier } = setup();
+    combat.resist.set(soldier.id, { value: 100, max: 100 }); soldier.down = true;
+    const x = soldier.x;
+    expect(orderAttack(combat, [ranger], soldier)).toBe(0);
+    setForce(combat, [ranger], 'nonLethal');
+    expect(orderAttack(combat, [ranger], soldier)).toBe(0);
+    soldier.path = [{ x: x + 50, y: soldier.y }];
+    run(units, combat, 1);
+    expect(soldier.x).toBe(x);
+  });
+
+  it('a lethal attack stops when the target goes down from someone else\'s baton', () => {
+    const { units, combat, soldier } = setup();
+    const [r1, r2] = units.filter(u => u.type === 'ranger');
+    setForce(combat, [r2], 'nonLethal');
+    soldier.hp = soldier.maxHp = 1e9;                             // the rifle can't finish him first
+    orderAttack(combat, [r1, r2], soldier);
+    run(units, combat, 90, lcg(4));
+    expect(isDown(combat, soldier)).toBe(true);
+    expect(combat.arms.get(r1.id)!.target).toBeNull();
+  });
+
+  it('aggressive with batons goes after an enemy in sight', () => {
+    const { units, combat, ranger, soldier } = setup();
+    at(soldier, 24, 20); at(ranger, 24, 23);
+    setForce(combat, [ranger], 'nonLethal'); setStance(combat, [ranger], 'aggressive');
+    const shots = run(units, combat, 8, always(0.1));
+    expect(shots.length).toBeGreaterThan(0);
+    expect(shots[0].kind).toBe('melee');
   });
 });

@@ -14,7 +14,7 @@ interface Touch { x: number; y: number; sx: number; sy: number }
  *   select mode: tap unit = toggle; one-finger drag = box (adds); ground taps do nothing
  *   two fingers: pinch zoom + pan (any mode)
  * Mouse (secondary): left click/drag = select/box, right click = move (on a vehicle: get in, on an enemy: attack),
- *   E = get out, R = weapon out / slung, T = next stance, wheel = zoom, middle-drag / WASD / arrows = pan.
+ *   E = get out, R = weapon out / slung, T = next stance, F = lethal / non-lethal, wheel = zoom, middle-drag / WASD / arrows = pan.
  */
 export class Controls {
   box: Box | null = null;
@@ -37,7 +37,7 @@ export class Controls {
     /** A tappable fixture (barrier, booth) under world point (x, y) within `pad` px, or null. */
     private pickFixture: (x: number, y: number, pad: number) => string | null = () => null,
     private onFixture: (name: string) => void = () => {},
-    private onReady: () => void = () => {}, private onCycleStance: () => void = () => {},
+    private onReady: () => void = () => {}, private onCycleStance: () => void = () => {}, private onForce: () => void = () => {},
   ) {
     this.dpr = dpr;
     const input = scene.input;
@@ -59,6 +59,7 @@ export class Controls {
       if (k === 'e') this.onExit();
       if (k === 'r') this.onReady();
       if (k === 't') this.onCycleStance();
+      if (k === 'f') this.onForce();
       if (k === 'g') this.onFixture('barrier');
       if (k === 'b') this.onFixture('booth');
       this.keys.add(k);

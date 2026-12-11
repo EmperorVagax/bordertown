@@ -32,6 +32,7 @@ Game logic (`src/sim`, `src/world`) has no Phaser dependency and is unit-tested.
 | Attack | select rangers, tap an enemy | select rangers, right-click an enemy |
 | Weapon out / slung | soldier toolbar: **Weapon** button | button / R |
 | Stance | soldier toolbar: **Defensive** / **Aggressive** | buttons / T cycles |
+| Lethal / non-lethal | soldier toolbar: **Force** button | button / F |
 | Pan | one-finger drag | WASD / arrows / middle-drag |
 | Zoom | pinch | wheel |
 | Other | All / Clear / Stop buttons, minimap | Ctrl+A, Esc, X (stop), minimap |
@@ -73,16 +74,25 @@ Shots need a clear line of fire: trees, rocks, buildings and vehicles block it, 
 does not. A ranger whose target is hidden walks to the nearest spot in range with a clear shot (if a
 vehicle just drives past, he waits a moment first).
 
-Selecting rangers shows the **soldier toolbar**:
-- **Weapon**: out (raised while walking, 70% speed, ready to aim at once) or slung on the back.
+**Guards**: two stand by the checkpoint on our side of the wall. They are under your command like
+rangers, carry a pistol (shorter range, less damage and accuracy than the rifle) and a baton.
+
+**Non-lethal force**: rangers and guards can switch to their baton (rangers use the same baton for
+now). They walk right up, wind up and swing (75% to hit). A hit fills the target's **blue resistance
+bar**; when it is full the target drops, knocked down but alive, and nobody can attack them any more.
+
+Selecting rangers or guards shows the **soldier toolbar**:
+- **Weapon**: out (raised while walking, a little slower, ready at once) or stowed.
+- **Force**: lethal (gun) or non-lethal (baton).
 - **Stance**: *Defensive* (default) only fires when ordered, or back at someone shooting at him
   (the return-fire hook is in place; nothing shoots at rangers yet). *Aggressive* opens fire by
   itself on any enemy in range and in view while it has no orders; it does not chase.
 
 Built to be extended, each piece in its own file under `src/combat/`:
 - `weapons.ts` weapon data (`range`, `readyTime`, `aimTime`, `cooldown`, `accuracy`, `damage`,
-  `damageSpread`, `readyWalkSpeed`, `coneAngle`, look) and `LOADOUTS` (which unit type carries what). A new weapon is
-  one entry.
+  `damageSpread`, `readyWalkSpeed`, `coneAngle`, look) and `LOADOUTS` (each type's lethal and non-lethal weapon). Ranged or
+  melee, health damage and/or subdual, carried and drawn poses. A new weapon is one entry.
+- `subdual.ts` the resistance bar and knock-downs (non-lethal), next to health.
 - `health.ts` damage and death on anything with `hp` / `maxHp`: the place for armour or bleeding.
 - `factions.ts` who is hostile to whom (attack orders only work on enemies).
 - `stances.ts` stance definitions (`pickTarget`, `retaliate`); the toolbar builds its buttons from

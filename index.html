@@ -51,6 +51,9 @@
   #soldier-tools .cap{font:600 10px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.7);padding-left:2px}
   #soldier-tools .cap .key{opacity:.55}
   #soldier-tools .row{display:flex;gap:6px}
+  #soldier-tools button{white-space:nowrap}
+  @media (max-width:480px){ #soldier-tools{gap:6px} #soldier-tools .col.sep{padding-left:6px} #soldier-tools button{padding:4px 7px;font-size:12px;min-width:48px} }
+  #btn-force.nonlethal{background:#4aa3ff;color:#06203a;border-color:#fff}
   /* traveller info panel: right side, under the funds counter, clear of the minimap */
   #person-col{position:fixed;right:calc(10px + var(--sar));top:calc(58px + var(--sat));width:min(270px,62vw);
     max-height:calc(100% - 208px - var(--sat) - var(--sab));display:flex;flex-direction:column;gap:8px;overflow:auto}
@@ -97,6 +100,8 @@
   <div id="soldier-tools" hidden>
     <div class="col"><div class="cap">Weapon <span class="key">R</span></div>
       <div class="row"><button id="btn-ready" title="Weapon out or slung on the back (R)"><span class="ic">⤓</span>Slung</button></div></div>
+    <div class="col sep"><div class="cap">Force <span class="key">F</span></div>
+      <div class="row"><button id="btn-force" title="Lethal (gun) or non-lethal (baton) (F)"><span class="ic">✛</span>Lethal</button></div></div>
     <div class="col sep"><div class="cap">Stance <span class="key">T</span></div>
       <div class="row" id="stance-btns"></div></div>
   </div>

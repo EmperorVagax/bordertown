@@ -12,7 +12,8 @@ export const FX = {
   tracer: { color: 0xffe9a8, life: 0.12, width: 1.4 },
   muzzleFlash: { color: 0xfff1b0, life: 0.07, r: 3.5 },
   impactDust: { color: 0xcdbb92, count: 6, life: 0.5 },
-  hitFlash: 0.16,          // s the target's sprite blinks red on a hit
+  hitFlash: 0.16,
+  subdual: { color: 0x4aa3ff, text: '#7cc0ff', flash: 0x6aa8ff, swingArc: 0xe8eef8 }, // non-lethal: blue bar, blue numbers          // s the target's sprite blinks red on a hit
   floatText: { life: 0.9, rise: 16 },
   deadBarFade: [1.2, 0.5] as [number, number], // s a dead unit's health bar stays, then s to fade out
   maxDecals: 600,          // oldest blood blobs are dropped past this

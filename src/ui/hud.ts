@@ -3,10 +3,11 @@ import type { Unit } from '../sim/units';
 import { TYPES, isVehicle, isControllable, onMap } from '../sim/units';
 import type { View } from '../input/view';
 import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
+import type { ForceMode } from '../combat/weapons';
 import { formatMoney } from '../economy/economy';
 
 /** What the soldier toolbar shows for the current selection; null when no armed unit on foot is selected. */
-export interface SoldierState { ready: boolean; stance: StanceId | 'mixed' }
+export interface SoldierState { ready: boolean; stance: StanceId | 'mixed'; force: ForceMode | 'mixed'; weaponName: string }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -15,6 +16,7 @@ export class Hud {
   selectMode = false;
   onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {}; onGate = () => {}; onReady = () => {};
   onStance = (_s: StanceId) => {};
+  onForce = () => {};
   onMinimap = (_wx: number, _wy: number) => {};
   onPersonClose = () => {};
   private person = $('person-col');
@@ -28,6 +30,7 @@ export class Hud {
   private modeBtn = $<HTMLButtonElement>('btn-mode');
   private exitBtn = $<HTMLButtonElement>('btn-exit');
   private readyBtn = $<HTMLButtonElement>('btn-ready');
+  private forceBtn = $<HTMLButtonElement>('btn-force');
   private soldierGroup = $('soldier-tools');
   private stanceBtns = new Map<StanceId, HTMLButtonElement>();
   private gateBtn = $<HTMLButtonElement>('btn-gate');
@@ -46,6 +49,7 @@ export class Hud {
     this.exitBtn.addEventListener('click', () => this.onExit());
     $('person-close').addEventListener('click', () => this.onPersonClose());
     this.readyBtn.addEventListener('click', () => this.onReady());
+    this.forceBtn.addEventListener('click', () => this.onForce());
     // one button per stance, built from the stance list so new stances appear by themselves
     const group = $('stance-btns');
     for (const id of STANCE_IDS) {
@@ -137,12 +141,19 @@ export class Hud {
     if (this.soldierGroup.hidden === armed) this.soldierGroup.hidden = !armed;
     if (this.ctxBar.hidden === (canExit || armed)) this.ctxBar.hidden = !(canExit || armed);
     if (soldier) {
-      const state = soldier.ready ? 'ready' : 'slung';
+      const state = `${soldier.ready ? 'ready' : 'slung'}|${soldier.weaponName}`;
       if (this.readyBtn.dataset.state !== state) {
         this.readyBtn.dataset.state = state;
-        this.readyBtn.innerHTML = soldier.ready ? '<span class="ic">⤒</span>Rifle up' : '<span class="ic">⤓</span>Slung';
+        this.readyBtn.innerHTML = soldier.ready ? `<span class="ic">⤒</span>${soldier.weaponName} out` : '<span class="ic">⤓</span>Stowed';
         this.readyBtn.classList.toggle('active', soldier.ready);
         this.readyBtn.setAttribute('aria-pressed', String(soldier.ready));
+      }
+      if (this.forceBtn.dataset.state !== soldier.force) {
+        this.forceBtn.dataset.state = soldier.force;
+        const non = soldier.force === 'nonLethal';
+        this.forceBtn.innerHTML = non ? '<span class="ic">◍</span>Non-lethal' : soldier.force === 'mixed' ? '<span class="ic">✛</span>Mixed' : '<span class="ic">✛</span>Lethal';
+        this.forceBtn.classList.toggle('nonlethal', non);
+        this.forceBtn.setAttribute('aria-pressed', String(non));
       }
       for (const [id, b] of this.stanceBtns) {
         const on = soldier.stance === id;
