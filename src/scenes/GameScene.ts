@@ -20,6 +20,7 @@ import { CombatLayer } from './CombatLayer';
 import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact, formatMoney } from '../economy/economy';
 import { travellerAdmitted, carAdmitted } from '../economy/income';
+import { Music } from '../audio/music';
 import { DebugMenu } from '../debug/debugMenu';
 import { createPrison, cellDoorLine, cellAt, cellOf, cellRect, inPrison } from '../prison/prison';
 import { buildCell, buildBlocked, CELL_COST } from '../prison/build';
@@ -85,9 +86,16 @@ export class GameScene extends Phaser.Scene {
   private cleanupLayer!: CleanupLayer;
   private coarse = false;         // a touch screen (no mouse pointer to preview with)
 
+  music!: Music;                  // looping background track (pause()/resume() for menus)
+
   constructor() { super('game'); }
 
+  preload() { Music.load(this); }
+
   create() {
+    this.music = new Music(this);
+    this.music.start();           // plays once the browser unlocks audio (first tap or key)
+    this.input.keyboard?.on('keydown-M', () => this.music.toggleMute());
     const terrain = renderTerrain(TERRAIN_SCALE);
     this.textures.addCanvas('terrain', terrain);
     for (const [key, t] of Object.entries(TYPES))
