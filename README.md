@@ -142,3 +142,17 @@ npm test           # unit tests (pathfinding, unit movement, combat)
 - `src/input/` camera (`view.ts`) and touch/mouse controls
 - `src/ui/hud.ts` DOM overlay (buttons, selection info, minimap)
 - `prototype/` the original single-file prototype
+
+## Economy
+`src/economy/` holds the town's money. Every change to the funds goes through
+`transact(economy, amount, reason, { at })`: it records the transaction (reason, balance, game time,
+world spot) in a capped ledger and tells every listener (`onTransaction`). The funds counter in the
+top-right corner and the floating money numbers both listen there, so new income or costs only need
+a new `Reason` and a call to `transact`.
+
+- **Income:** each traveller who passes inspection pays a **$2** entry fee (`PRICES` in `income.ts`).
+  The scene's single `travellerAdmitted` hook does this when the checkpoint clears someone.
+- **Feedback:** a green **+$2** rises over the inspector, swaying gently as it fades (losses show a red
+  **-$X** at their spot). The counter flashes green on income and briefly red on a loss.
+- Funds start at $0 and may go negative; spending should check `canAfford` first.
+  Spending and upkeep are not built yet.

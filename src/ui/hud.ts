@@ -4,6 +4,7 @@ import { TYPES, isVehicle, isControllable, onMap } from '../sim/units';
 import type { View } from '../input/view';
 import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
 import type { ForceMode } from '../combat/weapons';
+import { formatMoney } from '../economy/economy';
 
 /** What the soldier toolbar shows for the current selection; null when no armed unit on foot is selected. */
 export interface SoldierState { ready: boolean; stance: StanceId | 'mixed'; force: ForceMode | 'mixed'; weaponName: string }
@@ -35,6 +36,8 @@ export class Hud {
   private toastEl = $('toast');
   private toastTimer = 0;
   private lastInfo = '';
+  private fundsEl = $('funds');
+  private fundsVal = $('funds-val');
 
   constructor(private terrain: HTMLCanvasElement) {
     this.modeBtn.addEventListener('click', () => this.setSelectMode(!this.selectMode));
@@ -86,6 +89,20 @@ export class Hud {
   showPerson(html: string | null) {
     if (this.person.hidden !== (html === null)) this.person.hidden = html === null;
     if (html !== null && html !== this.lastPerson) { this.personBody.innerHTML = html; this.lastPerson = html; }
+  }
+
+  /**
+   * Show the current funds. `delta` > 0 flashes the counter green for a moment, < 0 flashes it red
+   * (shorter); 0 just sets the number.
+   */
+  setFunds(funds: number, delta = 0) {
+    this.fundsVal.textContent = formatMoney(funds);
+    this.fundsEl.classList.toggle('debt', funds < 0);
+    if (!delta) return;
+    const el = this.fundsEl;
+    el.classList.remove('gain', 'loss');
+    void el.offsetWidth; // restart the flash animation if one is already running
+    el.classList.add(delta > 0 ? 'gain' : 'loss');
   }
 
   toast(msg: string, ms = 3200) {

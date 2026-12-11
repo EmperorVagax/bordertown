@@ -16,6 +16,9 @@ import type { SoldierState } from '../ui/hud';
 import { weaponOf } from '../combat/weapons';
 import { CombatLayer } from './CombatLayer';
 import { registerCover } from '../combat/lineOfFire';
+import { createEconomy, onTransaction, tickEconomy, transact } from '../economy/economy';
+import { travellerAdmitted } from '../economy/income';
+import { MoneyLayer } from './MoneyLayer';
 
 export const DPR = Math.min(window.devicePixelRatio || 1, 2);
 const TERRAIN_SCALE = 1.5;
@@ -45,6 +48,8 @@ export class GameScene extends Phaser.Scene {
   private clearedFx: { x: number; y: number; t: number; ok: boolean }[] = []; // green tick (let through) or red cross (denied)
   combat = createCombat(this.units);
   private combatLayer!: CombatLayer;
+  economy = createEconomy();
+  private moneyLayer!: MoneyLayer;
 
   constructor() { super('game'); }
 
@@ -81,6 +86,9 @@ export class GameScene extends Phaser.Scene {
     this.hud.onGate = () => this.toggleGate();
     this.hud.onPersonClose = () => { this.inspecting = null; };
     this.hud.setGate(!this.barrier.open);
+    this.hud.setFunds(this.economy.funds);
+    onTransaction(this.economy, tx => this.hud.setFunds(tx.balance, tx.amount));
+    this.moneyLayer = new MoneyLayer(this, this.economy);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id));
     // the barrier arm is cover only while it lies across the road (COVER.barrier decides if it stops bullets)
     registerCover('barrier', () => this.barrier.k > 0.5 ? [] :
@@ -94,7 +102,7 @@ export class GameScene extends Phaser.Scene {
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, combat: this.combat, view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, combat: this.combat, economy: this.economy, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
   }
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
@@ -204,6 +212,17 @@ export class GameScene extends Phaser.Scene {
         a.lineBetween(x - 5, y - 5, x + 5, y + 5); a.lineBetween(x + 5, y - 5, x - 5, y + 5);
       }
     }
+  }
+
+  /**
+   * A traveller passed inspection and is let into town: the one place that reacts to it
+   * (green tick over them, entry fee paid with a "+$2" over the inspector).
+   */
+  private travellerAdmitted(id: number) {
+    const u = this.units.find(x => x.id === id);
+    if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: true });
+    const insp = this.units.find(x => x.id === this.checkpoint.inspectorId);
+    travellerAdmitted(this.economy, insp ? { x: insp.x, y: insp.y - insp.r - 6 } : u ? { x: u.x, y: u.y - u.r - 6 } : null);
   }
 
   private command(wx: number, wy: number) {
@@ -344,10 +363,12 @@ export class GameScene extends Phaser.Scene {
     const dt = Math.min(0.05, delta / 1000);
     this.controls.update(dt);
     updateBarrier(this.barrier, this.units, dt);
+    tickEconomy(this.economy, dt);
     for (const r of updateCheckpoint(this.checkpoint, this.units, dt)) {
+      if (r.admit) { this.travellerAdmitted(r.id); continue; }
       const u = this.units.find(x => x.id === r.id);
-      if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: r.admit });
-      if (!r.admit) this.hud.toast(`Entry denied: ${travellerById(this.checkpoint, r.id)!.identity.passport.name}. ${r.reasons.join('. ')}.`);
+      if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false });
+      this.hud.toast(`Entry denied: ${travellerById(this.checkpoint, r.id)!.identity.passport.name}. ${r.reasons.join('. ')}.`);
     }
     const shots = updateCombat(this.combat, this.units, dt);
     updateUnits(this.units, dt);
@@ -391,6 +412,7 @@ export class GameScene extends Phaser.Scene {
 
     this.combatLayer.onShots(shots, this.units);
     this.combatLayer.update(this.units, dt, css);
+    this.moneyLayer.update(dt);
 
     const a = this.above; a.clear();
     this.drawSmoke(a, dt);
