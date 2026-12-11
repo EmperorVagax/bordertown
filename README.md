@@ -1,7 +1,22 @@
 # Bordertown
 
-Browser-based top-down RTS: you are the chief of a border town, commanding rangers and vehicles
+Browser-based top-down RTS: you are the Warden of a border town, commanding rangers and vehicles
 while handling both the town and people trying to cross the border. **Mobile first, desktop second.**
+
+## Backstory
+For forty years the Republic of Aldmere and the Korvan Union have shared a border and nothing else.
+Aldmere is loud, quarrelsome and free; the Union is a one-party state that calls its order "the
+Common Path" and treats every crossing as a defection or an infiltration. Treaties have been signed
+and torn up, embassies closed, and the old rail bridge between the two has been rubble since the
+last war scare.
+
+Halvik sits on the Aldmeri side of that line: a dusty market town, one paved road, and the only
+official checkpoint for two hundred kilometres. Traders, refugees, smugglers and spies all funnel
+through it, and both capitals watch it closely. One incident here could start the next war.
+
+You are the **Warden of Halvik**. The town, the checkpoint and its company of border rangers answer
+to you, and the Ministry has given you a single standing order: hold the border, by any means
+necessary. How you use that authority, and what it costs the people on both sides, is up to you.
 
 ## Stack
 TypeScript, Phaser 3.90, Vite. Rendered at device-pixel resolution for crisp phone screens.
