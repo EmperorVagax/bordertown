@@ -174,12 +174,12 @@ describe('vehicle driving', () => {
 describe('vehicle turning', () => {
   it('swings round a right angle briskly once rolling', () => {
     const { units, j } = crewedJeep();                 // parked facing north on the east-west road
-    const west = Math.PI;
-    orderMove([j], cellCenter(10), cellCenter(24));
+    const east = 0; // east, along its own (south) lane: a clean right angle (westbound it would first change lanes)
+    orderMove([j], cellCenter(56), cellCenter(24));
     let t = 0;
     while (j.engine !== 'running') { updateUnits(units, DT); t += DT; }
     let turnT = 0;
-    while (Math.abs(Math.atan2(Math.sin(j.heading - west), Math.cos(j.heading - west))) > 0.1 && turnT < 5) { updateUnits(units, DT); turnT += DT; }
+    while (Math.abs(Math.atan2(Math.sin(j.heading - east), Math.cos(j.heading - east))) > 0.1 && turnT < 5) { updateUnits(units, DT); turnT += DT; }
     expect(turnT).toBeLessThan(0.75); // was ~0.9 s before the faster steering
   });
 });

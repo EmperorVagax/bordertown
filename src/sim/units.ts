@@ -39,6 +39,8 @@ export interface Unit {
   pose?: 'sit' | 'lie';    // drawn sitting (a little lower) or lying down, e.g. a prisoner on their bunk
   face?: number;           // heading to turn to once it arrives (set by a facing drag); cleared when reached
   faction?: Faction;       // overrides the type's side (e.g. a traveller who makes a run for it)
+  waitingFor?: number | null; // vehicles: id of the car or person ahead it has stopped for
+  waitT?: number;          // vehicles: s it has waited for that one
 }
 
 /** A fresh unit of `type` standing at world position (x, y). Citizens get a stroll plan of their own. */
@@ -248,7 +250,47 @@ function rollForward(u: Unit, dt: number) {
  * Driving (vehicles): needs a driver and a running engine, turns only as fast as it is rolling allows,
  * pulls away gently and builds speed, and brakes ahead of corners and the destination.
  */
-function drive(u: Unit, dt: number) {
+/**
+ * Gap (px) a vehicle keeps to a person ahead of it, and to a vehicle ahead (room for the customs guard to
+ * walk round a car being searched); s before it stops minding an empty parked vehicle.
+ */
+export const YIELD = { gap: 6, carGap: 30, giveUp: 8 };
+
+/** How far a unit reaches out from its centre along a heading (a vehicle is longer than it is wide). */
+const reachAlong = (u: Unit) => (isVehicle(u) ? u.r * 1.6 : u.r);
+
+/**
+ * What a moving vehicle has to stop for: the nearest car or person (alive, on the map) in the lane
+ * ahead of it, within its braking distance and a bit. Returns the speed it may go at most to stop
+ * short of that one, and who it is. Two vehicles that each have the other ahead (meeting at a corner):
+ * the one with the lower id goes first. An empty vehicle parked in the way that it has waited behind
+ * for YIELD.giveUp s it no longer minds (it squeezes past as before); people and crewed vehicles it
+ * always waits for (most people dodge anyway, see dodgeVehicles; the player's own under orders don't).
+ */
+export function yieldLimit(u: Unit, units: Unit[]): { limit: number; who: Unit | null } {
+  const t = TYPES[u.type], c = Math.cos(u.heading), s = Math.sin(u.heading);
+  const front = reachAlong(u);
+  const look = (u.speedNow * u.speedNow) / (2 * t.brake) + 28;
+  let limit = Infinity, who: Unit | null = null;
+  for (const o of units) {
+    if (o === u || !onMap(o) || o.hp <= 0 || o.scripted) continue;
+    if (u.waitingFor === o.id && (u.waitT ?? 0) > YIELD.giveUp && isVehicle(o) && !o.crew.length) continue; // parked and empty
+    const dx = o.x - u.x, dy = o.y - u.y, fwd = dx * c + dy * s, side = -dx * s + dy * c;
+    const back = reachAlong(o);
+    if (fwd <= 0 || fwd - back > front + look) continue;
+    if (Math.abs(side) > u.r * 0.9 + (isVehicle(o) ? o.r * 1.2 : o.r)) continue;
+    if (isVehicle(o) && o.path.length && u.id < o.id) { // meeting: does it have me ahead too? then I go first
+      const oc = Math.cos(o.heading), os = Math.sin(o.heading), of = -dx * oc - dy * os, osd = dx * os - dy * oc;
+      if (of > 0 && Math.abs(osd) <= o.r * 0.9 + u.r * 1.2) continue;
+    }
+    const gap = Math.max(0, fwd - front - back - (isVehicle(o) ? YIELD.carGap : YIELD.gap));
+    const lim = Math.sqrt(2 * t.brake * 0.8 * gap);
+    if (lim < limit) { limit = lim; who = o; }
+  }
+  return { limit, who };
+}
+
+function drive(u: Unit, dt: number, units: Unit[] = []) {
   const t = TYPES[u.type];
   if (!u.crew.length) { u.path = []; u.engine = 'off'; }
   if (u.engine === 'starting') {
@@ -279,13 +321,20 @@ function drive(u: Unit, dt: number) {
   // crawl (never fully zero) so it can always creep round a tight turn or onto its final spot
   let crawl = facing > 0.3 ? 14 : 6;
   if (isLast) crawl = Math.min(crawl, 2 + d * 1.5); // ease onto the final spot
-  const target = Math.max(Math.min(t.speed * facing * facing, brakingLimit(u)), crawl);
+  let target = Math.max(Math.min(t.speed * facing * facing, brakingLimit(u)), crawl);
+  // something in the lane ahead: slow down to stop short of it, and wait
+  const y = yieldLimit(u, units);
+  if (y.who && y.who.id === u.waitingFor) u.waitT = (u.waitT ?? 0) + (y.limit < 2 ? dt : 0);
+  else { u.waitingFor = y.who?.id ?? null; u.waitT = 0; }
+  const waiting = y.limit < target;
+  if (waiting) target = y.limit < 2 ? 0 : y.limit;
   if (u.speedNow < target) {
     // pulls away gently, then gets into its stride
     const pull = 0.4 + 0.6 * Math.min(1, u.speedNow / 60);
     u.speedNow = Math.min(target, u.speedNow + t.accel * pull * dt);
   } else u.speedNow = Math.max(target, u.speedNow - t.brake * dt);
   const { moved, step } = rollForward(u, dt);
+  if (waiting) { u.stuck = 0; u.noProg = 0; return; }   // held up, not stuck: the watchdogs wait too
   if (u.speedNow > 5) u.stuck = moved < step * 0.2 ? u.stuck + dt : 0;
   if (u.stuck > 1.5) { u.path = []; u.stuck = 0; return; }
   if (d < u.bestD - 1) { u.bestD = d; u.noProg = 0; } else u.noProg += dt;
@@ -360,7 +409,7 @@ export function updateUnits(units: Unit[], dt: number): void {
     if (u.scripted) { u.path = []; continue; }        // moved by its script (the prison walk)
     if (u.hp <= 0 || u.down) { u.path = []; u.speedNow = 0; u.wander = null; continue; } // the dead and the knocked-down stay where they fell
     if (isVehicle(u)) {
-      drive(u, dt);
+      drive(u, dt, units);
       if (u.unload && u.speedNow < 1) unloadNow(u, byId);
       continue;
     }
@@ -447,7 +496,7 @@ export function replanVehicles(units: Unit[]): void {
   for (const v of units) {
     if (!isVehicle(v) || !onMap(v) || !v.path.length) continue;
     const goal = v.path[v.path.length - 1];
-    v.path = findPath(v.x, v.y, v.r, goal.x, goal.y, 'vehicle', !!TYPES[v.type].roads) ?? [];
+    v.path = findPath(v.x, v.y, v.r, goal.x, goal.y, 'vehicle') ?? [];
     v.stuck = 0; v.bestD = Infinity; v.noProg = 0;
   }
 }

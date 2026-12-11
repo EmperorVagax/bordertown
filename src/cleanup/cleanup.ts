@@ -20,7 +20,8 @@
  * Driving: the van keeps to the paved road (road cells are cheaper in its pathfinding) and leaves it
  * only for the last stretch. To reach the other side of the border wall it takes the road gate, the
  * only gap a vehicle fits through (the staff gate and the footpath gap are one cell wide, for people):
- * it drives up to the gate in the east lane (the cars waiting for inspection use the west lane), and
+ * it drives up to the gate in its own lane (right-hand traffic: north in the east lane, back south in
+ * the west lane behind any cars waiting there; it stops for cars and people in its way), and
  * if the barrier is down it raises it, waits for it to go up, drives through and lowers it again
  * behind itself (the game's automatic boom comes down by itself). If the player has shut the sliding
  * gate on the town side of the barrier, the staff open it for their van and shut it again behind it.
@@ -30,7 +31,7 @@
  * from outside without this file knowing about money.
  * Pure logic, no Phaser. Call `updateCleanup` before `updateUnits` each frame.
  */
-import { TS, WALL_Y0, WALL_Y1, GATE_X1, SLIDE_Y } from '../config';
+import { TS, WALL_Y0, WALL_Y1, GATE_X0, GATE_X1, SLIDE_Y } from '../config';
 import { toggleBarrier, type Barrier } from '../sim/barrier';
 import { toggleRoadGate, type RoadGate } from '../sim/roadGate';
 import { cellCenter } from '../world/map';
@@ -63,9 +64,9 @@ export const CLEANUP = {
 export const VAN_SPAWN: Pt = { x: cellCenter(0), y: cellCenter(24) };
 
 /** Where the van waits for the road gate, either side of the wall: in the east lane, three rows out. */
-export const GATE_LANE_X = GATE_X1 * TS;
-export const GATE_SOUTH: Pt = { x: GATE_LANE_X, y: cellCenter(SLIDE_Y + 2) }; // south of the sliding gate too
-export const GATE_NORTH: Pt = { x: GATE_LANE_X, y: cellCenter(WALL_Y0 - 5) };
+// in its own lane (right-hand traffic): north in the east lane, back south in the west lane, behind any cars waiting there
+export const GATE_SOUTH: Pt = { x: GATE_X1 * TS, y: cellCenter(SLIDE_Y + 2) }; // south of the sliding gate too
+export const GATE_NORTH: Pt = { x: (GATE_X0 + 1) * TS, y: cellCenter(WALL_Y0 - 5) };
 /** North of the border wall (the other country's side). */
 export const northOfWall = (p: Pt) => p.y < WALL_Y0 * TS;
 
@@ -163,10 +164,11 @@ export function dockSpot(van: Unit, dock: Dock): Pt | null {
 /** The point behind the van's rear doors. */
 export const rearSpot = (van: Unit): Pt => dockSpot(van, 'rear') ?? vanPt(van, -(VAN.length / 2 + 10), 0);
 
-/** The loading point nearest to `from` (a body): either side door or the back. */
-export function nearestDock(van: Unit, from: Pt): { dock: Dock; at: Pt } {
+/** The loading point nearest to `from` (a body): either side door or the back; `busy` doors are skipped if any other is free. */
+export function nearestDock(van: Unit, from: Pt, busy: Dock[] = []): { dock: Dock; at: Pt } {
   let best: { dock: Dock; at: Pt } | null = null, bd = Infinity;
-  for (const dock of DOCKS) {
+  const free = DOCKS.filter(d => !busy.includes(d) && dockSpot(van, d));
+  for (const dock of free.length ? free : DOCKS) {
     const at = dockSpot(van, dock);
     if (!at) continue;
     const d = Math.hypot(at.x - from.x, at.y - from.y);
@@ -404,7 +406,7 @@ function work(job: CrewJob, w: Worker, u: Unit, van: Unit, byId: Map<number, Uni
       face(u, Math.atan2(body.y - u.y, body.x - u.x), dt);
       if (w.t >= o.liftTime) {
         sawFrom(job, body);                            // from here they may spot the next one
-        const d = nearestDock(van, body);
+        const d = nearestDock(van, body, job.workers.filter(x => x !== w && x.dock).map(x => x.dock!)); // one worker per door
         body.scripted = true; w.task = 'carry'; w.t = 0; w.dock = d.dock; w.goal = d.at;
       }
       return null;
@@ -414,7 +416,7 @@ function work(job: CrewJob, w: Worker, u: Unit, van: Unit, byId: Map<number, Uni
       w.goal = dockSpot(van, w.dock ?? 'rear') ?? rearSpot(van);
       walkTo(u, w.nav, w.goal, dt);
       drag(body, u);
-      if (standing(u, w.goal)) { w.task = 'load'; w.t = 0; }
+      if (standing(u, w.goal) || (Math.hypot(u.x - w.goal.x, u.y - w.goal.y) < 8 && w.t > 1)) { w.task = 'load'; w.t = 0; u.path = []; }
       return null;
     }
     // load: turn to the door, heave it in

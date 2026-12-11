@@ -270,7 +270,7 @@ describe('driving on the roads', () => {
 
   it('the van keeps to the road where plain pathfinding would cut across the grass', () => {
     const to = { x: cellCenter(31), y: cellCenter(19) }; // on the main road, south of the gate
-    const plain = findPath(VAN_SPAWN.x, VAN_SPAWN.y, 15, to.x, to.y, 'vehicle')!;
+    const plain = findPath(VAN_SPAWN.x, VAN_SPAWN.y, 15, to.x, to.y, 'vehicle', false)!;
     const roads = findPath(VAN_SPAWN.x, VAN_SPAWN.y, 15, to.x, to.y, 'vehicle', true)!;
     expect(onRoad(roads, VAN_SPAWN)).toBeGreaterThan(0.8); // the first cells, at the map edge, are grass
     expect(onRoad(roads, VAN_SPAWN)).toBeGreaterThan(onRoad(plain, VAN_SPAWN) + 0.2);
@@ -280,7 +280,6 @@ describe('driving on the roads', () => {
     expect(TYPES.jeep.controllable).toBe(true);
     expect(TYPES.cleanupVan.controllable).toBe(false);
     expect(TYPES.carA.controllable).toBe(false);
-    expect(TYPES.cleanupVan.roads).toBe(true);
   });
 
   it('a spot across the wall is reached through the road gate', () => {

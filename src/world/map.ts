@@ -101,4 +101,19 @@ export const cellOf = (v: number): number => Math.floor(v / TS);
 /** Paved road: the main road north-south through the gate, and the town road east-west (as painted in terrain.ts). */
 export const isRoadCell = (cx: number, cy: number): boolean =>
   (cx >= GATE_X0 && cx <= GATE_X1 && cy >= 0 && cy < H) || ((cy === 23 || cy === 24) && cx >= 6 && cx < 58);
+
+/** The main road's two lanes split here: columns west of it run south, from it eastward run north. */
+export const MAIN_ROAD_MID_X = GATE_X0 + 2;
+
+/**
+ * Right-hand traffic: is a step in direction (dx, dy) (signs, -1/0/1) through road cell (cx, cy) on
+ * its own side of the road? Heading north you keep to the east lane, south the west lane, east the
+ * south lane (row 24), west the north lane (row 23). Steps across a road, and cells off it, are fine.
+ */
+export function laneOk(cx: number, cy: number, dx: number, dy: number): boolean {
+  let checked = false, ok = false;
+  if (cx >= GATE_X0 && cx <= GATE_X1 && dy !== 0) { checked = true; if (dy < 0 ? cx >= MAIN_ROAD_MID_X : cx < MAIN_ROAD_MID_X) ok = true; }
+  if ((cy === 23 || cy === 24) && cx >= 6 && cx < 58 && dx !== 0) { checked = true; if (dx > 0 ? cy === 24 : cy === 23) ok = true; }
+  return !checked || ok;
+}
 export const cellCenter = (c: number): number => c * TS + TS / 2;
