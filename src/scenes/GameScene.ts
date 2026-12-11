@@ -18,10 +18,12 @@ import type { SoldierState } from '../ui/hud';
 import { weaponOf } from '../combat/weapons';
 import { CombatLayer } from './CombatLayer';
 import { registerCover } from '../combat/lineOfFire';
-import { createEconomy, onTransaction, tickEconomy, transact } from '../economy/economy';
+import { createEconomy, onTransaction, tickEconomy, transact, formatMoney } from '../economy/economy';
 import { travellerAdmitted, carAdmitted } from '../economy/income';
 import { DebugMenu } from '../debug/debugMenu';
-import { createPrison, cellDoorLine, cellAt, cellOf } from '../prison/prison';
+import { createPrison, cellDoorLine, cellAt, cellOf, cellRect, inPrison } from '../prison/prison';
+import { buildCell, buildBlocked, CELL_COST } from '../prison/build';
+import { createLife, updateLife } from '../prison/life';
 import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '../prison/actions';
 import { RadialMenu } from '../ui/radialMenu';
 import { HIRES, hire, hireBlocked, hitHq, hqCenter } from '../sim/hiring';
@@ -70,6 +72,7 @@ export class GameScene extends Phaser.Scene {
   economy = createEconomy();
   detention = createDetention(createPrison());
   staffGate = createStaffGate();
+  life = createLife();            // what prisoners get up to in their cells
   private knockedOutBy = new Map<number, number>(); // prisoner id -> who knocked them out (they take them in)
   private moneyLayer!: MoneyLayer;
   idle = createIdle();
@@ -111,8 +114,10 @@ export class GameScene extends Phaser.Scene {
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
       (x, y, pad) => this.pickTraveller(x, y, pad) ?? (hitRoadGate(this.roadGate, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null)
         ?? (cellAt(this.detention.prison, x, y) ? `cell:${cellAt(this.detention.prison, x, y)!.index}` : null)
-        ?? (hitHq(x, y) ? 'hq' : null),
+        ?? (hitHq(x, y) ? 'hq' : null)
+        ?? (inPrison(this.detention.prison.layout, x, y) ? 'prison' : null),
       name => (name === 'barrier' ? this.toggleGate() : name === 'booth' ? this.toggleBooth() : name === 'hq' ? this.openHq()
+        : name === 'prison' ? this.openPrisonMenu()
         : name.startsWith('cell:') ? this.openCell(Number(name.split(':')[1])) : this.inspectPerson(Number(name.split(':')[1]))),
       () => this.toggleReady(), () => this.cycleStance(), () => this.toggleForce());
     this.hud.onForce = () => this.toggleForce();
@@ -199,6 +204,18 @@ export class GameScene extends Phaser.Scene {
     this.inspecting = travellerById(this.checkpoint, u.id) ? u.id : null;
     if (!this.inspecting) this.hud.toast(`${TYPES[u.type].name}, held in cell ${i + 1}.`);
     this.openRadial(u, CELL_ACTIONS);
+  }
+
+  /** Tap the prison (not a prisoner): build another cell. */
+  private openPrisonMenu() {
+    if (this.radial.key === 'prison') { this.radial.close(); return; }
+    this.inspecting = null;
+    const p = this.detention.prison, L = p.layout;
+    const s = this.view.toScreen((L.x + L.w / 2) * TS, (L.y + L.h / 2) * TS);
+    this.radial.show('prison', s.x / DPR, s.y / DPR, `Prison: ${p.cells.length}/${L.maxCells} cells`, [{
+      id: 'buildCell', label: `Build cell ${formatMoney(CELL_COST)}`, icon: '🧱', blocked: buildBlocked(p, this.economy),
+      pick: () => { const why = buildCell(p, this.economy); this.hud.toast(why ?? `Cell ${p.cells.length} built.`); },
+    }]);
   }
 
   /** Where someone is held, for the info panel (undefined when they are free). */
@@ -368,14 +385,34 @@ export class GameScene extends Phaser.Scene {
     b.fillStyle(this.staffGate.open ? 0x5aff4a : 0xffb02a, 1).fillCircle(px1 + 0.5, G.y + 4, 2); // little lamp: amber shut, green open
   }
 
-  /** Barred cell doors (slid aside while open) and cuffs on anyone taken prisoner. */
+  /**
+   * Barred cell doors (slid aside while open), the slots not built yet (walled off, bare floor), cuffs
+   * on anyone being led off, and a few Zs over whoever sleeps on their bunk.
+   */
   private drawPrison(a: Phaser.GameObjects.Graphics) {
-    for (const c of this.detention.prison.cells) {
+    const p = this.detention.prison;
+    for (let i = p.cells.length; i < p.layout.maxCells; i++) {
+      const r = cellRect(i), d = cellDoorLine(i);
+      this.below.fillStyle(0x6f6d67, 1).fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+      this.below.lineStyle(1, 0x5a5853, 0.8);
+      for (let k = -(r.y1 - r.y0); k < r.x1 - r.x0; k += 9) // hatched: an empty slot waiting to be built
+        this.below.lineBetween(r.x0 + Math.max(0, k), r.y0 + Math.max(0, -k), r.x0 + Math.min(r.x1 - r.x0, k + r.y1 - r.y0), r.y0 + Math.min(r.y1 - r.y0, r.x1 - r.x0 - k));
+      a.fillStyle(0x6c7073, 1).fillRect(d.x0 - 2, d.y - 2.5, d.x1 - d.x0 + 4, 5); // solid wall where the door will go
+    }
+    const now = this.time.now / 1000;
+    for (const u of this.units) if (u.pose === 'lie' && onMap(u)) {
+      for (let k = 0; k < 3; k++) {
+        const f = (now * 0.45 + k / 3 + (u.id % 7) / 7) % 1, x = u.x + 6 + f * 8 + Math.sin(f * 6 + k) * 1.5, y = u.y - 10 - f * 16, z = 2 + f * 2.5;
+        a.lineStyle(1.1, 0xffffff, 0.75 * Math.sin(f * Math.PI));
+        a.lineBetween(x - z, y - z, x + z, y - z).lineBetween(x + z, y - z, x - z, y + z).lineBetween(x - z, y + z, x + z, y + z);
+      }
+    }
+    for (const c of p.cells) {
       const d = cellDoorLine(c.index), len = d.x1 - d.x0, shift = len * 0.85 * c.door;
       a.fillStyle(0x2a2c2e, 1).fillRect(d.x0 + shift, d.y - 2, len, 4);
       for (let x = d.x0 + shift + 1.5; x < d.x0 + shift + len; x += 4) a.fillStyle(0x9aa0a4, 1).fillRect(x, d.y - 2.5, 1.6, 5);
     }
-    for (const u of this.units) if (u.captive && onMap(u)) {
+    for (const u of this.units) if (u.captive === 'cuffed' && onMap(u)) { // cuffs come off in the cell
       const c = Math.cos(u.heading), s = Math.sin(u.heading), bx = u.x - c * (u.r - 1), by = u.y - s * (u.r - 1);
       a.lineStyle(1.4, 0xc8ccd0, 1).strokeCircle(bx - s * 2.2, by + c * 2.2, 1.8).strokeCircle(bx + s * 2.2, by - c * 2.2, 1.8);
     }
@@ -647,6 +684,7 @@ export class GameScene extends Phaser.Scene {
     const shots = updateCombat(this.combat, this.units, dt);
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
+    updateLife(this.life, this.detention, this.units, this.idle, dt);
     const gateWas = this.roadGate.open; // the cleanup van opens and shuts the gate for itself: keep the button in step
     this.onCleanupEvents(updateCleanup(this.cleanup, this.units, this.blood, dt, { idle: this.idle, barrier: this.barrier, roadGate: this.roadGate }));
     dryBlood(this.blood, dt);
@@ -676,6 +714,7 @@ export class GameScene extends Phaser.Scene {
       if (!onMap(u)) continue;
       const tpl = TYPES[u.type];
       const sway = tpl.gait ? Math.sin(u.gaitPhase) * 0.1 * Math.min(1, u.speedNow / u.speed) : 0; // body rocks with each step
+      s.setScale((u.pose === 'sit' ? 0.86 : u.pose === 'lie' ? 0.9 : 1) / SPRITE_SCALE); // sitting on / asleep on a bunk
       s.setPosition(u.x, u.y).setRotation(u.heading + sway + idleTurn(this.idle, u.id) + sweepSwing(this.cleanup, u.id)).setDepth(2 + u.y / 10000);
       b.fillStyle(0x000000, 0.28).fillEllipse(u.x + 2, u.y + 3, (u.r + 1) * 2, u.r * 1.7);
       // yours: a faint grey ring on the ground, always there (the green one replaces it when selected)
