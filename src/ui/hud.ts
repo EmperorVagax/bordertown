@@ -1,6 +1,6 @@
 import { WORLD_W, WORLD_H } from '../config';
 import type { Unit } from '../sim/units';
-import { TYPES, isVehicle, onMap } from '../sim/units';
+import { TYPES, isVehicle, isControllable, onMap } from '../sim/units';
 import type { View } from '../input/view';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -79,7 +79,7 @@ export class Hud {
     m.drawImage(this.terrain, 0, 0, w, h);
     for (const u of units) {
       if (!onMap(u)) continue;
-      m.fillStyle = u.selected ? '#7dff6a' : '#e8e8a0';
+      m.fillStyle = u.selected ? '#7dff6a' : isControllable(u) ? '#e8e8a0' : 'rgba(200,180,150,.7)';
       m.fillRect(u.x * sx - 1.5, u.y * sy - 1.5, 3, 3);
     }
     m.strokeStyle = '#fff'; m.lineWidth = 1;
