@@ -161,8 +161,9 @@ Migrants can also arrive by car. For now a car only comes from the debug menu (*
   car to open the driver's panel.
 - A **customs guard** (green) then walks once round the car with an under-car mirror. His walk
   round the car is the search; a small bar over the car shows how far he has got.
-- When he is back at the driver's door the car is cleared. If the barrier is down it goes up for the
-  car and comes down again once it is through; the car drives into town and off the map.
+- When he is back at the driver's door the car is cleared. If the barrier is up it drives into town
+  and off the map. Only you open or close the barrier: while it is down, a cleared car waits in the
+  stopping zone and the cars behind it queue, until you open it.
 - No car is refused yet: drivers carry valid papers, and `decideCar` in `src/sim/traffic.ts` is the
   hook for turning cars back later. Logic: `src/sim/traffic.ts` (no Phaser), tests in
   `tests/traffic.test.ts`.

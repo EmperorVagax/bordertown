@@ -522,9 +522,7 @@ export class GameScene extends Phaser.Scene {
     const shots = updateCombat(this.combat, this.units, dt);
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
-    const wasOpen = this.barrier.open;
     updateTraffic(this.traffic, this.units, this.barrier, dt);
-    if (this.barrier.open !== wasOpen) this.hud.setGate(!this.barrier.open); // raised or lowered for a car
     updateUnits(this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);
     this.syncSprites();
