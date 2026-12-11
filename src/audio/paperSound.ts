@@ -2,11 +2,21 @@
 // Each active check gets one voice: a random delay, then the clip plays to its end, then a short random gap and again,
 // so the rustle runs through the whole check without ever overlapping itself. When the check stops, the voice is cut cleanly.
 
+import { SPATIAL, type SpatialCfg } from './spatial';
+
 export const PAPER = {
-  volume: 0.35,                       // relative to normal SFX loudness: a quiet background sound
+  volume: 0.12,                       // relative to normal SFX loudness: a faint background sound
   firstDelay: [0.15, 0.9] as const,   // s after the check starts before the first rustle
   gap: [0.3, 1.6] as const,           // s of quiet between two rustles
 };
+
+/** Its own distance mapping (the gunshot one is untouched): audible only close to the camera centre, fading out by 1 half view width, hard panned by position. Distances are in half view widths. */
+export const PAPER_SPATIAL = {
+  ...SPATIAL,
+  near: 0.1, far: 0.5, maxDist: 0.9,
+  panRange: 0.4, maxPan: 1,
+  gain: { near: 1, far: 0.12, max: 0 },
+} as unknown as SpatialCfg;
 
 /** Starts one rustle; calls `onEnd` when it finishes by itself. Returns a stop function, or null if nothing could play. */
 export type StartPaper = (id: number, onEnd: () => void) => (() => void) | null;

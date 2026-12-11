@@ -3,6 +3,7 @@ import shot1 from '../assets/audio/gunshot-1.mp3';
 import shot2 from '../assets/audio/gunshot-2.mp3';
 import paper from '../assets/audio/paper-bag.mp3';
 import { SPATIAL, shotParams } from './spatial';
+import { PAPER_SPATIAL } from './paperSound';
 import { clamp01 } from './musicState';
 
 const KEYS = ['sfx-gunshot-1', 'sfx-gunshot-2'];
@@ -72,9 +73,9 @@ export class Sfx {
     this.updateMaster();
     if (this.master.gain.value <= 0) return null;
     const cam = this.scene.cameras.main;
-    const p = shotParams(x, y, cam.worldView.centerX, cam.worldView.centerY, cam.worldView.width / 2, 0.5);
+    const p = shotParams(x, y, cam.worldView.centerX, cam.worldView.centerY, cam.worldView.width / 2, 0.5, PAPER_SPATIAL);
     const gain = p.gain * gainMul;
-    if (gain < SKIP_BELOW * gainMul) return null;
+    if (gain < 0.01) return null;   // too far away to hear
     const buf = this.scene.cache.audio.get(PAPER_KEY) as AudioBuffer | undefined;
     if (!buf) return null;
     const ctx = this.ctx;
