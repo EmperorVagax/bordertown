@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { isVehicle, isControllable, onMap, type Unit } from '../sim/units';
 import type { View } from './view';
+import { tapDeselects } from './tapRules';
 import type { Hud } from '../ui/hud';
 import { canAttack, type Combat } from '../combat/combat';
 
@@ -33,6 +34,9 @@ export class Controls {
   private mousePan: { x: number; y: number } | null = null;
   private keys = new Set<string>();
   private dpr: number;
+  /** A tap or click that did not land on a fixture (traveller, car, cell, booth, ...): whatever was
+   *  being looked at (info panel, radial menu) is let go. */
+  onTapAway = () => {};
 
   constructor(
     scene: Phaser.Scene, private view: View, private units: Unit[], private hud: Hud,
@@ -228,25 +232,36 @@ export class Controls {
     const hit = this.pickUnit(l.sx, l.sy, false);
     const fx = hit ? null : this.fixtureAt(l.sx, l.sy, false);
     if (fx) { this.onFixture(fx); return; } // clicking the barrier or booth works it, and keeps the selection
+    this.onTapAway();
     if (!l.shift) this.clear();
     if (hit) hit.selected = l.shift ? !hit.selected : true;
   }
 
   private tap(px: number, py: number) {
     if (this.placing) { const w = this.view.toWorld(px, py); this.placing(w.x, w.y); return; }
+    if (!this.tapOn(px, py)) this.onTapAway();
+  }
+
+  /** Handle a tap; true when it landed on a fixture (which then has the player's attention). */
+  private tapOn(px: number, py: number): boolean {
     const hit = this.pickUnit(px, py, true);
-    if (this.hud.selectMode) { if (hit) hit.selected = !hit.selected; return; }
-    if (this.wantsBoard(hit)) { this.onBoard(hit!); return; }
+    if (this.hud.selectMode) { if (hit) hit.selected = !hit.selected; return false; }
+    if (this.wantsBoard(hit)) { this.onBoard(hit!); return false; }
     const enemy = hit ? null : this.pickEnemy(px, py, true); // an enemy your selection can attack wins over looking at them
-    if (enemy) { this.onAttack(enemy); return; }
+    if (enemy) { this.onAttack(enemy); return false; }
     const fx = hit ? null : this.fixtureAt(px, py, true);
-    if (fx) { this.onFixture(fx); return; }
+    if (fx) { this.onFixture(fx); return true; }
     if (hit) {
       const only = this.selected.length === 1 && hit.selected;
       this.clear();
       if (!only) hit.selected = true;
-      return;
+      return false;
     }
-    if (this.selected.length) { const w = this.view.toWorld(px, py); this.onMove(w.x, w.y); }
+    if (this.selected.length) {
+      const w = this.view.toWorld(px, py);
+      // open ground is a move order; a building, wall, tree or rock is nowhere to go: let them go instead
+      if (tapDeselects(w.x, w.y)) this.clear(); else this.onMove(w.x, w.y);
+    }
+    return false;
   }
 }
