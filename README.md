@@ -144,6 +144,22 @@ anything yet. Passport fields live in `src/sim/papers.ts`, item kinds in `ITEM_K
   waits behind a small striped gate across the footpath, which swings down at the stop line when you
   close the booth and back up when you open it. A lamp on the booth shows its state.
 
+### Cars at the road checkpoint (debug only for now)
+Migrants can also arrive by car. For now a car only comes from the debug menu (**Spawn → Vehicle**).
+- The car drives south down the west lane with the same driving as the jeep (engine catches, slow
+  pull-away, gentle braking) and stops in the yellow **stopping zone** just north of the barrier.
+  Further cars queue behind it (up to 3).
+- A road **officer** (blue) walks from the east verge to the driver's window and reads the driver's
+  passport: same papers, same progress bar and the same reveal in the info panel as on foot. Tap the
+  car to open the driver's panel.
+- A **customs guard** (green) then walks once round the car with an under-car mirror. The ring he
+  draws round the car fills in as he goes: that loop is the search progress.
+- When he is back at the driver's door the car is cleared. If the barrier is down it goes up for the
+  car and comes down again once it is through; the car drives into town and off the map.
+- No car is refused yet: drivers carry valid papers, and `decideCar` in `src/sim/traffic.ts` is the
+  hook for turning cars back later. Logic: `src/sim/traffic.ts` (no Phaser), tests in
+  `tests/traffic.test.ts`.
+
 ## Develop
 ```bash
 npm install
@@ -170,7 +186,7 @@ be selected and don't fight. If **all cells are full**, nobody is taken in: they
 
 ## Debug menu
 For testing, a small **DBG** tab on the left edge (or the ` key) opens a menu: add or take $100 (through
-`transact`, reason `adjustment`), spawn a migrant, spawn a fleeing migrant. The buttons come from
+`transact`, reason `adjustment`), spawn a migrant, spawn a fleeing migrant, spawn a car at the road checkpoint. The buttons come from
 `DEBUG_ACTIONS` in `src/debug/actions.ts`; a new debug action is one entry.
 
 ## Layout

@@ -1,5 +1,6 @@
 import type { Unit } from '../sim/units';
 import { spawnTraveller, type Checkpoint } from '../sim/checkpoint';
+import { spawnCar, type Traffic } from '../sim/traffic';
 import type { TravellerBehaviorId } from '../sim/travellerBehaviors';
 import { transact, formatMoney, type Economy } from '../economy/economy';
 
@@ -7,6 +8,7 @@ import { transact, formatMoney, type Economy } from '../economy/economy';
 export interface DebugContext {
   economy: Economy;
   checkpoint: Checkpoint;
+  traffic: Traffic;
   units: Unit[];
 }
 
@@ -43,4 +45,12 @@ export const DEBUG_ACTIONS: DebugAction[] = [
   money(-DEBUG_MONEY_STEP),
   spawn('normal', 'Migrant'),
   spawn('fleeing', 'Fleeing migrant'),
+  {
+    id: 'spawn:car',
+    label: 'Vehicle',
+    group: 'Spawn',
+    run: c => spawnCar(c.traffic, c.units)
+      ? 'Debug: a car is driving up to the checkpoint.'
+      : 'Debug: the road queue is full or the road entrance is busy. Try again in a moment.',
+  },
 ];

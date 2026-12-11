@@ -68,12 +68,13 @@ export function itemsHtml(tr: Traveller): string {
   return `<div class="sec">Carrying</div>${body}`;
 }
 
-export function personHtml(cp: Checkpoint, tr: Traveller): string {
+/** `status` replaces the foot-crossing line (drivers at the road checkpoint have their own). */
+export function personHtml(cp: Checkpoint, tr: Traveller, status?: { text: string; tone: '' | 'good' | 'bad' }, who = 'traveller'): string {
   const today = cp.opts.today;
   const checked = tr.seen >= 1;
   const known = tr.seen > 0;
-  const title = known ? esc(tr.identity.passport.name) : 'Unknown traveller';
-  const st = statusText(cp, tr);
+  const title = known ? esc(tr.identity.passport.name) : `Unknown ${who}`;
+  const st = status ?? statusText(cp, tr);
   const rows = panelRows(tr, today).map(r =>
     `<div class="row${r.hidden ? ' hid' : ''}"><span class="k">${r.label}</span><span class="v ${r.hidden ? '' : r.flag ?? ''}">${r.hidden ? '&nbsp;' : esc(r.value)}</span></div>`).join('');
   const verdict = tr.reasons.length ? `<div class="verdict bad">${tr.reasons.map(esc).join('<br>')}</div>` : '';

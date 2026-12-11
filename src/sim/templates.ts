@@ -13,7 +13,7 @@ export interface PersonPalette {
 
 export type Sprite =
   | { kind: 'person'; palette: PersonPalette }
-  | { kind: 'vehicle' };
+  | { kind: 'vehicle'; look?: 'jeep' | 'car'; paint?: string }; // car: a civilian saloon in `paint`
 
 export interface MoverTemplate {
   name: string;
@@ -66,13 +66,17 @@ export function personTemplate(
  * moment to catch, it pulls away slowly, gathers speed, and brakes gently (it plans its braking
  * ahead of corners and the destination).
  */
-export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { name: string }): MoverTemplate {
+export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { name: string; look?: 'jeep' | 'car'; paint?: string }): MoverTemplate {
+  const { look, paint, ...rest } = o;
   return {
     r: 14, speed: 145, hp: 180, steer: 'drive', turnRate: 3.8, accel: 70, brake: 115, seats: 2, startTime: 0.7,
     stride: 20, gait: 0, dust: false, controllable: true,
-    ...o, sprite: { kind: 'vehicle' },
+    ...rest, sprite: { kind: 'vehicle', look: look ?? 'jeep', paint },
   };
 }
+
+/** Migrants' cars: same driving as the jeep (engine, momentum, braking), a bit slower; run by the game. */
+const car = (paint: string) => vehicleTemplate({ name: 'Car', look: 'car', paint, speed: 120, accel: 60, controllable: false });
 
 /** Civilians crossing the border: no gear, a bit slower than rangers. Three looks for variety. */
 const traveller = (palette: Partial<PersonPalette>) =>
@@ -90,6 +94,18 @@ export const TYPES = {
     name: 'Inspector', controllable: false,
     palette: { outline: '#1f2c44', jacket: '#3d5a8a', hat: '#e9e4d4', skin: '#d4a985', gear: null },
   }),
+  carA: car('#b8a27a'),
+  carB: car('#7a2e2a'),
+  carC: car('#3d5566'),
+  // road checkpoint staff: an officer for papers and a customs guard with an under-vehicle mirror
+  officer: personTemplate({
+    name: 'Officer', controllable: false,
+    palette: { outline: '#1f2c44', jacket: '#3d5a8a', hat: '#e9e4d4', skin: '#c99a76', gear: null },
+  }),
+  customs: personTemplate({
+    name: 'Customs guard', speed: 44, stride: 12, controllable: false,
+    palette: { outline: '#2c3a2a', jacket: '#56704f', hat: '#e9e4d4', skin: '#b98a66', gear: null },
+  }),
   travellerA: traveller({ outline: '#4a3a2a', jacket: '#9a6b3f', hat: '#3a2a1c', skin: '#c99a76' }),
   travellerB: traveller({ outline: '#5a2e2e', jacket: '#b0503e', hat: '#1e1a16', skin: '#8d6248' }),
   travellerC: traveller({ outline: '#3f4a52', jacket: '#7d8f9c', hat: '#b9a27a', skin: '#e0b896' }),
@@ -106,4 +122,5 @@ export const TYPES = {
 } satisfies Record<string, MoverTemplate>;
 
 export type UnitType = keyof typeof TYPES;
+export const CAR_TYPES = ['carA', 'carB', 'carC'] as const satisfies readonly UnitType[];
 export const TRAVELLER_TYPES = ['travellerA', 'travellerB', 'travellerC'] as const satisfies readonly UnitType[];
