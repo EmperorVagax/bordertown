@@ -8,7 +8,7 @@ import { createRoadGate, updateRoadGate, toggleRoadGate, removeRoadGate, type Ro
 import { DEFAULT_PAPERS, GAME_DATE } from '../src/sim/papers';
 import { DEBUG_ACTIONS } from '../src/debug/actions';
 import { createEconomy } from '../src/economy/economy';
-import { carAdmitted, PRICES } from '../src/economy/income';
+import { carAdmitted, contrabandSeized, smugglerThrough, PRICES } from '../src/economy/income';
 import { createCheckpoint, DEFAULT_OPTIONS } from '../src/sim/checkpoint';
 import { TS, BARRIER_Y, H, HUT_X, HUT_Y, CAR_STOP_Y, CAR_LANE_X, SLIDE_Y } from '../src/config';
 import { isBlockedCell } from '../src/world/map';
@@ -310,5 +310,45 @@ describe('car entry fee', () => {
     expect(tx.amount).toBe(4);
     expect(tx.at).toEqual({ x: 10, y: 20 });
     expect(eco.funds).toBe(4);
+  });
+});
+
+describe('smuggler cars', () => {
+  const drive = (smugglerChance: number, findChance: number) => {
+    const units: Unit[] = [];
+    const t = createTraffic(units, { checkTime: [2, 2], spawnEvery: null, smugglerChance, findChance }, lcg(7));
+    const r: Road = { barrier: createBarrier(false, false), gate: createRoadGate(true) };
+    road = r;
+    spawnCar(t, units);
+    const events = run(units, t, r, 120, () => t.passed > 0);
+    return { t, events, kinds: events.map(e => e.kind) };
+  };
+
+  it('a found smuggler is seized for a reward and does not get through as one', () => {
+    const { t, kinds } = drive(1, 1);
+    expect(kinds).toContain('seized');
+    expect(kinds).not.toContain('smuggled');
+    expect(t.gone.size + t.cars.length).toBe(1);
+    expect(t.cars[0]?.contraband ?? false).toBe(false);
+  });
+
+  it('a missed smuggler gets through and is a penalty', () => {
+    const { kinds } = drive(1, 0);
+    expect(kinds).not.toContain('seized');
+    expect(kinds).toContain('smuggled');
+  });
+
+  it('an honest car raises neither', () => {
+    const { kinds } = drive(0, 1);
+    expect(kinds).toContain('passed');
+    expect(kinds).not.toContain('seized');
+    expect(kinds).not.toContain('smuggled');
+  });
+
+  it('seizing pays and a smuggler getting through costs', () => {
+    const eco = createEconomy();
+    expect(contrabandSeized(eco, null)!.amount).toBe(PRICES.seizure);
+    expect(smugglerThrough(eco, null)!.amount).toBe(-PRICES.smuggled);
+    expect(eco.funds).toBe(PRICES.seizure - PRICES.smuggled);
   });
 });
