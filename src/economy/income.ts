@@ -10,6 +10,8 @@ export const PRICES = {
   forgerCaught: 5, // $ reward for turning away (or later deporting) someone with forged papers
   forgerMissed: 5, // $ fine when forged papers get through the booth
   wrongDeport: 3,  // $ fine for deporting someone whose papers were fine
+  seizure: 15,     // $ reward for contraband found in a car
+  smuggled: 20,    // $ penalty when a smuggler's car gets through
 } as const;
 
 /** A traveller passed inspection at the booth. `at`: where the "+$2" should appear (the inspector). */
@@ -35,4 +37,14 @@ export function forgerMissed(eco: Economy, at: Pt | null): Transaction | null {
 /** Someone with proper papers was deported. */
 export function wrongDeport(eco: Economy, at: Pt | null): Transaction | null {
   return transact(eco, -PRICES.wrongDeport, 'fine', { at, note: 'deported a traveller with valid papers' });
+}
+
+/** A search turned up contraband: reward, "+$15" over the car. */
+export function contrabandSeized(eco: Economy, at: Pt | null): Transaction | null {
+  return transact(eco, PRICES.seizure, 'seizure', { at });
+}
+
+/** A car with hidden contraband got through: penalty, "-$20" over the car. */
+export function smugglerThrough(eco: Economy, at: Pt | null): Transaction | null {
+  return transact(eco, -PRICES.smuggled, 'smuggling', { at });
 }

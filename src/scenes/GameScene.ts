@@ -21,7 +21,7 @@ import { weaponOf } from '../combat/weapons';
 import { CombatLayer } from './CombatLayer';
 import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact, formatMoney } from '../economy/economy';
-import { travellerAdmitted, carAdmitted, forgerCaught, forgerMissed, wrongDeport } from '../economy/income';
+import { travellerAdmitted, carAdmitted, contrabandSeized, smugglerThrough, forgerCaught, forgerMissed, wrongDeport } from '../economy/income';
 import { Music } from '../audio/music';
 import { Sfx } from '../audio/sfx';
 import { PaperChecks, PAPER } from '../audio/paperSound';
@@ -796,10 +796,13 @@ export class GameScene extends Phaser.Scene {
     dryBlood(this.blood, dt);
     if (!this.controls.placing) this.hud.setCleanup(this.cleanup.jobs.length >= this.cleanup.opts.maxJobs ? 'out' : 'ready');
     for (const e of updateTraffic(this.traffic, this.units, this.barrier, this.roadGate, dt)) {
+      const car = this.units.find(u => u.id === e.carId);
+      const at = car ? { x: car.x, y: car.y - car.r - 6 } : null;
+      if (e.kind === 'seized') { contrabandSeized(this.economy, at); continue; }   // "+$15" over the car
+      if (e.kind === 'smuggled') { smugglerThrough(this.economy, at); continue; }  // "-$20" over the car
       if (e.kind !== 'passed') continue;
-      const car = this.units.find(u => u.id === e.carId); // cleared: entry fee, "+$4" over the car
-      this.countAdmitted();
-      carAdmitted(this.economy, car ? { x: car.x, y: car.y - car.r - 6 } : null);
+      this.countAdmitted();                                                         // cleared: entry fee, "+$4" over the car
+      carAdmitted(this.economy, at);
     }
     if (this.roadGate.open !== gateWas) this.hud.setGate(!this.roadGate.open);
     const checking: number[] = []; // ids whose papers are being read right now: the foot traveller at the booth, drivers at the window
