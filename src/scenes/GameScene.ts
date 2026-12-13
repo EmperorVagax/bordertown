@@ -7,7 +7,7 @@ import { TYPES } from '../sim/templates';
 import { forgeries } from '../sim/papers';
 import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { personHtml, itemsHtml } from '../ui/personPanel';
-import { createTraffic, updateTraffic, carById, carStatus, STOP_ZONE, type Traffic } from '../sim/traffic';
+import { createTraffic, updateTraffic, carById, carStatus, searchSpot, finishSearch, SEARCH_SPOTS, spotInfo, STOP_ZONE, type SpotId, type Traffic } from '../sim/traffic';
 import { createBarrier, updateBarrier, reach as barrierReach, PIVOT, ARM_LEN, type Barrier } from '../sim/barrier';
 import { createRoadGate, updateRoadGate, toggleRoadGate, hitRoadGate, RAIL, PANEL_LEN, type RoadGate } from '../sim/roadGate';
 import { TS, BOOTH_X, BOOTH_Y } from '../config';
@@ -166,6 +166,8 @@ export class GameScene extends Phaser.Scene {
     this.hud.onStance = s => this.setStance(s);
     this.hud.onGate = () => this.toggleGate();
     this.hud.onApprove = () => this.judge(true); this.hud.onDeny = () => this.judge(false);
+    this.hud.onSearchSpot = id => { const c = this.traffic.cars.find(x => x.phase === 'search'); if (c) searchSpot(this.traffic, c.id, id as SpotId); };
+    this.hud.onSearchDone = () => { const c = this.traffic.cars.find(x => x.phase === 'search'); if (c) finishSearch(this.traffic, c.id); };
     this.hud.onPersonClose = () => { this.inspecting = null; this.radial.close(); };
     this.controls.onTapAway = () => { this.inspecting = null; this.radial.close(); }; // tap elsewhere: let go of what you were looking at
     this.controls.onSprint = (x, y) => this.commandSprint(x, y); // double tap / double right click: sprint there
@@ -525,7 +527,7 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * The road checkpoint: the officer's passport and bar at the driver's window, and the customs guard's
-   * under-car mirror (his walk round the car is the search; the bar over the car shows how far he is).
+   * under-car mirror (he searches the spots the player taps; the bar over the car shows how far he is).
    * The mirror and its pole go on `b`, under the sprites, so the mirror slides under the car body.
    */
   private drawTraffic(a: Phaser.GameObjects.Graphics, b: Phaser.GameObjects.Graphics, css: number) {
@@ -543,7 +545,7 @@ export class GameScene extends Phaser.Scene {
         }
         this.bar(a, car.x, car.y - 30, c.driver.seen, css);
       }
-      if (c.phase === 'search' && c.loop.length) {
+      if (c.phase === 'search') {
         const gd = by(t.guardId);
         if (gd) { // pole from the guard's hands to a round mirror pushed under the car's edge
           const dx = car.x - gd.x, dy = car.y - gd.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
@@ -553,7 +555,7 @@ export class GameScene extends Phaser.Scene {
           b.fillStyle(0xbfe0f0, 1).fillCircle(mx, my, 3.4);
           b.fillStyle(0xffffff, 0.8).fillCircle(mx - 1, my - 1, 1.1);
         }
-        this.bar(a, car.x, car.y - 30, c.search, css, 0x7dff6a);
+        if (c.current) this.bar(a, car.x, car.y - 30, c.spotT / spotInfo(c.current).time, css, 0x7dff6a);
       }
     }
   }
@@ -963,6 +965,9 @@ export class GameScene extends Phaser.Scene {
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.08;
       this.hud.render(this.units, v, this.soldierState());
+      const sc = this.traffic.cars.find(c => c.phase === 'search');
+      this.hud.showCarSearch(sc ? { title: sc.current ? `Searching the ${spotInfo(sc.current).label.toLowerCase()}…` : 'Search the car: tap a spot (the queue waits)', anyBusy: !!sc.current,
+        spots: SEARCH_SPOTS.map(sp => ({ id: sp.id, label: sp.label, done: sc.done.includes(sp.id), busy: sc.current === sp.id, k: sc.current === sp.id ? Math.round(sc.spotT / sp.time * 10) / 10 : 0 })) } : null);
       const live = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
       const car = this.inspecting !== null && (!live || live.role === 'motorist') ? carById(this.traffic, this.inspecting) : undefined;
       const tr = car ? car.driver : this.inspecting !== null ? travellerById(this.checkpoint, this.inspecting) : undefined;

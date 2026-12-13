@@ -6,8 +6,8 @@
  * come out to their posts when a car is about halfway down the approach.
  *   1. papers: the road officer walks to the driver's window and reads the driver's passport (same
  *      papers and progress as a traveller on foot);
- *   2. search: the customs guard walks once around the car with an under-vehicle mirror; the loop
- *      itself is the progress.
+ *   2. search: by hand. The player taps spots on the car (boot, seats, wheels...). The customs guard walks
+ *      to each one and searches it, which takes time while the queue waits. Contraband hides in one spot.
  * Then the boom barrier lifts by itself, the car drives on into town and off the map, and the boom drops
  * again. The player's control is the sliding gate on the town side of the barrier (src/sim/roadGate.ts):
  * closed, cars are still checked, but a cleared car waits in the zone (boom down) until it opens.
@@ -26,6 +26,17 @@ import { inspect, type Verdict } from './inspection';
 import { toggleBarrier, type Barrier } from './barrier';
 import type { RoadGate } from './roadGate';
 
+export type SpotId = 'boot' | 'rear' | 'front' | 'wheels' | 'engine';
+/** The places on a car the player can search: where the guard stands (car-frame forward/left px) and s it takes. */
+export const SEARCH_SPOTS: { id: SpotId; label: string; fwd: number; left: number; time: number }[] = [
+  { id: 'boot', label: 'Boot', fwd: -44, left: 0, time: 4 },
+  { id: 'rear', label: 'Back seats', fwd: -12, left: 30, time: 3 },
+  { id: 'front', label: 'Front seats', fwd: 12, left: 30, time: 3 },
+  { id: 'wheels', label: 'Wheels', fwd: 28, left: -30, time: 2 },
+  { id: 'engine', label: 'Engine bay', fwd: 44, left: 0, time: 4 },
+];
+export const spotInfo = (id: SpotId) => SEARCH_SPOTS.find(s => s.id === id)!;
+
 export type CarPhase = 'approach' | 'papers' | 'search' | 'release' | 'leaving';
 
 export interface Car {
@@ -33,13 +44,15 @@ export interface Car {
   driverId: number;      // the driver sits inside (hidden), so the car can drive
   phase: CarPhase;
   driver: Traveller;     // the driver's papers and how far they've been read (shared with the info panel)
-  search: number;        // 0..1 how far round the car the customs guard has got
+  search: number;        // 0..1 how many of the car's spots have been searched
   slot: number;          // place in the car queue (0 = in the stopping zone)
-  loop: Pt[];            // the guard's walk around this car (world px), set when the search starts
-  walked: number;        // px of the loop walked so far
+  done: SpotId[];        // spots searched so far
+  current: SpotId | null; // the spot the guard is searching now
+  spotT: number;         // s spent on the current spot
+  hideAt: SpotId | null; // where the contraband is hidden (null: an honest car); only searching it turns it up
   replan: number;        // s until the car may re-plan toward its slot
   held: boolean;         // cleared, but waiting in the zone for the closed sliding gate
-  contraband: boolean;   // hidden compartment with contraband (the player can't see this; only a search can turn it up)
+  contraband: boolean;   // carrying contraband (the player can't see this; only a search can turn it up)
   seized: boolean;       // the search found it
 }
 
@@ -50,12 +63,11 @@ export interface TrafficOptions {
   papers: PapersOptions;         // drivers' papers (valid for now: cars can't be refused yet)
   today: GameDate;
   smugglerChance: number;        // 0..1 chance a car carries hidden contraband
-  findChance: number;            // 0..1 chance a full search turns the contraband up
 }
 export const DEFAULT_TRAFFIC: TrafficOptions = {
   // cars come far less often than people on foot (they arrive every 6 to 28 s, see checkpoint.ts)
   maxCars: 3, spawnEvery: [45, 120], checkTime: [3, 6], papers: { ...DEFAULT_PAPERS, expiredChance: 0, sealForged: 0, issuedForged: 0 }, today: GAME_DATE,
-  smugglerChance: 0.2, findChance: 0.7,
+  smugglerChance: 0.2,
 };
 
 /** Where a road staffer is relative to their hut: sitting in it, on the way out or in, or out on the verge. */
@@ -71,6 +83,7 @@ export interface Traffic {
   guardNav: StaffNav;
   passed: number;                 // cars let through
   spawnT: number;                 // s until the next car arrives by itself
+  pending: TrafficEvent[];        // events raised by the player's taps, reported on the next tick
   lastId: number;                 // ids handed out so far: a departed car's id is never reused
   opts: TrafficOptions;
   rnd: () => number;
@@ -105,7 +118,7 @@ export function createTraffic(units: Unit[], opts: Partial<TrafficOptions> = {},
   guard.heading = Math.PI; units.push(guard);
   const o = { ...DEFAULT_TRAFFIC, ...opts };
   return { cars: [], gone: new Map(), officerId: officer.id, guardId: guard.id, officerNav: { target: null, retry: 0, hut: 'in' },
-    guardNav: { target: null, retry: 0, hut: 'in' }, passed: 0, lastId: guard.id, opts: o, rnd,
+    guardNav: { target: null, retry: 0, hut: 'in' }, passed: 0, pending: [], lastId: guard.id, opts: o, rnd,
     spawnT: o.spawnEvery ? o.spawnEvery[0] / 2 + rnd() * o.spawnEvery[0] / 2 : 0 }; // the first car turns up a little sooner
 }
 
@@ -121,11 +134,13 @@ export function spawnCar(t: Traffic, units: Unit[]): Car | null {
   const driver = makeUnit(newId(), dtype, car.x, car.y, 'motorist');
   driver.vehicle = car.id; car.crew = [driver.id]; units.push(driver);
   const rec: Car = {
-    id: car.id, driverId: driver.id, phase: 'approach', search: 0, slot: t.cars.length, loop: [], walked: 0, replan: 0, held: false,
-    contraband: t.rnd() < t.opts.smugglerChance, seized: false,
+    id: car.id, driverId: driver.id, phase: 'approach', search: 0, slot: t.cars.length, done: [], current: null, spotT: 0, replan: 0, held: false,
+    contraband: false, hideAt: null, seized: false,
     driver: { id: car.id, stage: 'queue', checkTime: between(t.rnd, t.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0,
       identity: generateIdentity(t.rnd, t.opts.today, t.opts.papers), seen: 0, outcome: null, reasons: [], behavior: 'normal', impatience: 0, patience: 120 },
   };
+  rec.contraband = t.rnd() < t.opts.smugglerChance;
+  if (rec.contraband) rec.hideAt = SEARCH_SPOTS[Math.floor(t.rnd() * SEARCH_SPOTS.length) % SEARCH_SPOTS.length].id;
   t.cars.push(rec);
   return rec;
 }
@@ -175,13 +190,30 @@ const carPt = (car: Unit, fwd: number, left: number): Pt => {
 /** Where the officer stands to talk through the driver's window. */
 export const windowSpot = (car: Unit): Pt => carPt(car, 4, 28);
 
-/** The customs guard's walk once round the car, starting and ending at the driver's side. */
-export function searchLoop(car: Unit): Pt[] {
-  const F = 36, L = 30, C = 10; // forward/side clearance, corner cut
-  return [[-2, L], [F - C, L], [F, L - C], [F, -L + C], [F - C, -L], [-F + C, -L], [-F, -L + C], [-F, L - C], [-F + C, L], [-4, L]]
-    .map(([f, l]) => carPt(car, f, l));
+/** Where the guard stands to search a spot of this car. */
+export const spotPoint = (car: Unit, id: SpotId): Pt => { const sp = spotInfo(id); return carPt(car, sp.fwd, sp.left); };
+/** Where the guard waits, at the driver's side, while the player picks the next spot. */
+const searchWait = (car: Unit): Pt => carPt(car, -2, 30);
+
+/**
+ * The player taps a spot to search it. False when the car isn't waiting to be searched, the guard is
+ * already busy with a spot, or that spot is done.
+ */
+export function searchSpot(t: Traffic, carId: number, id: SpotId): boolean {
+  const c = t.cars.find(x => x.id === carId);
+  if (!c || c.phase !== 'search' || c.current || c.done.includes(id)) return false;
+  c.current = id; c.spotT = 0;
+  return true;
 }
-export const loopLength = (pts: Pt[]) => pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - pts[i].x, p.y - pts[i].y), 0);
+
+/** The player is done searching (or gives up): the car is let through as it is. False when no search is under way. */
+export function finishSearch(t: Traffic, carId: number): boolean {
+  const c = t.cars.find(x => x.id === carId);
+  if (!c || c.phase !== 'search') return false;
+  c.current = null; c.phase = 'release';
+  t.pending.push({ carId: c.id, kind: 'searched' });
+  return true;
+}
 
 /**
  * The verdict on a car once its driver's papers have been read. Hook for refusing cars later: today
@@ -201,7 +233,7 @@ export interface TrafficEvent { carId: number; kind: 'papersChecked' | 'searched
  */
 export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate: RoadGate, dt: number): TrafficEvent[] {
   const byId = new Map(units.map(u => [u.id, u]));
-  const events: TrafficEvent[] = [];
+  const events: TrafficEvent[] = t.pending.splice(0);
   // arrivals: now and then a car turns up by itself (try again shortly if the road is full or busy)
   if (t.opts.spawnEvery) {
     t.spawnT -= dt;
@@ -239,37 +271,29 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate:
           if (c.driver.checkT >= c.driver.checkTime) {
             const v = decideCar(c, t.opts.today);
             c.driver.seen = 1; c.driver.reasons = v.reasons;
-            c.phase = 'search'; c.loop = searchLoop(car); c.walked = 0;
+            c.phase = 'search';
             events.push({ carId: c.id, kind: 'papersChecked' });
           }
         }
         break;
       }
       case 'search': {
-        if (!guard) { c.search = 1; }
+        // by hand: the guard goes where the player points and searches there; with nothing to search he waits at the driver's side
+        if (!guard) { if (c.current) { c.spotT = spotInfo(c.current).time; } }
         else {
           guardBusy = true;
-          const start = c.loop[0];
-          if (c.walked === 0 && !standing(guard, start) && !(guard.path.length && t.guardNav.target === start)) {
-            staffTo(guard, t.guardNav, start, dt);       // get to the driver's side first
-          } else if (c.walked === 0 && t.guardNav.hut === 'out' && standing(guard, start)) {
-            guard.path = c.loop.slice(1).map(p => ({ ...p })); // then once round, along the loop
-            guard.stuck = 0; guard.bestD = Infinity; guard.noProg = 0;
-            t.guardNav.target = c.loop[c.loop.length - 1];
-            c.walked = 0.001;
-          } else if (c.walked > 0) {
-            // progress: how far along the loop the guard is (nearest point on the loop ahead of the last)
-            const total = loopLength(c.loop), done = total - remaining(guard, c.loop);
-            c.walked = Math.max(c.walked, done);
-            c.search = Math.min(1, c.walked / total);
-            if (!guard.path.length) c.search = 1;
+          const spot = c.current ? spotPoint(car, c.current) : searchWait(car);
+          if (staffTo(guard, t.guardNav, spot, dt) && standing(guard, spot)) {
+            face(guard, Math.atan2(car.y - guard.y, car.x - guard.x), dt);
+            if (c.current) c.spotT += dt;
           }
         }
-        if (c.search >= 1) {
-          c.search = 1;
-          c.phase = 'release';
-          events.push({ carId: c.id, kind: 'searched' });
-          if (c.contraband && t.rnd() < t.opts.findChance) { c.seized = true; c.contraband = false; events.push({ carId: c.id, kind: 'seized' }); }
+        if (c.current && c.spotT >= spotInfo(c.current).time) {
+          const found = c.contraband && c.hideAt === c.current;
+          c.done.push(c.current); c.current = null; c.spotT = 0;
+          c.search = c.done.length / SEARCH_SPOTS.length;
+          if (found) { c.seized = true; c.contraband = false; c.hideAt = null; events.push({ carId: c.id, kind: 'seized' }); }
+          if (found || c.done.length >= SEARCH_SPOTS.length) { c.phase = 'release'; events.push({ carId: c.id, kind: 'searched' }); } // nothing left to look for
         }
         break;
       }
@@ -335,14 +359,6 @@ function autoBarrier(t: Traffic, units: Unit[], barrier: Barrier, byId: Map<numb
   if (want !== barrier.open) toggleBarrier(barrier, units); // lowering is refused while a vehicle is under it: tried again next tick
 }
 
-/** Path length the guard still has to walk: to the next waypoint, then along the rest. */
-function remaining(guard: Unit, loop: Pt[]): number {
-  if (!guard.path.length) return 0;
-  let d = Math.hypot(guard.path[0].x - guard.x, guard.path[0].y - guard.y);
-  for (let i = 1; i < guard.path.length; i++) d += Math.hypot(guard.path[i].x - guard.path[i - 1].x, guard.path[i].y - guard.path[i - 1].y);
-  return Math.min(d, loopLength(loop));
-}
-
 /** A car on the map or recently gone, by its unit id. */
 export const carById = (t: Traffic, id: number): Car | undefined => t.cars.find(c => c.id === id) ?? t.gone.get(id);
 
@@ -351,7 +367,7 @@ export function carStatus(c: Car): { text: string; tone: '' | 'good' | 'bad' } {
   switch (c.phase) {
     case 'approach': return { text: c.slot === 0 ? 'Driving up to the stopping zone' : `Queuing on the road, ${c.slot + 1}${['st', 'nd', 'rd'][c.slot] ?? 'th'} in line`, tone: '' };
     case 'papers': return { text: c.driver.checkT > 0 ? `Driver's papers being checked: ${Math.round(c.driver.seen * 100)}%` : 'Officer walking to the driver\'s window', tone: '' };
-    case 'search': return { text: `Car being searched: ${Math.round(c.search * 100)}%`, tone: '' };
+    case 'search': return { text: c.current ? `Searching the ${spotInfo(c.current).label.toLowerCase()}…` : `Car search: ${c.done.length} of ${SEARCH_SPOTS.length} spots checked`, tone: '' };
     case 'release': return c.held ? { text: 'Cleared: waiting for the gate to open', tone: '' } : { text: 'Cleared: the barrier is going up', tone: 'good' };
     case 'leaving': return c.driver.stage === 'gone' ? { text: 'Drove into Halvik', tone: 'good' } : { text: 'Cleared: driving into Halvik', tone: 'good' };
   }
