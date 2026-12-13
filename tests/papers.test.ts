@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { generateIdentity, formatDate, addDays, GAME_DATE, countryById, ITEM_KINDS, DEFAULT_PAPERS, type Identity } from '../src/sim/papers';
+import { generateIdentity, forgeries, formatDate, addDays, GAME_DATE, countryById, ITEM_KINDS, DEFAULT_PAPERS, type Identity } from '../src/sim/papers';
 import { inspect, RULES } from '../src/sim/inspection';
 import { COUNTRIES } from '../src/data/people';
 
 const seeded = (s = 9) => () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
 const many = (n: number) => { const r = seeded(); return Array.from({ length: n }, () => generateIdentity(r)); };
 const withExpiry = (expires: string): Identity =>
-  ({ passport: { name: 'Oleg Petrov', sex: 'M', heightCm: 180, photoMatches: true, country: 'korvan', expires }, items: [] });
+  ({ passport: { name: 'Oleg Petrov', sex: 'M', heightCm: 180, photoMatches: true, country: 'korvan', expires, issued: '1985-01-01', seal: 'korvan' }, items: [] });
 
 describe('passports and items', () => {
   it('the game date is 12 March 1988', () => {
@@ -48,6 +48,21 @@ describe('passports and items', () => {
     expect(v.admit).toBe(false);
     expect(v.reasons).toEqual(['Passport expired on 11 Mar 1988']);
     const odd = withExpiry('1991-05-05'); odd.passport.photoMatches = false;
-    expect(inspect(odd).admit).toBe(true); // a mismatched photo is shown, but doesn't decide anything yet
+    expect(inspect(odd).admit).toBe(true); // a mismatched photo is no rule of inspect(): the booth only sometimes spots forgeries
+  });
+
+  it('forgeries: wrong photo, wrong seal and a future issue date are listed; expiry is not one', () => {
+    expect(forgeries(withExpiry('1980-01-01'))).toEqual([]);
+    const f = withExpiry('1990-01-01');
+    f.passport.photoMatches = false; f.passport.seal = 'aldmere'; f.passport.issued = '1988-03-13';
+    expect(forgeries(f)).toEqual(['Photo does not match the holder', 'Wrong seal: Aldmeri seal on a Korvan passport', "Issued on 13 Mar 1988, a date that hasn't come yet"]);
+  });
+
+  it('generated forgery shares match the options, and honest passports carry their own seal and a past issue date', () => {
+    const ids = many(3000);
+    const share = (f: (i: Identity) => boolean) => ids.filter(f).length / ids.length;
+    expect(share(i => i.passport.seal !== i.passport.country)).toBeCloseTo(DEFAULT_PAPERS.sealForged, 1);
+    expect(share(i => i.passport.issued > GAME_DATE)).toBeCloseTo(DEFAULT_PAPERS.issuedForged, 1);
+    for (const i of ids) if (i.passport.issued <= GAME_DATE) expect(i.passport.issued < i.passport.expires).toBe(true);
   });
 });

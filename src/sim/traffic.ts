@@ -50,7 +50,7 @@ export interface TrafficOptions {
 }
 export const DEFAULT_TRAFFIC: TrafficOptions = {
   // cars come far less often than people on foot (they arrive every 6 to 28 s, see checkpoint.ts)
-  maxCars: 3, spawnEvery: [45, 120], checkTime: [3, 6], papers: { ...DEFAULT_PAPERS, expiredChance: 0 }, today: GAME_DATE,
+  maxCars: 3, spawnEvery: [45, 120], checkTime: [3, 6], papers: { ...DEFAULT_PAPERS, expiredChance: 0, sealForged: 0, issuedForged: 0 }, today: GAME_DATE,
 };
 
 /** Where a road staffer is relative to their hut: sitting in it, on the way out or in, or out on the verge. */

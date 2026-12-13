@@ -88,7 +88,7 @@ describe('income', () => {
 
   it('a running checkpoint earns $2 for each traveller it admits, and nothing for the ones denied', () => {
     const units = createUnits(seeded(3)).filter(u => u.role !== 'citizen');
-    const cp = createCheckpoint(units, { spawnEvery: [1, 2], checkTime: [1, 1.5] }, seeded());
+    const cp = createCheckpoint(units, { spawnEvery: [1, 2], checkTime: [1, 1.5], catchChance: 0 }, seeded(5));
     const eco = createEconomy();
     for (let i = 0; i < 60 * 60; i++) {
       for (const r of updateCheckpoint(cp, units, 1 / 60)) if (r.admit) travellerAdmitted(eco, INSPECTOR_SPOT);
@@ -134,5 +134,17 @@ describe('floating money', () => {
     expect(b.y).toBe(a.y - FLOAT.stack);
     a.t = 1.5; // the first one is well on its way: no need to stack
     expect(floaterFor(tx(2, { x: 50, y: 50 }, 3), [a])!.y).toBe(50);
+  });
+});
+
+import { forgerCaught, forgerMissed, wrongDeport } from '../src/economy/income';
+describe('forgery money', () => {
+  it('rewards a caught forger and fines missed forgeries and wrongful deportations', () => {
+    const eco = createEconomy(0);
+    forgerCaught(eco, null); expect(eco.funds).toBe(PRICES.forgerCaught);
+    forgerMissed(eco, null); expect(eco.funds).toBe(PRICES.forgerCaught - PRICES.forgerMissed);
+    wrongDeport(eco, null); expect(eco.funds).toBe(PRICES.forgerCaught - PRICES.forgerMissed - PRICES.wrongDeport);
+    expect(eco.totals.bounty).toBe(PRICES.forgerCaught);
+    expect(eco.totals.fine).toBe(-PRICES.forgerMissed - PRICES.wrongDeport);
   });
 });

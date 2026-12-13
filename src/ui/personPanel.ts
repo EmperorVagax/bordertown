@@ -16,6 +16,11 @@ const FIELDS: { label: string; value: (id: Identity, today: GameDate) => { value
   { label: 'Height', value: id => ({ value: `${id.passport.heightCm} cm` }) },
   { label: 'Country', value: id => ({ value: countryById(id.passport.country)?.name ?? id.passport.country }) },
   { label: 'Photo', value: id => (id.passport.photoMatches ? { value: 'Matches the holder', flag: 'good' } : { value: 'Does not match', flag: 'bad' }) },
+  { label: 'Seal', value: id => (id.passport.seal === id.passport.country
+    ? { value: `${countryById(id.passport.seal)?.adjective ?? id.passport.seal} seal`, flag: 'good' }
+    : { value: `${countryById(id.passport.seal)?.adjective ?? id.passport.seal} seal: wrong one`, flag: 'bad' }) },
+  { label: 'Issued', value: (id, today) => (id.passport.issued > today
+    ? { value: `${formatDate(id.passport.issued)} (not yet)`, flag: 'bad' } : { value: formatDate(id.passport.issued) }) },
   { label: 'Expires', value: (id, today) => (id.passport.expires < today
     ? { value: `${formatDate(id.passport.expires)} (expired)`, flag: 'bad' } : { value: formatDate(id.passport.expires) }) },
 ];

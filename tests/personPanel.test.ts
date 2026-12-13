@@ -5,7 +5,7 @@ import { GAME_DATE } from '../src/sim/papers';
 
 const traveller = (seen: number, over: Partial<Traveller> = {}): Traveller => ({
   id: 7, stage: 'checking', checkTime: 4, checkT: 4 * seen, target: null, retry: 0, tries: 0, seen, outcome: null, reasons: [], behavior: 'normal',
-  identity: { passport: { name: 'Irina Volkar', sex: 'F', heightCm: 168, photoMatches: false, country: 'korvan', expires: '1987-11-02' },
+  identity: { passport: { name: 'Irina Volkar', sex: 'F', heightCm: 168, photoMatches: false, country: 'korvan', expires: '1987-11-02', issued: '1990-01-01', seal: 'tarsia' },
     items: [{ kind: 'embassyPapers' }] },
   ...over,
 });
@@ -13,7 +13,7 @@ const traveller = (seen: number, over: Partial<Traveller> = {}): Traveller => ({
 describe('traveller info panel', () => {
   it('shows nothing of the papers before the check', () => {
     const rows = panelRows(traveller(0), GAME_DATE);
-    expect(rows.map(r => r.label)).toEqual(['Name', 'Sex', 'Height', 'Country', 'Photo', 'Expires']);
+    expect(rows.map(r => r.label)).toEqual(['Name', 'Sex', 'Height', 'Country', 'Photo', 'Seal', 'Issued', 'Expires']);
     expect(revealedItems(traveller(0))).toBeNull();
     expect(itemsHtml(traveller(0))).toContain('Not checked yet');
     expect(rows.every(r => r.hidden)).toBe(true);
@@ -21,7 +21,7 @@ describe('traveller info panel', () => {
 
   it('reveals the passport line by line as the check goes on; the items window fills in last', () => {
     const half = panelRows(traveller(0.5), GAME_DATE);
-    expect(half.filter(r => !r.hidden).map(r => r.label)).toEqual(['Name', 'Sex', 'Height']);
+    expect(half.filter(r => !r.hidden).map(r => r.label)).toEqual(['Name', 'Sex', 'Height', 'Country']);
     const almost = panelRows(traveller(0.95), GAME_DATE);
     expect(almost.every(r => !r.hidden)).toBe(true);
     expect(revealedItems(traveller(0.95))).toBeNull(); // items are looked at last
@@ -30,6 +30,8 @@ describe('traveller info panel', () => {
     expect(done.find(r => r.label === 'Country')!.value).toBe('Korvan Union');
     expect(done.find(r => r.label === 'Expires')).toMatchObject({ value: '2 Nov 1987 (expired)', flag: 'bad' });
     expect(done.find(r => r.label === 'Photo')).toMatchObject({ flag: 'bad' });
+    expect(done.find(r => r.label === 'Seal')).toMatchObject({ flag: 'bad' });
+    expect(done.find(r => r.label === 'Issued')).toMatchObject({ flag: 'bad' });
     expect(revealedItems(traveller(1))!.map(i => i.name)).toEqual(['Embassy papers']);
     const html = itemsHtml(traveller(1));
     expect(html).toContain('<svg');            // the papers are drawn

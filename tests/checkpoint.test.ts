@@ -211,3 +211,16 @@ describe('border checkpoint', () => {
     expect(cp.gateK).toBe(1);
   });
 });
+
+describe('forged papers at the booth', () => {
+  it('the inspector refuses spotted forgeries and lets unspotted ones through, reporting both as forged', () => {
+    for (const catchChance of [1, 0]) {
+      const { units, cp } = setup({ catchChance, papers: { ...DEFAULT_PAPERS, expiredChance: 0, photoMismatch: 1 } });
+      const results: { admit: boolean; forged: boolean; reasons: string[] }[] = [];
+      for (let i = 0; i < Math.round(60 / DT) && results.length < 1; i++) { results.push(...updateCheckpoint(cp, units, DT)); updateUnits(units, DT); }
+      expect(results[0].forged).toBe(true);
+      expect(results[0].admit).toBe(catchChance === 0);
+      if (catchChance === 1) expect(results[0].reasons[0]).toMatch(/^Forged papers: Photo/);
+    }
+  });
+});
