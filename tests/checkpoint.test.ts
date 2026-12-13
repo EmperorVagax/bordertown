@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { createUnits, updateUnits, isControllable, type Unit } from '../src/sim/units';
-import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, queueSpot, PEN_SLOTS, DEFAULT_OPTIONS, RETURN_SPOT, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint, type CheckpointOptions, travellerById } from '../src/sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, queueSpot, RETURN_SPOT, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint, type CheckpointOptions, travellerById } from '../src/sim/checkpoint';
 import { DEFAULT_PAPERS } from '../src/sim/papers';
 import { canStand } from '../src/sim/pathfinding';
-import { PEN } from '../src/config';
 import { STOP_LINE_Y, TS, WALL_Y0, WALL_Y1, FOOT_X, GATE_X0, BOOTH_X, BOOTH_Y } from '../src/config';
 import { isBlockedCell, cellOf } from '../src/world/map';
 
@@ -15,7 +14,7 @@ const seeded = (s = 7) => () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0)
 /** Valid papers for everyone unless a test asks otherwise: these tests are about the flow. */
 function setup(opts: Partial<CheckpointOptions> = {}) {
   const units = createUnits(seeded(3)).filter(u => u.role !== 'citizen');
-  const cp = createCheckpoint(units, { papers: { ...DEFAULT_PAPERS, expiredChance: 0 }, groupSize: [1, 1], ...opts }, seeded());
+  const cp = createCheckpoint(units, { papers: { ...DEFAULT_PAPERS, expiredChance: 0 }, ...opts }, seeded());
   return { units, cp };
 }
 function run(units: Unit[], cp: Checkpoint, seconds: number, each?: (cleared: number[]) => void) {
@@ -29,8 +28,8 @@ function run(units: Unit[], cp: Checkpoint, seconds: number, each?: (cleared: nu
 
 describe('border checkpoint', () => {
   it('the layout is walkable: queue and check spot are free ground on the footpath, north of the wall', () => {
-    expect(cellOf(CHECK_SPOT.x)).toBe(FOOT_X);
-    for (const p of [CHECK_SPOT, ...PEN_SLOTS.slice(0, PEN_SLOTS.length)]) {
+    for (const p of [CHECK_SPOT, queueSpot(0), queueSpot(5)]) {
+      expect(cellOf(p.x)).toBe(FOOT_X);
       expect(canStand(p.x, p.y, 9)).toBe(true);
       expect(p.y).toBeLessThan(WALL_Y0 * TS);
     }
@@ -66,11 +65,11 @@ describe('border checkpoint', () => {
   it('travellers arrive from the north and wait in line behind the stop line, one checked at a time', () => {
     const { units, cp } = setup({ spawnEvery: [1, 1], checkTime: [30, 30] }); // slow check: the line builds up
     let maxChecking = 0;
-    run(units, cp, 70, () => { // the first arrivals walk the whole zig-zag to the front
+    run(units, cp, 25, () => {
       const travellers = units.filter(u => u.role === 'traveller');
       maxChecking = Math.max(maxChecking, [...cp.travellers.values()].filter(t => t.stage === 'checking').length);
       for (const id of cp.line) expect(units.find(u => u.id === id)!.y).toBeLessThan(STOP_LINE_Y * TS); // nobody waiting crosses the line
-      expect(travellers.length).toBeLessThanOrEqual(cp.opts.maxQueue + 3); // the line, the one at the booth, and anyone just leaving
+      expect(travellers.length).toBeLessThanOrEqual(cp.opts.maxQueue + 1);
     });
     expect(maxChecking).toBe(1);
     expect(cp.line.length).toBeGreaterThanOrEqual(3);
@@ -110,18 +109,18 @@ describe('border checkpoint', () => {
   });
 
   it('keeps a sparse, steady flow on the footpath over five minutes', () => {
-    const { units, cp } = setup({ groupSize: DEFAULT_OPTIONS.groupSize });
+    const { units, cp } = setup();
     let offPath = 0;
     run(units, cp, 300, () => {
       for (const u of units) if (u.role === 'traveller') {
-        if (cellOf(u.x) >= GATE_X0 || cellOf(u.x) < PEN.westX) offPath++;
+        if (cellOf(u.x) !== FOOT_X) offPath++;
         expect(isControllable(u)).toBe(false);
         expect(u.wander).toBeNull(); // they head for the booth, they don't stroll
       }
     });
     expect(cp.served).toBeGreaterThanOrEqual(10);
-    expect(cp.served).toBeLessThanOrEqual(70); // one check at a time: bounded by the booth, not the arrivals
-    expect(offPath).toBe(0); // travellers keep to the footpath and the pen, never the road
+    expect(cp.served).toBeLessThanOrEqual(40); // sparse: well under one every few seconds
+    expect(offPath).toBe(0); // travellers keep to the footpath, never the road
     for (const u of units) if (u.role !== 'inspector') expect(canStand(u.x, u.y, u.r)).toBe(true);
   });
 
