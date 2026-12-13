@@ -30,6 +30,8 @@ export interface Traveller {
   behavior: TravellerBehaviorId; // how they act (see travellerBehaviors.ts)
   impatience: number; // 0..1 how fed up they are with waiting in line; fills slowly while queued (see IMPATIENCE_TIME)
   patience: number;   // s of waiting it takes them to fill up
+  awaiting?: boolean; // checked and waiting at the booth for the player's Approve / Deny (see `decide`)
+  hint?: string[];    // what the inspector noticed wrong (forgeries only, and only sometimes); shown while awaiting
   unstick?: Unstick; // set for wall climbers: detours round obstacles that snag them (see unstick.ts)
 }
 
@@ -38,7 +40,8 @@ export interface Traveller {
  * or refused and ran for it: got away (`escaped`) or was stopped (`caught`).
  */
 export type Outcome = 'admitted' | 'denied' | 'sentBack' | 'escaped' | 'caught' | 'deported';
-export interface CheckResult { id: number; admit: boolean; reasons: string[]; forged: boolean }
+/** `legit`: the papers were in order (not expired, not forged), so the right call was to admit them. */
+export interface CheckResult { id: number; admit: boolean; reasons: string[]; forged: boolean; legit: boolean }
 
 export interface CheckpointOptions {
   maxQueue: number;              // waiting spots behind the stop line
@@ -46,6 +49,7 @@ export interface CheckpointOptions {
   checkTime: [number, number];   // s per check (random in range)
   papers: PapersOptions;         // how travellers' papers are generated
   catchChance: number;           // 0..1 chance the inspector spots a forgery (wrong photo, seal or issue date)
+  judge: 'player' | 'auto';      // who makes the call: the player taps Approve / Deny (the inspector only hints), or the inspector decides alone
   today: GameDate;               // the in-game date the inspector checks expiry against
 }
 
@@ -54,7 +58,7 @@ export const QUEUE_COLS = 3;
 export const QUEUE_CAP = QUEUE_RUN * QUEUE_COLS;
 
 // arrivals are sparse and irregular: sometimes two close together, sometimes a long quiet spell
-export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: QUEUE_CAP, spawnEvery: [6, 28], checkTime: [3, 7], papers: DEFAULT_PAPERS, catchChance: 0.6, today: GAME_DATE };
+export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: QUEUE_CAP, spawnEvery: [6, 28], checkTime: [3, 7], papers: DEFAULT_PAPERS, catchChance: 0.6, judge: 'auto', today: GAME_DATE };
 
 export interface Checkpoint {
   inspectorId: number;
@@ -170,7 +174,8 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
   }
 
   // waiting wears people down: impatience creeps up while they stand in line (it just stays full once it is)
-  for (const id of cp.line) { const tr = cp.travellers.get(id); if (tr) tr.impatience = Math.min(1, tr.impatience + dt / tr.patience); }
+  const waiting = cp.current !== null && cp.travellers.get(cp.current)?.awaiting ? [...cp.line, cp.current] : cp.line;
+  for (const id of waiting) { const tr = cp.travellers.get(id); if (tr) tr.impatience = Math.min(1, tr.impatience + dt / tr.patience); }
 
   // the line: everyone shuffles up to their spot
   cp.line.forEach((id, i) => walkTo(byId.get(id)!, cp.travellers.get(id)!, queueSpot(i), dt));
@@ -199,20 +204,21 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
       face(u, Math.PI, dt); // faces the booth
       if (!inspector || standing(inspector, INSPECTOR_SPOT)) tr.checkT += dt; // paused if the inspector got shoved away
       tr.seen = Math.max(tr.seen, Math.min(1, tr.checkT / tr.checkTime));
-      if (tr.checkT >= tr.checkTime) {
-        let v = inspect(tr.identity, cp.opts.today);
-        const fake = forgeries(tr.identity, cp.opts.today);
-        // the inspector only sometimes notices a forgery; the rest get through (the player can still spot them in the panel)
-        if (v.admit && fake.length && cp.rnd() < cp.opts.catchChance) v = { admit: false, reasons: fake.map(f => `Forged papers: ${f}`) };
-        tr.checkT = tr.checkTime; tr.seen = 1; tr.reasons = v.reasons; tr.tries = 0;
-        if (v.admit) { tr.stage = 'leaving'; tr.outcome = 'admitted'; cp.served++; }
-        else if (TRAVELLER_BEHAVIORS[tr.behavior].onDenied === 'flee') { // runs for it, south across the border
-          tr.stage = 'fleeing'; tr.outcome = 'denied'; cp.denied++; tr.target = null;
-          u.faction = 'fugitive'; u.speedMul = FLEE.speedMul;
+      if (tr.checkT >= tr.checkTime && !tr.awaiting) {
+        tr.checkT = tr.checkTime; tr.seen = 1;
+        if (cp.opts.judge === 'player') {
+          // everything is on the panel now: the traveller waits (and gets more impatient) until the player decides
+          tr.awaiting = true;
+          const fake = forgeries(tr.identity, cp.opts.today);
+          if (fake.length && cp.rnd() < cp.opts.catchChance) tr.hint = fake;
+        } else {
+          let v = inspect(tr.identity, cp.opts.today);
+          const fake = forgeries(tr.identity, cp.opts.today);
+          // the inspector only sometimes notices a forgery; the rest get through (the player can still spot them in the panel)
+          if (v.admit && fake.length && cp.rnd() < cp.opts.catchChance) v = { admit: false, reasons: fake.map(f => `Forged papers: ${f}`) };
+          const r = resolve(cp, u, tr, v.admit, v.reasons);
+          if (r) results.push(r);
         }
-        else { tr.stage = 'turnedBack'; tr.outcome = 'denied'; cp.denied++; } // back to their own country
-        cp.current = null;
-        results.push({ id: u.id, admit: v.admit, reasons: v.reasons, forged: fake.length > 0 });
       }
     } else if (tr.stage === 'checking') tr.stage = 'called'; // pushed off the spot: walk back, then carry on
   }
@@ -252,6 +258,41 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
     }
   }
   return results;
+}
+
+/** Settle a checked traveller: let them in, send them back, or (if they are the type) watch them run for it. */
+function resolve(cp: Checkpoint, u: Unit, tr: Traveller, admit: boolean, reasons: string[]): CheckResult {
+  const fake = forgeries(tr.identity, cp.opts.today);
+  const legit = inspect(tr.identity, cp.opts.today).admit && fake.length === 0;
+  tr.checkT = tr.checkTime; tr.seen = 1; tr.reasons = reasons; tr.tries = 0; tr.awaiting = false; tr.hint = undefined;
+  if (admit) { tr.stage = 'leaving'; tr.outcome = 'admitted'; cp.served++; }
+  else if (TRAVELLER_BEHAVIORS[tr.behavior].onDenied === 'flee') { // runs for it, south across the border
+    tr.stage = 'fleeing'; tr.outcome = 'denied'; cp.denied++; tr.target = null;
+    u.faction = 'fugitive'; u.speedMul = FLEE.speedMul;
+  }
+  else { tr.stage = 'turnedBack'; tr.outcome = 'denied'; cp.denied++; } // back to their own country
+  cp.current = null;
+  return { id: u.id, admit, reasons, forged: fake.length > 0, legit };
+}
+
+/** The traveller at the booth who is waiting for the player's call, if any. */
+export function awaitingDecision(cp: Checkpoint): Traveller | null {
+  const tr = cp.current === null ? undefined : cp.travellers.get(cp.current);
+  return tr?.awaiting ? tr : null;
+}
+
+/**
+ * The player's call on the traveller at the booth. Returns the result (same shape as the automatic
+ * check, so rewards and fines work the same way), or null when nobody is waiting.
+ */
+export function decide(cp: Checkpoint, units: Unit[], admit: boolean): CheckResult | null {
+  const tr = awaitingDecision(cp), u = tr && units.find(x => x.id === tr.id);
+  if (!tr || !u) return null;
+  const real = inspect(tr.identity, cp.opts.today).reasons;
+  const fake = forgeries(tr.identity, cp.opts.today);
+  // a refusal is explained by whatever was really wrong; refusing a clean passport is just a refusal
+  const reasons = admit ? [] : [...real, ...fake.map(f => `Forged papers: ${f}`)];
+  return resolve(cp, u, tr, admit, admit || reasons.length ? reasons : ['Turned away by the inspector']);
 }
 
 /**
@@ -296,6 +337,7 @@ export function toggleCheckpoint(cp: Checkpoint): { closed: boolean; turnedBack:
   if (cp.closed && cp.current !== null) {
     const tr = cp.travellers.get(cp.current)!;
     tr.stage = 'turnedBack'; tr.outcome = 'sentBack'; tr.checkT = 0; tr.tries = 0;
+    tr.awaiting = false; tr.hint = undefined;
     sent = cp.current; cp.current = null; cp.turnedBack++;
   }
   return { closed: cp.closed, turnedBack: sent };
@@ -317,5 +359,5 @@ export const placeInLine = (cp: Checkpoint, id: number): number => cp.line.index
 export function checkProgress(cp: Checkpoint): { id: number; k: number } | null {
   if (cp.current === null) return null;
   const tr = cp.travellers.get(cp.current)!;
-  return tr.stage === 'checking' ? { id: tr.id, k: Math.min(1, tr.checkT / tr.checkTime) } : null;
+  return tr.stage === 'checking' && !tr.awaiting ? { id: tr.id, k: Math.min(1, tr.checkT / tr.checkTime) } : null;
 }

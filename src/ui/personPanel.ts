@@ -51,7 +51,8 @@ export function statusText(cp: Checkpoint, tr: Traveller): { text: string; tone:
       return { text: cp.closed ? `Waiting: the booth is closed (${ordinal(n)} in line)` : `Waiting in line, ${ordinal(n)}`, tone: '' };
     }
     case 'called': return { text: 'Called forward to the booth', tone: '' };
-    case 'checking': return { text: `Papers being checked: ${Math.round(tr.seen * 100)}%`, tone: '' };
+    case 'checking': if (tr.awaiting) return { text: 'Waiting for your decision', tone: '' };
+      return { text: `Papers being checked: ${Math.round(tr.seen * 100)}%`, tone: '' };
     case 'leaving': return { text: 'Admitted: walking into Halvik', tone: 'good' };
     case 'turnedBack': return tr.outcome === 'deported' ? { text: 'Deported: walking back north', tone: 'bad' } : denied ? { text: 'Denied entry: walking back north', tone: 'bad' } : { text: 'Sent back: the booth closed on them', tone: 'bad' };
     case 'climbing': return { text: 'Going over the border wall!', tone: 'bad' };
@@ -84,9 +85,10 @@ export function personHtml(cp: Checkpoint, tr: Traveller, status?: { text: strin
   const st = status ?? statusText(cp, tr);
   const rows = panelRows(tr, today).map(r =>
     `<div class="row${r.hidden ? ' hid' : ''}"><span class="k">${r.label}</span><span class="v ${r.hidden ? '' : r.flag ?? ''}">${r.hidden ? '&nbsp;' : esc(r.value)}</span></div>`).join('');
+  const hint = tr.awaiting && tr.hint?.length ? `<div class="hint">Inspector: “${tr.hint.map(esc).join('; ')}”</div>` : '';
   const verdict = tr.reasons.length ? `<div class="verdict bad">${tr.reasons.map(esc).join('<br>')}</div>` : '';
   return `<div class="ttl">${title}</div>
     <div class="st ${st.tone}">${st.text}</div>
     <div class="sec">Passport${checked ? '' : known ? ' · being read' : ' · not checked yet'}</div>
-    ${rows}${verdict}`;
+    ${rows}${hint}${verdict}`;
 }

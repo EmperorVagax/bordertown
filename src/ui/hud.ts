@@ -22,6 +22,8 @@ export class Hud {
   onForce = () => {};
   onMinimap = (_wx: number, _wy: number) => {};
   onPersonClose = () => {};
+  onApprove = () => {}; onDeny = () => {};
+  private decisionBar = $('decision');
   onSearchSpot = (_id: string) => {};
   onSearchDone = () => {};
   private carSearch = $('carsearch');
@@ -60,6 +62,8 @@ export class Hud {
     $('btn-clear').addEventListener('click', () => this.onClear());
     $('btn-stop').addEventListener('click', () => this.onStop());
     this.exitBtn.addEventListener('click', () => this.onExit());
+    $('btn-approve').addEventListener('click', () => this.onApprove());
+    $('btn-deny').addEventListener('click', () => this.onDeny());
     $('person-close').addEventListener('click', () => this.onPersonClose());
     this.readyBtn.addEventListener('click', () => this.onReady());
     this.forceBtn.addEventListener('click', () => this.onForce());
@@ -116,6 +120,8 @@ export class Hud {
     b.lastChild!.textContent = state === 'placing' ? 'Cancel' : state === 'out' ? 'Crews out' : 'Cleanup';
   }
 
+  /** Show the Approve / Deny buttons while a traveller at the booth waits for the player's call. */
+  setDecision(on: boolean) { this.decisionBar.hidden = !on; }
   /**
    * The car search panel: one big button per spot, ticked once searched, a fill bar on the spot being searched,
    * and a button to let the car through. null hides it. The buttons are rebuilt only when the state changes.
