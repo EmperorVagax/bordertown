@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createUnits, updateUnits, isControllable, type Unit } from '../src/sim/units';
-import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, queueSpot, RETURN_SPOT, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint, type CheckpointOptions, travellerById } from '../src/sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, queueSpot, RETURN_SPOT, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint, type CheckpointOptions, travellerById } from '../src/sim/checkpoint';
 import { DEFAULT_PAPERS } from '../src/sim/papers';
 import { canStand } from '../src/sim/pathfinding';
 import { STOP_LINE_Y, TS, WALL_Y0, WALL_Y1, FOOT_X, GATE_X0, BOOTH_X, BOOTH_Y } from '../src/config';
@@ -268,5 +268,65 @@ describe('queue pen, arrival ramp and impatience', () => {
     for (const id of cp.line) expect(cp.travellers.get(id)!.impatience).toBe(1);
     const atBooth = cp.current !== null ? cp.travellers.get(cp.current)! : null;
     if (atBooth) expect(atBooth.impatience).toBeLessThan(1);
+  });
+});
+
+describe('player judges passports', () => {
+  const forgedOpts = { judge: 'player' as const, papers: { ...DEFAULT_PAPERS, expiredChance: 0, photoMismatch: 1 } };
+  function untilAwaiting(units: Unit[], cp: Checkpoint) {
+    const results: unknown[] = [];
+    for (let i = 0; i < Math.round(60 / DT) && !awaitingDecision(cp); i++) { results.push(...updateCheckpoint(cp, units, DT)); updateUnits(units, DT); }
+    return results;
+  }
+
+  it('the traveller waits at the booth for a call: nothing is decided, and their impatience keeps filling', () => {
+    const { units, cp } = setup({ judge: 'player' });
+    expect(untilAwaiting(units, cp)).toEqual([]);
+    const tr = awaitingDecision(cp)!;
+    expect(tr).toBeTruthy();
+    expect(tr.outcome).toBeNull();
+    const before = tr.impatience;
+    run(units, cp, 10);
+    expect(awaitingDecision(cp)).toBe(tr);
+    expect(tr.outcome).toBeNull();
+    expect(tr.impatience).toBeGreaterThan(before);
+    expect(checkProgress(cp)).toBeNull();
+  });
+
+  it('Approve lets them in; Deny sends them back; a second call with nobody waiting does nothing', () => {
+    for (const admit of [true, false]) {
+      const { units, cp } = setup({ judge: 'player' });
+      untilAwaiting(units, cp);
+      const r = decide(cp, units, admit)!;
+      expect(r.admit).toBe(admit);
+      expect(r.legit).toBe(true);
+      expect(cp.current).toBeNull();
+      expect(decide(cp, units, admit)).toBeNull();
+    }
+  });
+
+  it('reports forgeries as forged whichever way the player calls it, and the inspector only hints when he spots one', () => {
+    for (const catchChance of [1, 0]) {
+      const { units, cp } = setup({ ...forgedOpts, catchChance });
+      untilAwaiting(units, cp);
+      expect(!!awaitingDecision(cp)!.hint).toBe(catchChance === 1);
+      const r = decide(cp, units, false)!;
+      expect(r.forged).toBe(true);
+      expect(r.legit).toBe(false);
+      expect(r.reasons[0]).toMatch(/^Forged papers: Photo/);
+    }
+    const { units, cp } = setup({ ...forgedOpts, catchChance: 1 });
+    untilAwaiting(units, cp);
+    const r = decide(cp, units, true)!;
+    expect(r.admit && r.forged).toBe(true);
+  });
+
+  it('closing the booth sends the waiting traveller back', () => {
+    const { units, cp } = setup({ judge: 'player' });
+    untilAwaiting(units, cp);
+    const id = cp.current!;
+    toggleCheckpoint(cp);
+    expect(awaitingDecision(cp)).toBeNull();
+    expect(travellerById(cp, id)!.outcome).toBe('sentBack');
   });
 });

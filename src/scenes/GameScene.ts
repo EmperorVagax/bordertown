@@ -5,7 +5,7 @@ import { createUnits, orderMove, orderMoveFacing, formationSpots, orderBoard, or
 import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, renderVanSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { forgeries } from '../sim/papers';
-import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { personHtml, itemsHtml } from '../ui/personPanel';
 import { createTraffic, updateTraffic, carById, carStatus, STOP_ZONE, type Traffic } from '../sim/traffic';
 import { createBarrier, updateBarrier, reach as barrierReach, PIVOT, ARM_LEN, type Barrier } from '../sim/barrier';
@@ -21,7 +21,7 @@ import { weaponOf } from '../combat/weapons';
 import { CombatLayer } from './CombatLayer';
 import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact, formatMoney } from '../economy/economy';
-import { travellerAdmitted, carAdmitted, contrabandSeized, smugglerThrough, forgerCaught, forgerMissed, wrongDeport } from '../economy/income';
+import { travellerAdmitted, carAdmitted, contrabandSeized, smugglerThrough, forgerCaught, forgerMissed, wrongDeport, wrongDeny } from '../economy/income';
 import { Music } from '../audio/music';
 import { Sfx } from '../audio/sfx';
 import { PaperChecks, PAPER } from '../audio/paperSound';
@@ -60,12 +60,13 @@ const MAX_SMOKE = 300;
 
 export class GameScene extends Phaser.Scene {
   units: Unit[] = createUnits();
-  checkpoint: Checkpoint = createCheckpoint(this.units);
+  checkpoint: Checkpoint = createCheckpoint(this.units, { judge: 'player' });
   barrier: Barrier = createBarrier(false, false); // automatic boom: down, lifts by itself for whatever is let through
   roadGate: RoadGate = createRoadGate(true);      // the player's sliding gate across the road, starts open
   climbers: Climbers = createClimbers();          // wall climbers (debug events only)
   private climbLayer!: ClimbLayer;
   traffic: Traffic = createTraffic(this.units); // cars at the road checkpoint (debug spawns only for now)
+  private awaitingId: number | null = null; // traveller at the booth waiting for the player's call
   private inspecting: number | null = null; // traveller shown in the info panel
   private radial!: RadialMenu;
   private pause!: PauseMenu;
@@ -164,6 +165,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.onForce = () => this.toggleForce();
     this.hud.onStance = s => this.setStance(s);
     this.hud.onGate = () => this.toggleGate();
+    this.hud.onApprove = () => this.judge(true); this.hud.onDeny = () => this.judge(false);
     this.hud.onPersonClose = () => { this.inspecting = null; this.radial.close(); };
     this.controls.onTapAway = () => { this.inspecting = null; this.radial.close(); }; // tap elsewhere: let go of what you were looking at
     this.controls.onSprint = (x, y) => this.commandSprint(x, y); // double tap / double right click: sprint there
@@ -784,6 +786,23 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** The player's Approve / Deny on the traveller at the booth: same rewards and fines as before, now earned by the player's call. */
+  private judge(admit: boolean) {
+    const r = decide(this.checkpoint, this.units, admit);
+    if (!r) return;
+    if (r.admit) { this.travellerAdmitted(r.id); if (r.forged) this.forgery('missed'); return; }
+    if (r.forged) this.forgery('caught'); else if (r.legit) this.wrongDenial(r.id);
+    const u = this.units.find(x => x.id === r.id);
+    if (u) { this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); this.sfx.play('deny', u); } // denied: red cross, no announcement
+  }
+
+  /** A fine for refusing someone whose papers were fine (shown over the inspector). */
+  private wrongDenial(id: number) {
+    const insp = this.units.find(x => x.id === this.checkpoint.inspectorId), u = this.units.find(x => x.id === id);
+    const o = insp ?? u;
+    wrongDeny(this.economy, o ? { x: o.x, y: o.y - o.r - 6 } : null);
+  }
+
   update(_t: number, delta: number) {
     if (this.pause.paused || this.hud.popup.open) return; // a CRT message holds the sim until dismissed
     const dt = Math.min(0.05, delta / 1000);
@@ -791,11 +810,12 @@ export class GameScene extends Phaser.Scene {
     updateBarrier(this.barrier, this.units, dt);
     updateRoadGate(this.roadGate, this.units, dt);
     tickEconomy(this.economy, dt);
-    for (const r of updateCheckpoint(this.checkpoint, this.units, dt)) {
-      if (r.admit) { this.travellerAdmitted(r.id); if (r.forged) this.forgery('missed'); continue; }
-      if (r.forged) this.forgery('caught');
-      const u = this.units.find(x => x.id === r.id);
-      if (u) { this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); this.sfx.play('deny', u); } // denied: red cross, no announcement
+    updateCheckpoint(this.checkpoint, this.units, dt);
+    const waiting = awaitingDecision(this.checkpoint)?.id ?? null;
+    if (waiting !== this.awaitingId) { // a new traveller is waiting for the call: open their papers
+      this.awaitingId = waiting;
+      if (waiting !== null) this.inspecting = waiting;
+      this.hud.setDecision(waiting !== null);
     }
     updateClimbers(this.climbers, this.checkpoint, this.units, dt);
     const shots = updateCombat(this.combat, this.units, dt);

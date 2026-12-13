@@ -130,6 +130,13 @@
   #person-col{position:fixed;right:calc(10px + var(--sar));top:calc(58px + var(--sat));width:min(270px,62vw);
     max-height:calc(100% - 208px - var(--sat) - var(--sab));display:flex;flex-direction:column;gap:8px;overflow:auto}
   #person-col[hidden]{display:none}
+  #decision{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(100px + var(--sab));z-index:20;display:flex;gap:14px;padding:8px}
+  #decision[hidden]{display:none}
+  #decision button{min-width:120px;min-height:64px;padding:8px 18px;border-radius:10px;font:700 18px system-ui,sans-serif;color:#fff;touch-action:manipulation;border:2px solid #fff}
+  #btn-approve{background:#2f7d32} #btn-approve:active{background:#4caf50}
+  #btn-deny{background:#a62a22} #btn-deny:active{background:#d9473d}
+  #person .hint{margin-top:8px;padding:6px 8px;border-radius:6px;background:rgba(200,160,40,.28);font-style:italic}
+  @media (max-width:480px){ #decision{bottom:calc(250px + var(--sab))} #decision button{min-width:100px} }
   #person-col .panel{position:relative;padding:10px 12px 12px;font-size:13px;line-height:1.35;background:rgba(14,20,12,.9)}
   #person-col #person-items .sec{border-top:0;padding-top:0;margin-top:0}
   #person-items .none{color:rgba(232,239,224,.6);font-style:italic}
@@ -236,6 +243,7 @@
   </div>
   <button id="btn-exit" hidden title="Crew gets out (E)"><span class="ic">⇩</span>Get out</button>
 </div>
+<div class="panel" id="decision" hidden><button id="btn-approve">✓ Approve</button><button id="btn-deny">✕ Deny</button></div>
 <div id="person-col" hidden>
   <div class="panel" id="person"><button id="person-close" aria-label="Close">✕</button><div id="person-body"></div></div>
   <div class="panel" id="person-items"></div>

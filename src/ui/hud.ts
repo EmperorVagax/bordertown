@@ -22,6 +22,8 @@ export class Hud {
   onForce = () => {};
   onMinimap = (_wx: number, _wy: number) => {};
   onPersonClose = () => {};
+  onApprove = () => {}; onDeny = () => {};
+  private decisionBar = $('decision');
   private person = $('person-col');
   private personItems = $('person-items');
   private lastItems = '';
@@ -56,6 +58,8 @@ export class Hud {
     $('btn-clear').addEventListener('click', () => this.onClear());
     $('btn-stop').addEventListener('click', () => this.onStop());
     this.exitBtn.addEventListener('click', () => this.onExit());
+    $('btn-approve').addEventListener('click', () => this.onApprove());
+    $('btn-deny').addEventListener('click', () => this.onDeny());
     $('person-close').addEventListener('click', () => this.onPersonClose());
     this.readyBtn.addEventListener('click', () => this.onReady());
     this.forceBtn.addEventListener('click', () => this.onForce());
@@ -111,6 +115,9 @@ export class Hud {
     b.setAttribute('aria-pressed', String(state === 'placing'));
     b.lastChild!.textContent = state === 'placing' ? 'Cancel' : state === 'out' ? 'Crews out' : 'Cleanup';
   }
+
+  /** Show the Approve / Deny buttons while a traveller at the booth waits for the player's call. */
+  setDecision(on: boolean) { this.decisionBar.hidden = !on; }
 
   /** The traveller info panel on the right (passport, then an items window under it); null hides it. */
   showPerson(html: string | null, items = '') {
