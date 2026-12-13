@@ -203,6 +203,16 @@
   #radial.docked .ttl{display:none}
   body.radial-docked #person-col{max-height:calc(100vh - 196px - 216px - 110px - var(--sat))}
   body.radial-docked #person-items{display:none}
+  #carsearch{left:50%;transform:translateX(-50%);bottom:calc(92px + var(--sab));width:min(420px,calc(100vw - 20px));padding:10px;z-index:3}
+  #carsearch[hidden]{display:none}
+  #carsearch .cs-title{font-size:13px;margin-bottom:8px;text-align:center}
+  #carsearch .cs-spots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  #carsearch button{min-height:56px;padding:6px 8px;border-radius:8px;border:1px solid rgba(180,210,150,.45);background:rgba(40,60,30,.9);color:#e8efe0;font-size:14px;position:relative;overflow:hidden}
+  #carsearch button:disabled{opacity:.55}
+  #carsearch button.busy{border-color:#7dff6a}
+  #carsearch button .fill{position:absolute;left:0;bottom:0;height:5px;background:#7dff6a}
+  #carsearch button.go{grid-column:span 3;background:rgba(70,62,30,.92);border-color:rgba(255,226,122,.6)}
+  @media (max-width:480px){ #carsearch{bottom:calc(190px + var(--sab))} }
 </style>
 </head>
 <body>
@@ -225,6 +235,7 @@
   <button id="btn-gate" aria-pressed="false" title="Lower the road barrier: stops vehicles (G)"><span class="ic">⊣</span>Close</button>
   <button id="btn-cleanup" aria-pressed="false" title="Call the cleanup crew, then tap where they should clear bodies and blood (C)"><span class="ic">🧹</span>Cleanup</button>
 </div>
+<div class="panel" id="carsearch" hidden></div>
 <div class="panel" id="ctxbar" hidden>
   <div id="soldier-tools" hidden>
     <div class="col"><div class="cap">Weapon <span class="key">R</span></div>

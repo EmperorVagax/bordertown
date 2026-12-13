@@ -22,6 +22,10 @@ export class Hud {
   onForce = () => {};
   onMinimap = (_wx: number, _wy: number) => {};
   onPersonClose = () => {};
+  onSearchSpot = (_id: string) => {};
+  onSearchDone = () => {};
+  private carSearch = $('carsearch');
+  private lastSearch = '';
   private person = $('person-col');
   private personItems = $('person-items');
   private lastItems = '';
@@ -110,6 +114,33 @@ export class Hud {
     b.classList.toggle('busy', state === 'out');
     b.setAttribute('aria-pressed', String(state === 'placing'));
     b.lastChild!.textContent = state === 'placing' ? 'Cancel' : state === 'out' ? 'Crews out' : 'Cleanup';
+  }
+
+  /**
+   * The car search panel: one big button per spot, ticked once searched, a fill bar on the spot being searched,
+   * and a button to let the car through. null hides it. The buttons are rebuilt only when the state changes.
+   */
+  showCarSearch(st: { spots: { id: string; label: string; done: boolean; busy: boolean; k: number }[]; title: string; anyBusy: boolean } | null) {
+    const key = st ? JSON.stringify(st) : '';
+    if (key === this.lastSearch) return;
+    this.lastSearch = key;
+    this.carSearch.hidden = !st;
+    if (!st) { this.carSearch.replaceChildren(); return; }
+    const title = document.createElement('div'); title.className = 'cs-title'; title.textContent = st.title;
+    const grid = document.createElement('div'); grid.className = 'cs-spots';
+    for (const sp of st.spots) {
+      const b = document.createElement('button'); b.type = 'button';
+      b.textContent = sp.done ? `✓ ${sp.label}` : sp.label;
+      b.disabled = sp.done || st.anyBusy;
+      b.classList.toggle('busy', sp.busy);
+      if (sp.busy) { const f = document.createElement('span'); f.className = 'fill'; f.style.width = `${Math.round(sp.k * 100)}%`; b.append(f); }
+      b.addEventListener('click', () => this.onSearchSpot(sp.id));
+      grid.append(b);
+    }
+    const go = document.createElement('button'); go.type = 'button'; go.className = 'go'; go.textContent = 'Done: let the car through';
+    go.addEventListener('click', () => this.onSearchDone());
+    grid.append(go);
+    this.carSearch.replaceChildren(title, grid);
   }
 
   /** The traveller info panel on the right (passport, then an items window under it); null hides it. */
