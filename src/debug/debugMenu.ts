@@ -1,4 +1,4 @@
-import { DEBUG_ACTIONS, type DebugContext } from './actions';
+import { DEBUG_ACTIONS, DEBUG_SLIDERS, type DebugContext } from './actions';
 
 /** The key that opens and closes the debug menu on desktop. */
 export const DEBUG_KEY = '`';
@@ -35,6 +35,28 @@ export class DebugMenu {
       b.dataset.action = a.id;
       b.addEventListener('click', () => toast(a.run(ctx())));
       row.appendChild(b);
+    }
+    for (const sl of DEBUG_SLIDERS) {
+      let row = groups.get(sl.group);
+      if (!row) {
+        const cap = document.createElement('div');
+        cap.className = 'cap'; cap.textContent = sl.group;
+        row = document.createElement('div');
+        row.className = 'row';
+        this.panel.append(cap, row);
+        groups.set(sl.group, row);
+      }
+      const wrap = document.createElement('label');
+      wrap.className = 'slider';
+      const name = document.createElement('span');
+      const input = document.createElement('input');
+      input.type = 'range'; input.min = String(sl.min); input.max = String(sl.max); input.step = String(sl.step);
+      input.dataset.slider = sl.id;
+      const sync = () => { name.textContent = `${sl.label}: ${sl.show(Number(input.value))}`; };
+      input.value = String(sl.get(ctx())); sync();
+      input.addEventListener('input', () => { sl.set(ctx(), Number(input.value)); sync(); });
+      wrap.append(name, input);
+      row.appendChild(wrap);
     }
     this.tab.addEventListener('click', () => this.toggle());
     window.addEventListener('keydown', e => { if (e.key === DEBUG_KEY) this.toggle(); });

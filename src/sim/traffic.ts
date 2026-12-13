@@ -124,7 +124,7 @@ export function spawnCar(t: Traffic, units: Unit[]): Car | null {
     id: car.id, driverId: driver.id, phase: 'approach', search: 0, slot: t.cars.length, loop: [], walked: 0, replan: 0, held: false,
     contraband: t.rnd() < t.opts.smugglerChance, seized: false,
     driver: { id: car.id, stage: 'queue', checkTime: between(t.rnd, t.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0,
-      identity: generateIdentity(t.rnd, t.opts.today, t.opts.papers), seen: 0, outcome: null, reasons: [], behavior: 'normal' },
+      identity: generateIdentity(t.rnd, t.opts.today, t.opts.papers), seen: 0, outcome: null, reasons: [], behavior: 'normal', impatience: 0, patience: 120 },
   };
   t.cars.push(rec);
   return rec;

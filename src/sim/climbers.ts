@@ -65,7 +65,7 @@ export function pickColumn(rnd: () => number): number | null {
 function registerClimber(cp: Checkpoint, u: Unit): Traveller {
   const tr: Traveller = { id: u.id, stage: 'climbing', checkTime: 0, checkT: 0, target: null, retry: 0, tries: 0,
     identity: generateIdentity(cp.rnd, cp.opts.today, { ...cp.opts.papers, ...TRAVELLER_BEHAVIORS.fleeing.papers }),
-    seen: 0, outcome: null, reasons: ['Crossed the wall illegally'], behavior: 'fleeing', unstick: newUnstick() };
+    seen: 0, outcome: null, reasons: ['Crossed the wall illegally'], behavior: 'fleeing', impatience: 0, patience: 120, unstick: newUnstick() };
   cp.travellers.set(u.id, tr);
   return tr;
 }
