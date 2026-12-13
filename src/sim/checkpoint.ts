@@ -28,6 +28,8 @@ export interface Traveller {
   outcome: Outcome | null;
   reasons: string[]; // why they were denied
   behavior: TravellerBehaviorId; // how they act (see travellerBehaviors.ts)
+  impatience: number; // 0..1 how fed up they are with waiting in line; fills slowly while queued (see IMPATIENCE_TIME)
+  patience: number;   // s of waiting it takes them to fill up
   unstick?: Unstick; // set for wall climbers: detours round obstacles that snag them (see unstick.ts)
 }
 
@@ -47,8 +49,12 @@ export interface CheckpointOptions {
   today: GameDate;               // the in-game date the inspector checks expiry against
 }
 
+export const QUEUE_RUN = 9;
+export const QUEUE_COLS = 3;
+export const QUEUE_CAP = QUEUE_RUN * QUEUE_COLS;
+
 // arrivals are sparse and irregular: sometimes two close together, sometimes a long quiet spell
-export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: 6, spawnEvery: [6, 28], checkTime: [3, 7], papers: DEFAULT_PAPERS, catchChance: 0.6, today: GAME_DATE };
+export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: QUEUE_CAP, spawnEvery: [6, 28], checkTime: [3, 7], papers: DEFAULT_PAPERS, catchChance: 0.6, today: GAME_DATE };
 
 export interface Checkpoint {
   inspectorId: number;
@@ -58,6 +64,8 @@ export interface Checkpoint {
   line: number[];          // waiting, front first
   current: number | null;  // called forward or being checked
   spawnT: number;          // s until the next arrival
+  flow: number;            // migrant flow multiplier (debug slider): 0 = nobody arrives, 1 = normal
+  clock: number;           // s since the checkpoint opened: drives the slow ramp-up of arrivals
   served: number;          // travellers cleared so far
   turnedBack: number;      // travellers sent back north (booth closed on them)
   deported: number;        // taken north of the wall by a guard and let go
@@ -82,8 +90,24 @@ export const RETURN_SPOT: Pt = { x: cellCenter(BOOTH_X), y: cellCenter(0) };
 export const FOOT_GATE = { x: FOOT_X * TS + 1, y: STOP_LINE_Y * TS + 1, len: TS - 6 };
 export const FOOT_GATE_SWING = 0.8; // s for a full swing
 
+/**
+ * The line zigzags over three columns west of the stop line, nine spots each: up the footpath, back down
+ * beside it, then up again. Both ends of the zigzag sit at the top of the pen, so new arrivals walk
+ * along the open rows north of it to the back of the line.
+ */
+
 /** Waiting spot `i` in the line (0 = right behind the stop line). */
-export const queueSpot = (i: number): Pt => ({ x: PATH_X, y: cellCenter(QUEUE_Y0 - i) });
+export const queueSpot = (i: number): Pt => {
+  const col = Math.floor(i / QUEUE_RUN), j = i % QUEUE_RUN;
+  const row = col % 2 === 0 ? QUEUE_Y0 - j : QUEUE_Y0 - (QUEUE_RUN - 1 - j); // even runs go north, odd runs come back south
+  return { x: cellCenter(FOOT_X - col), y: cellCenter(row) };
+};
+
+/** Arrival ramp: the flow starts at RAMP_START of the base rate and climbs to RAMP_END over RAMP_TIME seconds. */
+export const RAMP_START = 0.5, RAMP_END = 2, RAMP_TIME = 900;
+export const arrivalRate = (cp: Checkpoint) => cp.flow * (RAMP_START + (RAMP_END - RAMP_START) * Math.min(1, cp.clock / RAMP_TIME));
+/** Typical seconds a migrant waits before their impatience bar is full (each person varies around it). */
+export const IMPATIENCE_TIME: [number, number] = [90, 180];
 
 const GONE_KEPT = 20; // departed travellers remembered for the info panel
 const ARRIVE = 3;   // px: close enough to a spot to count as standing on it
@@ -96,11 +120,11 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export function createCheckpoint(units: Unit[], opts: Partial<CheckpointOptions> = {}, rnd: () => number = Math.random): Checkpoint {
   const o = { ...DEFAULT_OPTIONS, ...opts };
   // the line can't run off the top of the map
-  o.maxQueue = Math.max(1, Math.min(o.maxQueue, QUEUE_Y0));
+  o.maxQueue = Math.max(1, Math.min(o.maxQueue, QUEUE_CAP));
   const insp = makeUnit(nextId(units), 'inspector', INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 'inspector');
   insp.heading = 0; // faces the lane
   units.push(insp);
-  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, served: 0, turnedBack: 0, denied: 0, escaped: 0, caught: 0, deported: 0, closed: false, gateK: 1, opts: o, rnd };
+  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, flow: 1, clock: 0, served: 0, turnedBack: 0, denied: 0, escaped: 0, caught: 0, deported: 0, closed: false, gateK: 1, opts: o, rnd };
 }
 
 /** Send `u` to `p` (re-plans only when the target changes, or when it got pushed off and stopped). */
@@ -136,12 +160,17 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
   cp.gateK = cp.closed ? Math.max(0, cp.gateK - gs) : Math.min(1, cp.gateK + gs);
 
   // arrivals: one at a time from the north edge, while there is room in the line
-  cp.spawnT -= dt;
-  if (cp.spawnT <= 0) {
+  cp.clock += dt;
+  const rate = arrivalRate(cp);
+  if (rate > 0) cp.spawnT -= dt * rate; // a higher flow counts the wait down faster
+  if (rate > 0 && cp.spawnT <= 0) {
     const u = spawnTraveller(cp, units);
     if (u) { byId.set(u.id, u); cp.spawnT = gap(cp.rnd, cp.opts.spawnEvery); }
     else cp.spawnT = 0.5; // line full or someone in the way: look again shortly
   }
+
+  // waiting wears people down: impatience creeps up while they stand in line (it just stays full once it is)
+  for (const id of cp.line) { const tr = cp.travellers.get(id); if (tr) tr.impatience = Math.min(1, tr.impatience + dt / tr.patience); }
 
   // the line: everyone shuffles up to their spot
   cp.line.forEach((id, i) => walkTo(byId.get(id)!, cp.travellers.get(id)!, queueSpot(i), dt));
@@ -240,7 +269,7 @@ export function spawnTraveller(cp: Checkpoint, units: Unit[], behavior: Travelle
   const b: TravellerBehavior = TRAVELLER_BEHAVIORS[behavior];
   const papers = { ...cp.opts.papers, ...b.papers };
   cp.travellers.set(u.id, { id: u.id, stage: 'queue', checkTime: between(cp.rnd, cp.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0,
-    identity: generateIdentity(cp.rnd, cp.opts.today, papers), seen: 0, outcome: null, reasons: [], behavior });
+    identity: generateIdentity(cp.rnd, cp.opts.today, papers), seen: 0, outcome: null, reasons: [], behavior, impatience: 0, patience: between(cp.rnd, IMPATIENCE_TIME) });
   cp.line.push(u.id);
   return u;
 }
