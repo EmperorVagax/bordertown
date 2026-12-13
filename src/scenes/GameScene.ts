@@ -181,11 +181,12 @@ export class GameScene extends Phaser.Scene {
     };
     // title screen: hold the sim (without the Pause overlay) until New Game
     this.pause.locked = true; this.pause.set(true, false);
-    new MainMenu(this.music, () => { this.pause.locked = false; this.pause.set(false, false); });
+    new MainMenu(this.music, () => { this.pause.locked = false; this.pause.set(false, false);
+      this.announceMission(startNextMission(this.missions), 'brief'); // first order waits for New Game
+    });
     this.hud.setGate(!this.roadGate.open);
     this.hud.setFunds(this.economy.funds);
     onTransaction(this.economy, tx => { this.hud.setFunds(tx.balance, tx.amount); if (tx.amount) this.sfx.play(tx.amount > 0 ? 'coin' : 'loss'); });
-    this.announceMission(startNextMission(this.missions), 'brief');
     this.moneyLayer = new MoneyLayer(this, this.economy);
     this.idleLayer = new IdleLayer(this, this.idle);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id), this.blood);
