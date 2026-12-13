@@ -33,6 +33,7 @@ import { createLife, updateLife } from '../prison/life';
 import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '../prison/actions';
 import { RadialMenu } from '../ui/radialMenu';
 import { PauseMenu } from '../ui/pauseMenu';
+import { MainMenu } from '../ui/mainMenu';
 import { createMissionLog, startNextMission, recordMissionEvent, missionLines, type MissionDef } from '../sim/missions';
 import { createTown, lotAt, buildGarage, buyJeep, garageBlocked, jeepBlocked, PRICES_TOWN, type Lot } from '../town/lots';
 import { renderGarage } from '../town/art';
@@ -170,6 +171,9 @@ export class GameScene extends Phaser.Scene {
       if (p) this.sfx.pause(); else this.sfx.resume();
       if (p) this.tweens.pauseAll(); else this.tweens.resumeAll();
     };
+    // title screen: hold the sim (without the Pause overlay) until New Game
+    this.pause.locked = true; this.pause.set(true, false);
+    new MainMenu(this.music, () => { this.pause.locked = false; this.pause.set(false, false); });
     this.hud.setGate(!this.roadGate.open);
     this.hud.setFunds(this.economy.funds);
     onTransaction(this.economy, tx => this.hud.setFunds(tx.balance, tx.amount));
