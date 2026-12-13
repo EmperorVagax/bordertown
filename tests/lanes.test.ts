@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { makeUnit, updateUnits, orderMove, type Unit } from '../src/sim/units';
 import { cellCenter, cellOf, laneOk, MAIN_ROAD_MID_X, isRoadCell } from '../src/world/map';
 import { findPath, type Pt } from '../src/sim/pathfinding';
-import { createTraffic, updateTraffic, spawnCar } from '../src/sim/traffic';
+import { createTraffic, updateTraffic, spawnCar, finishSearch } from '../src/sim/traffic';
 import { createBarrier, updateBarrier, removeBarrier } from '../src/sim/barrier';
 import { createRoadGate, updateRoadGate, removeRoadGate } from '../src/sim/roadGate';
 import { createCleanup, callCleanup, updateCleanup } from '../src/cleanup/cleanup';
@@ -143,6 +143,7 @@ describe('vehicles stop for what is in their way', () => {
         updateBarrier(barrier, units, DT); updateRoadGate(gate, units, DT);
         updateCleanup(c, units, blood, DT, { barrier, roadGate: gate });
         updateTraffic(traffic, units, barrier, gate, DT);
+        for (const c of traffic.cars) if (c.phase === 'search') finishSearch(traffic, c.id); // the player waves each car on
         updateUnits(units, DT);
         if (!units.includes(van) || van.vehicle !== null) continue;
         if (van.y < WALL_Y0 * TS) reachedNorth = true;

@@ -1,7 +1,7 @@
 import { createClimbers } from '../src/sim/climbers';
 import { describe, it, expect, afterEach } from 'vitest';
 import { updateUnits, makeUnit, nextId, orderMove, type Unit } from '../src/sim/units';
-import { createTraffic, updateTraffic, spawnCar, carSlot, windowSpot, searchLoop, loopLength, decideCar, carById, carStatus,
+import { createTraffic, updateTraffic, spawnCar, carSlot, windowSpot, searchSpot, finishSearch, spotPoint, SEARCH_SPOTS, decideCar, carById, carStatus,
   STOP_ZONE, GUARD_POST, DEFAULT_TRAFFIC, OFFICER_SEAT, GUARD_SEAT, HUT_DOOR_IN, ALERT_Y, type Traffic, type TrafficEvent } from '../src/sim/traffic';
 import { createBarrier, updateBarrier, removeBarrier, type Barrier } from '../src/sim/barrier';
 import { createRoadGate, updateRoadGate, toggleRoadGate, removeRoadGate, type RoadGate } from '../src/sim/roadGate';
@@ -21,7 +21,9 @@ const lcg = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0
 /** The road as the game sets it up: the automatic boom (down) and the player's sliding gate. */
 interface Road { barrier: Barrier; gate: RoadGate }
 let road: Road | null = null;
-afterEach(() => { if (road) { removeBarrier(road.barrier); removeRoadGate(road.gate); } road = null; });
+/** Most tests don't care about the search: the player waves each car on as soon as it is waiting to be searched. */
+let manualSearch = false;
+afterEach(() => { manualSearch = false; if (road) { removeBarrier(road.barrier); removeRoadGate(road.gate); } road = null; });
 function setup(gateOpen = true) {
   const units: Unit[] = [];
   const t = createTraffic(units, { checkTime: [2, 2], spawnEvery: null }, lcg(7));
@@ -36,6 +38,7 @@ function run(units: Unit[], t: Traffic, r: Road, seconds: number, until?: () => 
     updateRoadGate(r.gate, units, DT);
     events.push(...updateTraffic(t, units, r.barrier, r.gate, DT));
     updateUnits(units, DT);
+    if (!manualSearch) for (const c of t.cars) if (c.phase === 'search') finishSearch(t, c.id);
     each?.();
     if (until?.()) break;
   }
@@ -120,6 +123,7 @@ describe('cars at the checkpoint', () => {
 
   it('the officer walks to the driver\'s window and reads the papers, with the same progress as on foot', () => {
     const { units, t, road } = setup();
+    manualSearch = true;
     const c = spawnCar(t, units)!;
     run(units, t, road, 40, () => c.driver.checkT > 0);
     const off = unit(units, t.officerId), car = unit(units, c.id);
@@ -134,25 +138,69 @@ describe('cars at the checkpoint', () => {
     expect(c.phase).toBe('search');
   });
 
-  it('the guard walks once round the car with the mirror; the loop is the progress, 0 to 1', () => {
+  it('the car waits for the player to search it: nothing happens until a spot is tapped', () => {
     const { units, t, road } = setup();
+    manualSearch = true;
     const c = spawnCar(t, units)!;
     run(units, t, road, 60, () => c.phase === 'search');
+    run(units, t, road, 30);
+    expect(c.phase).toBe('search');
+    expect(c.search).toBe(0);
+    expect(c.current).toBeNull();
+  });
+
+  it('tapping a spot sends the guard there; it takes that spot\'s time, then the spot is done', () => {
+    const { units, t, road } = setup();
+    manualSearch = true;
+    const c = spawnCar(t, units)!;
+    c.contraband = false; c.hideAt = null;
+    run(units, t, road, 60, () => c.phase === 'search');
+    expect(searchSpot(t, c.id, 'boot')).toBe(true);
+    expect(searchSpot(t, c.id, 'wheels')).toBe(false); // the guard is busy
     const car = unit(units, c.id), guard = unit(units, t.guardId);
-    const k: number[] = [];
-    const angles: number[] = [];
-    run(units, t, road, 40, () => c.phase !== 'search', () => {
-      k.push(c.search);
-      if (c.search > 0) angles.push(Math.atan2(guard.y - car.y, guard.x - car.x));
-    });
-    expect(k.every((v, i) => i === 0 || v >= k[i - 1])).toBe(true);
+    run(units, t, road, 20, () => c.done.length > 0);
+    const p = spotPoint(car, 'boot');
+    expect(Math.hypot(guard.x - p.x, guard.y - p.y)).toBeLessThan(10);
+    expect(c.done).toEqual(['boot']);
+    expect(c.search).toBeCloseTo(1 / SEARCH_SPOTS.length);
+    expect(c.phase).toBe('search');
+    expect(searchSpot(t, c.id, 'boot')).toBe(false); // already searched
+  });
+
+  it('searching takes time while the queue waits', () => {
+    const { units, t, road } = setup();
+    manualSearch = true;
+    const c = spawnCar(t, units)!;
+    c.contraband = false; c.hideAt = null;
+    run(units, t, road, 60, () => c.phase === 'search');
+    searchSpot(t, c.id, 'engine');
+    run(units, t, road, 20, () => c.current === 'engine' && c.spotT > 0.5);
+    expect(c.done).toHaveLength(0);
+    expect(c.spotT).toBeGreaterThan(0.5);
+  });
+
+  it('the player can wave the car on at any point, with or without searching', () => {
+    const { units, t, road } = setup();
+    manualSearch = true;
+    const c = spawnCar(t, units)!;
+    run(units, t, road, 60, () => c.phase === 'search');
+    expect(finishSearch(t, c.id)).toBe(true);
+    const ev = run(units, t, road, 120, () => t.gone.has(c.id));
+    expect(ev.map(e => e.kind)).toEqual(['searched', 'passed']);
+  });
+
+  it('searching every spot ends the search by itself', () => {
+    const { units, t, road } = setup();
+    manualSearch = true;
+    const c = spawnCar(t, units)!;
+    c.contraband = false; c.hideAt = null;
+    run(units, t, road, 60, () => c.phase === 'search');
+    for (const sp of SEARCH_SPOTS) {
+      expect(searchSpot(t, c.id, sp.id)).toBe(true);
+      run(units, t, road, 30, () => c.done.includes(sp.id));
+    }
     expect(c.search).toBe(1);
-    // he went all the way round: the angle around the car swept a full turn
-    let swept = 0;
-    for (let i = 1; i < angles.length; i++) { let d = angles[i] - angles[i - 1]; d = Math.atan2(Math.sin(d), Math.cos(d)); swept += d; }
-    expect(Math.abs(swept)).toBeGreaterThan(Math.PI * 1.8);
-    // and never bumped into it
-    expect(searchLoop(car).every(p => Math.hypot(p.x - car.x, p.y - car.y) > car.r + guard.r)).toBe(true);
+    expect(c.phase).not.toBe('search');
   });
 
   it('once searched, the car drives through into town and off the map', () => {
@@ -241,6 +289,7 @@ describe('cars at the checkpoint', () => {
 
   it('cars queue behind each other and are dealt with one at a time', () => {
     const { units, t, road } = setup();
+    manualSearch = true;
     const a = spawnCar(t, units)!;
     run(units, t, road, 3);
     const b = spawnCar(t, units)!;
@@ -249,6 +298,7 @@ describe('cars at the checkpoint', () => {
     const cb = unit(units, b.id), s1 = carSlot(1);
     run(units, t, road, 8);
     expect(Math.hypot(cb.x - s1.x, cb.y - s1.y)).toBeLessThan(12);
+    manualSearch = false;
     run(units, t, road, 200, () => t.gone.has(b.id));
     expect(t.passed).toBe(2);
     expect(cb.y).toBeGreaterThan((H - 3) * TS);
@@ -298,7 +348,7 @@ describe('cars at the checkpoint', () => {
     expect(act.group).toBe('Spawn');
     act.run({ economy: createEconomy(), checkpoint: createCheckpoint(units), traffic: t, units, climbers: createClimbers() });
     expect(t.cars).toHaveLength(1);
-    expect(loopLength(searchLoop(unit(units, t.cars[0].id)))).toBeGreaterThan(200);
+    expect(t.cars[0].phase).toBe('approach');
   });
 });
 
@@ -314,32 +364,51 @@ describe('car entry fee', () => {
 });
 
 describe('smuggler cars', () => {
-  const drive = (smugglerChance: number, findChance: number) => {
+  /** Park a smuggler's car and search the given spots in order; the player waves it on if nothing turns up. */
+  const drive = (smugglerChance: number, spots: (hideAt: string | null) => string[]) => {
     const units: Unit[] = [];
-    const t = createTraffic(units, { checkTime: [2, 2], spawnEvery: null, smugglerChance, findChance }, lcg(7));
+    const t = createTraffic(units, { checkTime: [2, 2], spawnEvery: null, smugglerChance }, lcg(7));
     const r: Road = { barrier: createBarrier(false, false), gate: createRoadGate(true) };
     road = r;
-    spawnCar(t, units);
-    const events = run(units, t, r, 120, () => t.passed > 0);
-    return { t, events, kinds: events.map(e => e.kind) };
+    manualSearch = true;
+    const c = spawnCar(t, units)!;
+    const events = run(units, t, r, 60, () => c.phase === 'search');
+    for (const id of spots(c.hideAt)) {
+      searchSpot(t, c.id, id as never);
+      events.push(...run(units, t, r, 30, () => c.phase !== 'search' || c.current === null && c.done.includes(id as never)));
+    }
+    finishSearch(t, c.id);
+    events.push(...run(units, t, r, 120, () => t.passed > 0));
+    return { t, c, events, kinds: events.map(e => e.kind) };
   };
 
-  it('a found smuggler is seized for a reward and does not get through as one', () => {
-    const { t, kinds } = drive(1, 1);
+  it('a smuggler hides contraband in exactly one spot', () => {
+    const { c } = drive(1, () => []);
+    expect(SEARCH_SPOTS.map(s => s.id)).toContain(c.hideAt);
+    expect(drive(0, () => []).c.hideAt).toBeNull();
+  });
+
+  it('searching the right spot seizes it for a reward and the car does not get through as a smuggler', () => {
+    const { t, c, kinds } = drive(1, h => [h!]);
     expect(kinds).toContain('seized');
     expect(kinds).not.toContain('smuggled');
-    expect(t.gone.size + t.cars.length).toBe(1);
+    expect(c.seized).toBe(true);
     expect(t.cars[0]?.contraband ?? false).toBe(false);
   });
 
-  it('a missed smuggler gets through and is a penalty', () => {
-    const { kinds } = drive(1, 0);
+  it('searching only the wrong spots finds nothing, and the smuggler gets through as a penalty', () => {
+    const { kinds } = drive(1, h => [SEARCH_SPOTS.find(s => s.id !== h)!.id]);
     expect(kinds).not.toContain('seized');
     expect(kinds).toContain('smuggled');
   });
 
+  it('waving the car on without searching lets the smuggler through', () => {
+    const { kinds } = drive(1, () => []);
+    expect(kinds).toContain('smuggled');
+  });
+
   it('an honest car raises neither', () => {
-    const { kinds } = drive(0, 1);
+    const { kinds } = drive(0, () => ['boot']);
     expect(kinds).toContain('passed');
     expect(kinds).not.toContain('seized');
     expect(kinds).not.toContain('smuggled');
