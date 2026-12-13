@@ -5,6 +5,7 @@ import paper from '../assets/audio/paper-bag.mp3';
 import { SPATIAL, shotParams } from './spatial';
 import { PAPER_SPATIAL } from './paperSound';
 import { clamp01 } from './musicState';
+import { SFX_DEFS, canPlay, type SfxName } from './synth';
 
 const KEYS = ['sfx-gunshot-1', 'sfx-gunshot-2'];
 const PAPER_KEY = 'sfx-paper-bag';
@@ -17,6 +18,7 @@ export class Sfx {
   private master?: GainNode;
   private reverb?: ConvolverNode;
   private paused = false;
+  private lastPlayed = new Map<SfxName, number>();
 
   /** `isMuted` is the music's mute, so one switch silences everything. */
   constructor(private scene: Phaser.Scene, private isMuted: () => boolean = () => false) {}
@@ -67,6 +69,52 @@ export class Sfx {
     src.start();
   }
 
+  /** A generated effect (see synth.ts). With a world position it is panned and quieted by distance; without, it is a plain UI sound. */
+  play(name: SfxName, at?: { x: number; y: number }) {
+    if (this.paused || this.scene.sound.locked || !this.setup() || !this.ctx || !this.master) return;
+    this.updateMaster();
+    if (this.master.gain.value <= 0) return;
+    const ctx = this.ctx, def = SFX_DEFS[name], now = ctx.currentTime;
+    if (!canPlay(this.lastPlayed.get(name), now)) return;
+    let gain = def.volume, pan = 0, lowpass = 18000;
+    if (at) {
+      const cam = this.scene.cameras.main;
+      const p = shotParams(at.x, at.y, cam.worldView.centerX, cam.worldView.centerY, cam.worldView.width / 2, 0.5, PAPER_SPATIAL);
+      gain *= p.gain; pan = p.pan; lowpass = p.lowpass;
+      if (gain < 0.01) return;
+    }
+    this.lastPlayed.set(name, now);
+    const out = ctx.createGain(); out.gain.value = gain;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = lowpass;
+    const sp = ctx.createStereoPanner(); sp.pan.value = pan;
+    out.connect(lp); lp.connect(sp); sp.connect(this.master);
+    let end = now;
+    for (const l of def.layers) {
+      const t0 = now + (l.at ?? 0), t1 = t0 + l.dur, atk = l.attack ?? 0.004;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(l.gain, t0 + Math.min(atk, l.dur / 2));
+      env.gain.exponentialRampToValueAtTime(0.0001, t1);
+      env.connect(out);
+      let src: AudioScheduledSourceNode;
+      if (l.kind === 'tone') {
+        const o = ctx.createOscillator(); o.type = l.wave ?? 'sine';
+        o.frequency.setValueAtTime(l.f0, t0);
+        if (l.f1) o.frequency.exponentialRampToValueAtTime(l.f1, t1);
+        o.connect(env); src = o;
+      } else {
+        const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx); n.loop = true;
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = l.q ?? 1;
+        bp.frequency.setValueAtTime(l.f0, t0);
+        if (l.f1) bp.frequency.exponentialRampToValueAtTime(l.f1, t1);
+        n.connect(bp); bp.connect(env); src = n;
+      }
+      src.start(t0); src.stop(t1 + 0.02);
+      end = Math.max(end, t1 + 0.02);
+    }
+    setTimeout(() => { out.disconnect(); lp.disconnect(); sp.disconnect(); }, (end - now + 0.2) * 1000);
+  }
+
   /** One quiet paper rustle at a world position. `onEnd` fires when it finishes by itself; returns a stop function (null if nothing played). */
   playPaperAt(x: number, y: number, gainMul: number, onEnd: () => void): (() => void) | null {
     if (this.paused || this.scene.sound.locked || !this.setup() || !this.ctx || !this.master) return null;
@@ -90,6 +138,15 @@ export class Sfx {
     src.start();
     return () => { if (done) return; done = true; src.onended = null; try { src.stop(); } catch { /* already stopped */ } free(); };
   }
+}
+
+let noise: AudioBuffer | undefined;
+function noiseBuffer(ctx: AudioContext) {
+  if (noise && noise.sampleRate === ctx.sampleRate) return noise;
+  noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const d = noise.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return noise;
 }
 
 /** Procedural reverb: stereo noise with an exponential decay. */

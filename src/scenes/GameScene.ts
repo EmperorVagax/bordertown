@@ -101,6 +101,7 @@ export class GameScene extends Phaser.Scene {
 
   paper!: PaperChecks;            // quiet paper rustle while papers are checked
   sfx!: Sfx;                      // positional gunshots
+  private gateSeen = { barrier: false, road: false }; // last open/closed state heard, so a swing makes one sound
   music!: Music;                  // looping background track (pause()/resume() for menus)
 
   constructor() { super('game'); }
@@ -116,6 +117,10 @@ export class GameScene extends Phaser.Scene {
       return who ? this.sfx.playPaperAt(who.x, who.y, PAPER.volume, onEnd) : null;
     });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.paper.stopAll());
+    const tap = (e: Event) => { if ((e.target as HTMLElement | null)?.closest?.('button')) this.sfx.play('tap'); };
+    document.addEventListener('click', tap);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => document.removeEventListener('click', tap));
+    this.gateSeen = { barrier: this.barrier.open, road: this.roadGate.open };
     this.music.start();           // plays once the browser unlocks audio (first tap or key)
     this.input.keyboard?.on('keydown-M', () => this.music.toggleMute());
     const terrain = renderTerrain(TERRAIN_SCALE);
@@ -177,7 +182,7 @@ export class GameScene extends Phaser.Scene {
     new MainMenu(this.music, () => { this.pause.locked = false; this.pause.set(false, false); });
     this.hud.setGate(!this.roadGate.open);
     this.hud.setFunds(this.economy.funds);
-    onTransaction(this.economy, tx => this.hud.setFunds(tx.balance, tx.amount));
+    onTransaction(this.economy, tx => { this.hud.setFunds(tx.balance, tx.amount); if (tx.amount) this.sfx.play(tx.amount > 0 ? 'coin' : 'loss'); });
     this.announceMission(startNextMission(this.missions), 'brief');
     this.moneyLayer = new MoneyLayer(this, this.economy);
     this.idleLayer = new IdleLayer(this, this.idle);
@@ -622,7 +627,7 @@ export class GameScene extends Phaser.Scene {
   private travellerAdmitted(id: number) {
     this.countAdmitted();
     const u = this.units.find(x => x.id === id);
-    if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: true });
+    if (u) { this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: true }); this.sfx.play('stamp', u); }
     const insp = this.units.find(x => x.id === this.checkpoint.inspectorId);
     travellerAdmitted(this.economy, insp ? { x: insp.x, y: insp.y - insp.r - 6 } : u ? { x: u.x, y: u.y - u.r - 6 } : null);
   }
@@ -704,11 +709,13 @@ export class GameScene extends Phaser.Scene {
     const name = TYPES[v.type].name;
     if (!n) { this.hud.toast(`${name} is full.`); return; }
     this.markers.push({ x: v.x, y: v.y, t: 0 });
+    this.sfx.play('door', v);
     if (n < sel.length) this.hud.toast(`${n} getting in. The ${name.toLowerCase()} only has ${freeSeats(v)} free seat${freeSeats(v) > 1 ? 's' : ''}.`);
   }
 
   private exitVehicles() {
     if (!orderUnload(this.units.filter(u => u.selected))) this.hud.toast('Select a vehicle with crew to let them out.');
+    else for (const u of this.units) if (u.selected && isVehicle(u)) this.sfx.play('door', u);
   }
 
   /** Black smoke from the exhaust: a thick puff as the engine catches, then wisps while pulling away. */
@@ -788,7 +795,7 @@ export class GameScene extends Phaser.Scene {
       if (r.admit) { this.travellerAdmitted(r.id); if (r.forged) this.forgery('missed'); continue; }
       if (r.forged) this.forgery('caught');
       const u = this.units.find(x => x.id === r.id);
-      if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); // denied: red cross, no announcement
+      if (u) { this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); this.sfx.play('deny', u); } // denied: red cross, no announcement
     }
     updateClimbers(this.climbers, this.checkpoint, this.units, dt);
     const shots = updateCombat(this.combat, this.units, dt);
@@ -809,6 +816,9 @@ export class GameScene extends Phaser.Scene {
       carAdmitted(this.economy, at);
     }
     if (this.roadGate.open !== gateWas) this.hud.setGate(!this.roadGate.open);
+    if (this.barrier.open !== this.gateSeen.barrier) this.sfx.play('gate', { x: PIVOT.x, y: PIVOT.y });
+    else if (this.roadGate.open !== this.gateSeen.road) this.sfx.play('gate', { x: RAIL.x0, y: RAIL.y });
+    this.gateSeen = { barrier: this.barrier.open, road: this.roadGate.open };
     const checking: number[] = []; // ids whose papers are being read right now: the foot traveller at the booth, drivers at the window
     const fp = checkProgress(this.checkpoint);
     if (fp) checking.push(fp.id);
@@ -823,6 +833,7 @@ export class GameScene extends Phaser.Scene {
       else if (was) u.speedMul = 1;
     }
     updateUnits(this.units, dt);
+    for (const u of this.units) if (u.started) this.sfx.play('engine', u); // engine catches
     updateStaffGate(this.staffGate, this.units, dt);
     updateIdle(this.idle, this.units, this.combat, dt);
     this.syncSprites();
@@ -870,6 +881,7 @@ export class GameScene extends Phaser.Scene {
 
     this.combatLayer.onShots(shots, this.units);
     for (const s of shots) if (s.kind === 'ranged') this.sfx.playAt(s.from.x, s.from.y); // every firer, each burst shot
+    for (const s of shots) if (s.kind === 'melee' && s.hit) this.sfx.play('baton', s.to);
     this.combatLayer.update(this.units, dt, css);
     this.moneyLayer.update(dt);
     this.idleLayer.update(this.units, dt, u => this.sprites.get(u.id)?.rotation ?? u.heading);
