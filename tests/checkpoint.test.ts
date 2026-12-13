@@ -223,3 +223,50 @@ describe('forged papers at the booth', () => {
     }
   });
 });
+
+describe('queue pen, arrival ramp and impatience', () => {
+  it('every spot of the zigzag is free ground, and spots are distinct and one cell apart', async () => {
+    const { QUEUE_CAP } = await import('../src/sim/checkpoint');
+    expect(QUEUE_CAP).toBeGreaterThan(6);
+    for (let i = 0; i < QUEUE_CAP; i++) {
+      const p = queueSpot(i);
+      expect(canStand(p.x, p.y, 9)).toBe(true);
+      if (i) { const q = queueSpot(i - 1); expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeLessThanOrEqual(TS + 0.1); }
+    }
+  });
+
+  it('arrivals ramp up slowly and follow the flow multiplier', async () => {
+    const { arrivalRate, RAMP_TIME } = await import('../src/sim/checkpoint');
+    const { cp } = setup();
+    const r0 = arrivalRate(cp);
+    cp.clock = RAMP_TIME / 2;
+    const r1 = arrivalRate(cp);
+    cp.clock = RAMP_TIME * 2;
+    const r2 = arrivalRate(cp);
+    expect(r0).toBeLessThan(r1); expect(r1).toBeLessThan(r2);
+    cp.flow = 2; expect(arrivalRate(cp)).toBeCloseTo(r2 * 2);
+    cp.flow = 0; expect(arrivalRate(cp)).toBe(0);
+  });
+
+  it('flow 0 stops arrivals', () => {
+    const { units, cp } = setup({ spawnEvery: [1, 1] });
+    cp.flow = 0;
+    run(units, cp, 30);
+    expect(cp.travellers.size).toBe(0);
+  });
+
+  it('impatience fills slowly while waiting in line, not at the booth', () => {
+    const { units, cp } = setup({ spawnEvery: [999, 999], checkTime: [999, 999] });
+    cp.spawnT = 0; cp.clock = 1e5;
+    run(units, cp, 2);
+    const first = [...cp.travellers.values()][0];
+    run(units, cp, 60);
+    expect(first.impatience).toBeGreaterThanOrEqual(0);
+    const waiting = cp.line.length ? cp.travellers.get(cp.line[0])! : null;
+    if (waiting) { expect(waiting.impatience).toBeGreaterThan(0); expect(waiting.impatience).toBeLessThan(1); }
+    run(units, cp, 400);
+    for (const id of cp.line) expect(cp.travellers.get(id)!.impatience).toBe(1);
+    const atBooth = cp.current !== null ? cp.travellers.get(cp.current)! : null;
+    if (atBooth) expect(atBooth.impatience).toBeLessThan(1);
+  });
+});

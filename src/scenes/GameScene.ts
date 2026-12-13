@@ -34,6 +34,7 @@ import { createLife, updateLife } from '../prison/life';
 import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '../prison/actions';
 import { RadialMenu } from '../ui/radialMenu';
 import { PauseMenu } from '../ui/pauseMenu';
+import { MainMenu } from '../ui/mainMenu';
 import { createMissionLog, startNextMission, recordMissionEvent, missionLines, type MissionDef } from '../sim/missions';
 import { createTown, lotAt, buildGarage, buyJeep, garageBlocked, jeepBlocked, PRICES_TOWN, type Lot } from '../town/lots';
 import { renderGarage } from '../town/art';
@@ -176,6 +177,9 @@ export class GameScene extends Phaser.Scene {
       if (p) this.sfx.pause(); else this.sfx.resume();
       if (p) this.tweens.pauseAll(); else this.tweens.resumeAll();
     };
+    // title screen: hold the sim (without the Pause overlay) until New Game
+    this.pause.locked = true; this.pause.set(true, false);
+    new MainMenu(this.music, () => { this.pause.locked = false; this.pause.set(false, false); });
     this.hud.setGate(!this.roadGate.open);
     this.hud.setFunds(this.economy.funds);
     onTransaction(this.economy, tx => { this.hud.setFunds(tx.balance, tx.amount); if (tx.amount) this.sfx.play(tx.amount > 0 ? 'coin' : 'loss'); });
@@ -896,6 +900,14 @@ export class GameScene extends Phaser.Scene {
     for (const u of this.units) if (u.selected) {
       a.fillStyle(0x000000, 0.6).fillRect(u.x - 12, u.y - u.r - 12, 24, 4);
       a.fillStyle(0x7dff6a, 1).fillRect(u.x - 12, u.y - u.r - 12, 24 * u.hp / u.maxHp, 4);
+    }
+    // impatience of the people waiting in line: a thin bar over each head that fills (and turns red) as they wait
+    for (const id of this.checkpoint.line) {
+      const tr = this.checkpoint.travellers.get(id), u = this.units.find(x => x.id === id);
+      if (!tr || !u || tr.impatience < 0.03) continue;
+      const w = 14, x = u.x - w / 2, y = u.y - u.r - 8;
+      a.fillStyle(0x000000, 0.6).fillRect(x - 1, y - 1, w + 2, 4);
+      a.fillStyle(tr.impatience >= 1 ? 0xff4a3a : tr.impatience > 0.66 ? 0xff9a3a : 0xffd34d, 1).fillRect(x, y, w * tr.impatience, 2);
     }
     // seat pips under the player's own vehicles (the jeeps): filled = someone inside (first one drives).
     // The game's own vehicles (migrants' cars, the cleanup van) have none.

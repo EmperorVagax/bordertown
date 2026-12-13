@@ -69,3 +69,25 @@ export const DEBUG_ACTIONS: DebugAction[] = [
       : 'Debug: the road queue is full or the road entrance is busy. Try again in a moment.',
   },
 ];
+
+/** A slider in the debug menu: `get`/`set` read and write one game value, `show` formats it for the label. */
+export interface DebugSlider {
+  id: string;
+  label: string;
+  group: string;
+  min: number;
+  max: number;
+  step: number;
+  get: (c: DebugContext) => number;
+  set: (c: DebugContext, v: number) => void;
+  show: (v: number) => string;
+}
+
+export const DEBUG_SLIDERS: DebugSlider[] = [
+  {
+    id: 'flow', label: 'Migrant flow', group: 'Spawn', min: 0, max: 4, step: 0.25,
+    get: c => c.checkpoint.flow,
+    set: (c, v) => { c.checkpoint.flow = v; },
+    show: v => (v === 0 ? 'off' : `${v}×`),
+  },
+];
