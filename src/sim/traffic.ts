@@ -39,6 +39,8 @@ export interface Car {
   walked: number;        // px of the loop walked so far
   replan: number;        // s until the car may re-plan toward its slot
   held: boolean;         // cleared, but waiting in the zone for the closed sliding gate
+  contraband: boolean;   // hidden compartment with contraband (the player can't see this; only a search can turn it up)
+  seized: boolean;       // the search found it
 }
 
 export interface TrafficOptions {
@@ -47,10 +49,13 @@ export interface TrafficOptions {
   checkTime: [number, number];   // s to read the driver's papers
   papers: PapersOptions;         // drivers' papers (valid for now: cars can't be refused yet)
   today: GameDate;
+  smugglerChance: number;        // 0..1 chance a car carries hidden contraband
+  findChance: number;            // 0..1 chance a full search turns the contraband up
 }
 export const DEFAULT_TRAFFIC: TrafficOptions = {
   // cars come far less often than people on foot (they arrive every 6 to 28 s, see checkpoint.ts)
   maxCars: 3, spawnEvery: [45, 120], checkTime: [3, 6], papers: { ...DEFAULT_PAPERS, expiredChance: 0 }, today: GAME_DATE,
+  smugglerChance: 0.2, findChance: 0.7,
 };
 
 /** Where a road staffer is relative to their hut: sitting in it, on the way out or in, or out on the verge. */
@@ -117,6 +122,7 @@ export function spawnCar(t: Traffic, units: Unit[]): Car | null {
   driver.vehicle = car.id; car.crew = [driver.id]; units.push(driver);
   const rec: Car = {
     id: car.id, driverId: driver.id, phase: 'approach', search: 0, slot: t.cars.length, loop: [], walked: 0, replan: 0, held: false,
+    contraband: t.rnd() < t.opts.smugglerChance, seized: false,
     driver: { id: car.id, stage: 'queue', checkTime: between(t.rnd, t.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0,
       identity: generateIdentity(t.rnd, t.opts.today, t.opts.papers), seen: 0, outcome: null, reasons: [], behavior: 'normal' },
   };
@@ -186,7 +192,7 @@ export function decideCar(c: Car, today: GameDate): Verdict {
   return { admit: true, reasons: v.reasons }; // TODO: when cars can be refused, return v and turn the car around
 }
 
-export interface TrafficEvent { carId: number; kind: 'papersChecked' | 'searched' | 'passed' }
+export interface TrafficEvent { carId: number; kind: 'papersChecked' | 'searched' | 'passed' | 'seized' | 'smuggled' }
 
 /**
  * One tick of the road. `gate` is the player's sliding gate: while it is closed, cars that are not yet
@@ -263,6 +269,7 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate:
           c.search = 1;
           c.phase = 'release';
           events.push({ carId: c.id, kind: 'searched' });
+          if (c.contraband && t.rnd() < t.opts.findChance) { c.seized = true; c.contraband = false; events.push({ carId: c.id, kind: 'seized' }); }
         }
         break;
       }
@@ -275,6 +282,7 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate:
         driveTo(car, CAR_EXIT);
         c.driver.outcome = 'admitted'; t.passed++;
         events.push({ carId: c.id, kind: 'passed' });
+        if (c.contraband) events.push({ carId: c.id, kind: 'smuggled' }); // it got through
         break;
       }
       case 'leaving': {
