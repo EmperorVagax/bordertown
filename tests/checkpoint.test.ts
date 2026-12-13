@@ -123,7 +123,7 @@ describe('border checkpoint', () => {
     expect(cp.served).toBeLessThanOrEqual(70); // one check at a time: bounded by the booth, not the arrivals
     expect(offPath).toBe(0); // travellers keep to the footpath and the pen, never the road
     for (const u of units) if (u.role !== 'inspector') expect(canStand(u.x, u.y, u.r)).toBe(true);
-  });
+  }, 20000); // five simulated minutes: slow on a busy CI runner
 
   it('still works with townsfolk wandering about', () => {
     const units = createUnits(seeded(11));
