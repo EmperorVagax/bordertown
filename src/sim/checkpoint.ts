@@ -8,7 +8,7 @@ import { TS, H, FOOT_X, BOOTH_X, BOOTH_Y, CHECK_Y, QUEUE_Y0, STOP_LINE_Y } from 
 import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
 import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
-import { generateIdentity, DEFAULT_PAPERS, GAME_DATE, type Identity, type PapersOptions, type GameDate } from './papers';
+import { generateIdentity, forgeries, DEFAULT_PAPERS, GAME_DATE, type Identity, type PapersOptions, type GameDate } from './papers';
 import { steer, type Unstick } from './unstick';
 import { inspect } from './inspection';
 import { TRAVELLER_BEHAVIORS, FLEE, type TravellerBehaviorId, type TravellerBehavior } from './travellerBehaviors';
@@ -36,18 +36,19 @@ export interface Traveller {
  * or refused and ran for it: got away (`escaped`) or was stopped (`caught`).
  */
 export type Outcome = 'admitted' | 'denied' | 'sentBack' | 'escaped' | 'caught' | 'deported';
-export interface CheckResult { id: number; admit: boolean; reasons: string[] }
+export interface CheckResult { id: number; admit: boolean; reasons: string[]; forged: boolean }
 
 export interface CheckpointOptions {
   maxQueue: number;              // waiting spots behind the stop line
   spawnEvery: [number, number];  // s between arrivals (random in range)
   checkTime: [number, number];   // s per check (random in range)
   papers: PapersOptions;         // how travellers' papers are generated
+  catchChance: number;           // 0..1 chance the inspector spots a forgery (wrong photo, seal or issue date)
   today: GameDate;               // the in-game date the inspector checks expiry against
 }
 
 // arrivals are sparse and irregular: sometimes two close together, sometimes a long quiet spell
-export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: 6, spawnEvery: [6, 28], checkTime: [3, 7], papers: DEFAULT_PAPERS, today: GAME_DATE };
+export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: 6, spawnEvery: [6, 28], checkTime: [3, 7], papers: DEFAULT_PAPERS, catchChance: 0.6, today: GAME_DATE };
 
 export interface Checkpoint {
   inspectorId: number;
@@ -170,7 +171,10 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
       if (!inspector || standing(inspector, INSPECTOR_SPOT)) tr.checkT += dt; // paused if the inspector got shoved away
       tr.seen = Math.max(tr.seen, Math.min(1, tr.checkT / tr.checkTime));
       if (tr.checkT >= tr.checkTime) {
-        const v = inspect(tr.identity, cp.opts.today);
+        let v = inspect(tr.identity, cp.opts.today);
+        const fake = forgeries(tr.identity, cp.opts.today);
+        // the inspector only sometimes notices a forgery; the rest get through (the player can still spot them in the panel)
+        if (v.admit && fake.length && cp.rnd() < cp.opts.catchChance) v = { admit: false, reasons: fake.map(f => `Forged papers: ${f}`) };
         tr.checkT = tr.checkTime; tr.seen = 1; tr.reasons = v.reasons; tr.tries = 0;
         if (v.admit) { tr.stage = 'leaving'; tr.outcome = 'admitted'; cp.served++; }
         else if (TRAVELLER_BEHAVIORS[tr.behavior].onDenied === 'flee') { // runs for it, south across the border
@@ -179,7 +183,7 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
         }
         else { tr.stage = 'turnedBack'; tr.outcome = 'denied'; cp.denied++; } // back to their own country
         cp.current = null;
-        results.push({ id: u.id, admit: v.admit, reasons: v.reasons });
+        results.push({ id: u.id, admit: v.admit, reasons: v.reasons, forged: fake.length > 0 });
       }
     } else if (tr.stage === 'checking') tr.stage = 'called'; // pushed off the spot: walk back, then carry on
   }

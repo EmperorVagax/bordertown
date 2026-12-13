@@ -4,6 +4,7 @@ import { newStamina, stepStamina, STAMINA } from '../sim/stamina';
 import { createUnits, orderMove, orderMoveFacing, formationSpots, orderBoard, orderUnload, updateUnits, isVehicle, isControllable, onMap, freeSeats, type Unit } from '../sim/units';
 import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, renderVanSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
+import { forgeries } from '../sim/papers';
 import { createCheckpoint, updateCheckpoint, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { personHtml, itemsHtml } from '../ui/personPanel';
 import { createTraffic, updateTraffic, carById, carStatus, STOP_ZONE, type Traffic } from '../sim/traffic';
@@ -20,7 +21,7 @@ import { weaponOf } from '../combat/weapons';
 import { CombatLayer } from './CombatLayer';
 import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact, formatMoney } from '../economy/economy';
-import { travellerAdmitted, carAdmitted, contrabandSeized, smugglerThrough } from '../economy/income';
+import { travellerAdmitted, carAdmitted, contrabandSeized, smugglerThrough, forgerCaught, forgerMissed, wrongDeport } from '../economy/income';
 import { Music } from '../audio/music';
 import { Sfx } from '../audio/sfx';
 import { PaperChecks, PAPER } from '../audio/paperSound';
@@ -596,6 +597,24 @@ export class GameScene extends Phaser.Scene {
     if (done) this.announceMission(startNextMission(this.missions), 'brief');
   }
 
+  /** Money for forgeries the booth caught or missed (shown over the inspector). */
+  private forgery(kind: 'caught' | 'missed') {
+    const insp = this.units.find(x => x.id === this.checkpoint.inspectorId);
+    const at = insp ? { x: insp.x, y: insp.y - insp.r - 6 } : null;
+    if (kind === 'caught') forgerCaught(this.economy, at); else forgerMissed(this.economy, at);
+  }
+
+  /** A guard took someone north of the wall: a reward if they were a forger who got through, a fine if their papers were fine. */
+  private deported(id: number) {
+    const tr = this.checkpoint.travellers.get(id);
+    const wasAdmitted = tr?.outcome === 'admitted';
+    sendHome(this.checkpoint, id);
+    if (!tr || !wasAdmitted) return; // refused people were already judged at the booth
+    const u = this.units.find(x => x.id === id);
+    const at = u ? { x: u.x, y: u.y - u.r - 6 } : null;
+    if (forgeries(tr.identity, this.checkpoint.opts.today).length) forgerCaught(this.economy, at); else wrongDeport(this.economy, at);
+  }
+
   private travellerAdmitted(id: number) {
     this.countAdmitted();
     const u = this.units.find(x => x.id === id);
@@ -762,14 +781,15 @@ export class GameScene extends Phaser.Scene {
     updateRoadGate(this.roadGate, this.units, dt);
     tickEconomy(this.economy, dt);
     for (const r of updateCheckpoint(this.checkpoint, this.units, dt)) {
-      if (r.admit) { this.travellerAdmitted(r.id); continue; }
+      if (r.admit) { this.travellerAdmitted(r.id); if (r.forged) this.forgery('missed'); continue; }
+      if (r.forged) this.forgery('caught');
       const u = this.units.find(x => x.id === r.id);
       if (u) this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); // denied: red cross, no announcement
     }
     updateClimbers(this.climbers, this.checkpoint, this.units, dt);
     const shots = updateCombat(this.combat, this.units, dt);
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
-    for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) sendHome(this.checkpoint, id);
+    for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) this.deported(id);
     updateLife(this.life, this.detention, this.units, this.idle, dt);
     const gateWas = this.roadGate.open; // the cleanup van opens and shuts the gate for itself: keep the button in step
     this.onCleanupEvents(updateCleanup(this.cleanup, this.units, this.blood, dt, { idle: this.idle, barrier: this.barrier, roadGate: this.roadGate }));

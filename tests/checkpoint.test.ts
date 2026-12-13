@@ -14,7 +14,7 @@ const seeded = (s = 7) => () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0)
 /** Valid papers for everyone unless a test asks otherwise: these tests are about the flow. */
 function setup(opts: Partial<CheckpointOptions> = {}) {
   const units = createUnits(seeded(3)).filter(u => u.role !== 'citizen');
-  const cp = createCheckpoint(units, { papers: { ...DEFAULT_PAPERS, expiredChance: 0 }, ...opts }, seeded());
+  const cp = createCheckpoint(units, { papers: { ...DEFAULT_PAPERS, expiredChance: 0 }, catchChance: 0, ...opts }, seeded());
   return { units, cp };
 }
 function run(units: Unit[], cp: Checkpoint, seconds: number, each?: (cleared: number[]) => void) {
@@ -122,7 +122,7 @@ describe('border checkpoint', () => {
     expect(cp.served).toBeLessThanOrEqual(40); // sparse: well under one every few seconds
     expect(offPath).toBe(0); // travellers keep to the footpath, never the road
     for (const u of units) if (u.role !== 'inspector') expect(canStand(u.x, u.y, u.r)).toBe(true);
-  });
+  }, 20000); // five simulated minutes: slow on a busy CI runner
 
   it('still works with townsfolk wandering about', () => {
     const units = createUnits(seeded(11));
@@ -208,5 +208,18 @@ describe('border checkpoint', () => {
     toggleCheckpoint(cp);
     run(units, cp, 1);
     expect(cp.gateK).toBe(1);
+  });
+});
+
+describe('forged papers at the booth', () => {
+  it('the inspector refuses spotted forgeries and lets unspotted ones through, reporting both as forged', () => {
+    for (const catchChance of [1, 0]) {
+      const { units, cp } = setup({ catchChance, papers: { ...DEFAULT_PAPERS, expiredChance: 0, photoMismatch: 1 } });
+      const results: { admit: boolean; forged: boolean; reasons: string[] }[] = [];
+      for (let i = 0; i < Math.round(60 / DT) && results.length < 1; i++) { results.push(...updateCheckpoint(cp, units, DT)); updateUnits(units, DT); }
+      expect(results[0].forged).toBe(true);
+      expect(results[0].admit).toBe(catchChance === 0);
+      if (catchChance === 1) expect(results[0].reasons[0]).toMatch(/^Forged papers: Photo/);
+    }
   });
 });

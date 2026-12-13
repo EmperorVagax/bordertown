@@ -26,6 +26,8 @@ export interface Passport {
   photoMatches: boolean; // does the photo actually look like the holder?
   country: string;       // Country.id
   expires: GameDate;
+  issued: GameDate;      // when it was issued (a forged one can claim a date that hasn't happened yet)
+  seal: string;          // Country.id of the seal stamped on it (a forgery carries the wrong one)
 }
 
 /** Every kind of item a traveller can carry. Add new kinds here (`icon` names a drawing in src/ui/itemIcons.ts). */
@@ -43,8 +45,10 @@ export interface PapersOptions {
   expiredChance: number;   // share of passports that have run out
   photoMismatch: number;   // share whose photo doesn't match the holder
   embassyPapers: number;   // share carrying embassy papers
+  sealForged: number;      // share stamped with another country's seal
+  issuedForged: number;    // share issued on a date that hasn't happened yet
 }
-export const DEFAULT_PAPERS: PapersOptions = { expiredChance: 0.2, photoMismatch: 0.1, embassyPapers: 0.25 };
+export const DEFAULT_PAPERS: PapersOptions = { expiredChance: 0.2, photoMismatch: 0.1, embassyPapers: 0.25, sealForged: 0.06, issuedForged: 0.04 };
 
 const pick = <T>(r: () => number, a: readonly T[]): T => a[Math.floor(r() * a.length) % a.length];
 
@@ -80,5 +84,21 @@ export function generateIdentity(r: () => number = Math.random, today: GameDate 
   const photoMatches = r() >= o.photoMismatch;
   const items: Item[] = [];
   if (r() < o.embassyPapers) items.push({ kind: 'embassyPapers' });
-  return { passport: { name, sex, heightCm, photoMatches, country: c.id, expires }, items };
+  // appended last so earlier draws keep their order
+  let seal = c.id;
+  if (r() < o.sealForged) { const others = COUNTRIES.filter(x => x.id !== c.id); seal = pick(r, others).id; }
+  const issued = r() < o.issuedForged ? addDays(today, 1 + Math.floor(r() * 400)) : addDays(expires < today ? expires : today, -(30 + Math.floor(r() * 5 * 365)));
+  return { passport: { name, sex, heightCm, photoMatches, country: c.id, expires, issued, seal }, items };
+}
+
+/**
+ * Subtle flaws that mark a passport as forged: a photo of someone else, another country's seal, an
+ * issue date that hasn't happened yet. (An expired passport is not a forgery: the inspector always spots that.)
+ */
+export function forgeries(id: Identity, today: GameDate = GAME_DATE): string[] {
+  const p = id.passport, out: string[] = [];
+  if (!p.photoMatches) out.push('Photo does not match the holder');
+  if (p.seal !== p.country) out.push(`Wrong seal: ${countryById(p.seal)?.adjective ?? p.seal} seal on a ${countryById(p.country)?.adjective ?? p.country} passport`);
+  if (p.issued > today) out.push(`Issued on ${formatDate(p.issued)}, a date that hasn't come yet`);
+  return out;
 }
