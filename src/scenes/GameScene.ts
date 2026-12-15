@@ -37,6 +37,7 @@ import { PauseMenu } from '../ui/pauseMenu';
 import { MainMenu } from '../ui/mainMenu';
 import { ShiftUi } from '../ui/shiftUi';
 import { Campaign } from '../campaign/campaign';
+import { newTrafficOn, vehiclesForDay, TRAFFIC_UNLOCKS } from '../content';
 import { MetersUi } from '../ui/metersUi';
 import { earlyCloseFine, inOvertime, shiftOvertime, shiftRemaining } from '../campaign/shift';
 import { createMissionLog, startNextMission, recordMissionEvent, missionLines, type MissionDef } from '../sim/missions';
@@ -69,7 +70,7 @@ export class GameScene extends Phaser.Scene {
   roadGate: RoadGate = createRoadGate(true);      // the player's sliding gate across the road, starts open
   climbers: Climbers = createClimbers();          // wall climbers (debug events only)
   private climbLayer!: ClimbLayer;
-  traffic: Traffic = createTraffic(this.units); // cars at the road checkpoint (debug spawns only for now)
+  traffic: Traffic = createTraffic(this.units, { kinds: vehiclesForDay(1) }); // vehicles at the road checkpoint; which kinds come is set each day
   private searchCarId: number | null = null; private lastSearchCar: number | null = null; // car waiting for / being searched
   private awaitingId: number | null = null; // traveller at the booth waiting for the player's call
   private inspecting: number | null = null; // traveller shown in the info panel
@@ -138,7 +139,7 @@ export class GameScene extends Phaser.Scene {
       this.textures.addCanvas(key, t.sprite.kind === 'person'  // armed types carry a separate weapon sprite (CombatLayer)
         ? renderPersonSprite(weaponOf(key as keyof typeof TYPES) ? { ...t.sprite.palette, gear: null } : t.sprite.palette, SPRITE_SCALE)
         : t.sprite.look === 'car' ? renderCarSprite(t.sprite.paint ?? '#888', SPRITE_SCALE)
-        : t.sprite.look === 'van' ? renderVanSprite(SPRITE_SCALE) : renderVehicleSprite(SPRITE_SCALE));
+        : t.sprite.look === 'van' ? renderVanSprite(SPRITE_SCALE, t.sprite.paint) : renderVehicleSprite(SPRITE_SCALE));
     for (const [key, t] of Object.entries(TYPES))   // the dead and knocked out lie flat (CombatLayer swaps them in)
       if (t.sprite.kind === 'person') this.textures.addCanvas(`${key}-lying`, renderPersonLyingSprite({ ...t.sprite.palette, gear: null }, SPRITE_SCALE));
     this.add.image(0, 0, 'terrain').setOrigin(0, 0).setScale(WORLD_W / terrain.width, WORLD_H / terrain.height).setDepth(0);
@@ -201,6 +202,7 @@ export class GameScene extends Phaser.Scene {
     onTransaction(this.economy, tx => { this.hud.setFunds(tx.balance, tx.amount); if (tx.amount) this.sfx.play(tx.amount > 0 ? 'coin' : 'loss'); });
     this.moneyLayer = new MoneyLayer(this, this.economy);
     this.campaign = new Campaign(this.economy);
+    this.campaign.bus.on('dayStarted', e => { this.traffic.opts.kinds = vehiclesForDay(e.day); });
     const metersUi = new MetersUi();
     metersUi.set(this.campaign.meters);
     this.campaign.bus.on('metersChanged', e => metersUi.set(e.meters, e.change));
@@ -208,7 +210,8 @@ export class GameScene extends Phaser.Scene {
     this.shiftUi.onEnd = () => { const r = this.campaign.endShift(); if (r) this.shiftUi.showReport(r); };
     this.shiftUi.onNext = () => {
       this.campaign.nextDay(); this.overtimeWarned = false;
-      this.hud.toast(`Day ${this.campaign.day}: the crossing is open. Tap the clock to end the shift.`);
+      const fresh = newTrafficOn(this.campaign.day).length ? TRAFFIC_UNLOCKS.find(u => u.day === this.campaign.day)?.note : undefined;
+      this.hud.toast(`Day ${this.campaign.day}: the crossing is open.${fresh ? ` New today: ${fresh.toLowerCase()}.` : ''} Tap the clock to end the shift.`);
     };
     this.idleLayer = new IdleLayer(this, this.idle);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id), this.blood);

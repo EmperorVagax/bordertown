@@ -360,7 +360,7 @@ export { H };
  * down each side and two rear doors (the crew loads through the back). Original art; drawn on a
  * 54x34 world-px canvas, centred like the other vehicles.
  */
-export function renderVanSprite(scale: number): HTMLCanvasElement {
+export function renderVanSprite(scale: number, paint?: string): HTMLCanvasElement {
   const w = 54, h = 34, L = VAN.length / 2, Wd = VAN.width / 2;
   const c = document.createElement('canvas');
   c.width = w * scale; c.height = h * scale;
@@ -370,7 +370,7 @@ export function renderVanSprite(scale: number): HTMLCanvasElement {
     g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + rw, y, x + rw, y + rh, r); g.arcTo(x + rw, y + rh, x, y + rh, r);
     g.arcTo(x, y + rh, x, y, r); g.arcTo(x, y, x + rw, y, r); g.closePath();
   };
-  const BODY = '#2a2c30', BODY_LIGHT = '#3a3d42', EDGE = '#0e0f11';
+  const BODY = paint ?? '#2a2c30', BODY_LIGHT = paint ?? '#3a3d42', EDGE = '#0e0f11'; // painted vans (trucks, buses) use one body colour
   g.fillStyle = '#151515'; g.fillRect(-L - 1, 7.5, 4, 2);                                       // exhaust
   for (const [tx, ty] of [[-L + 5, -Wd - 1.5], [-L + 5, Wd - 2.5], [L - 15, -Wd - 1.5], [L - 15, Wd - 2.5]]) {
     g.fillStyle = '#121212'; rr(tx, ty, 9, 4, 1.4); g.fill();                                      // tyres
