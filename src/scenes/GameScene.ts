@@ -817,7 +817,6 @@ export class GameScene extends Phaser.Scene {
     const waiting = awaitingDecision(this.checkpoint)?.id ?? null;
     if (waiting !== this.awaitingId) { // a new traveller is waiting for the call: open their papers
       this.awaitingId = waiting;
-      if (waiting !== null) this.inspecting = waiting;
       this.hud.setDecision(waiting !== null);
     }
     updateClimbers(this.climbers, this.checkpoint, this.units, dt);
@@ -923,6 +922,14 @@ export class GameScene extends Phaser.Scene {
     for (const u of this.units) if (u.selected) {
       a.fillStyle(0x000000, 0.6).fillRect(u.x - 12, u.y - u.r - 12, 24, 4);
       a.fillStyle(0x7dff6a, 1).fillRect(u.x - 12, u.y - u.r - 12, 24 * u.hp / u.maxHp, 4);
+    }
+    // a "!" over the traveller waiting for the player's call: tap them to open their passport
+    const wu = this.awaitingId !== null && this.inspecting !== this.awaitingId ? this.units.find(x => x.id === this.awaitingId) : undefined;
+    if (wu) {
+      const bob = Math.sin(this.time.now / 180) * 2, cx = wu.x, cy = wu.y - wu.r - 20 + bob;
+      a.fillStyle(0x000000, 0.45).fillCircle(cx + 1, cy + 1, 9);
+      a.fillStyle(0xffd23a, 1).fillCircle(cx, cy, 9).lineStyle(1.5, 0x5a3a00, 1).strokeCircle(cx, cy, 9);
+      a.fillStyle(0x3a2200, 1).fillRect(cx - 1.3, cy - 5.5, 2.6, 6.5).fillRect(cx - 1.3, cy + 3, 2.6, 2.6);
     }
     // impatience of the people waiting in line: a thin bar over each head that fills (and turns red) as they wait
     for (const id of this.checkpoint.line) {
