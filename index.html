@@ -254,6 +254,18 @@
   #shift-overlay .btns{display:flex;flex-direction:column;gap:10px;margin-top:16px}
   #shift-overlay button{min-height:48px;border-radius:8px;border:1px solid rgba(180,210,150,.55);background:rgba(60,90,40,.95);color:#e8efe0;font:700 16px system-ui,sans-serif;touch-action:manipulation}
   #shift-overlay button.danger{background:rgba(120,30,25,.92);border-color:#ff8a7a}
+  /* Security / Trade / Trust: three thin bars under the funds row */
+  #meters{display:flex;gap:8px;margin-top:6px;padding:4px 8px;margin-left:auto;width:max-content;pointer-events:none}
+  #meters[hidden]{display:none}
+  #meters .m{display:flex;flex-direction:column;gap:2px;width:52px}
+  #meters .lbl{font:600 9px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.7)}
+  #meters .bar{display:block;height:5px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
+  #meters .fill{display:block;height:100%;border-radius:3px;transition:width .4s}
+  #meters .fill[data-m=security]{background:#7fb4ff} #meters .fill[data-m=trade]{background:#ffcf6a} #meters .fill[data-m=trust]{background:#7dff6a}
+  #meters .m.low .lbl{color:#ff8a7a} #meters .m.low .fill{background:#ff6a5a}
+  #meters .m.up .bar{animation:m-up .6s ease-out} #meters .m.down .bar{animation:m-down .6s ease-out}
+  @keyframes m-up{0%,40%{box-shadow:0 0 0 2px #7dff6a}100%{}} @keyframes m-down{0%,40%{box-shadow:0 0 0 2px #ff8a7a}100%{}}
+  #shift-overlay .lose{color:#ff8a7a;font-weight:700}
 </style>
 </head>
 <body>

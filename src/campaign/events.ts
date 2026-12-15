@@ -1,3 +1,4 @@
+import type { LoseReason, MeterDelta, MeterId } from './meters';
 import type { ShiftReport } from './shift';
 
 /** Typed event bus. Systems announce things; others listen. Pure logic, no Phaser or DOM. */
@@ -11,6 +12,8 @@ export interface GameEvents {
   shiftEnded: { day: number; report: ShiftReport };
   upgradeBought: { id: string };
   eventTriggered: { id: string };
+  metersChanged: { meters: Record<MeterId, number>; change: MeterDelta };
+  campaignLost: { day: number; reason: LoseReason };
 }
 export type DayPhase = 'morning' | 'shift' | 'report';
 export type EventName = keyof GameEvents;

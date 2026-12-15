@@ -5,6 +5,7 @@
  */
 import { onTransaction, type Economy } from '../economy/economy';
 import { DayFlow } from './dayFlow';
+import { applyDelta, checkLose, DENY_EFFECT, effectFor, initMeters, recordFundsAtClose, snapshot, type LoseReason, type MeterDelta, type MeterId } from './meters';
 import { EventBus } from './events';
 import { createState, type CampaignState } from './state';
 import { closeShift, createShift, recordProcessed, recordTransaction, SHIFT, tickShift, type Shift, type ShiftReport } from './shift';
@@ -13,18 +14,28 @@ export class Campaign {
   readonly flow: DayFlow;
   shift: Shift | null = null;
   report: ShiftReport | null = null;
+  private meterStart: Record<MeterId, number>;
   private stop: (() => void)[] = [];
 
   constructor(readonly eco: Economy, readonly state: CampaignState = createState(), readonly bus = new EventBus(), readonly shiftLength = SHIFT.length) {
     this.flow = new DayFlow(state, bus);
+    initMeters(state);
+    this.meterStart = snapshot(state);
     this.stop.push(
-      onTransaction(eco, tx => { if (this.shift) recordTransaction(this.shift, tx); }),
+      onTransaction(eco, tx => {
+        if (!this.onShift) return;
+        recordTransaction(this.shift!, tx);
+        const d = effectFor(tx.reason); if (d) this.moveMeters(d);
+      }),
       bus.on('travellerAdmitted', () => { if (this.shift) recordProcessed(this.shift, 'admitted'); }),
-      bus.on('travellerDenied', () => { if (this.shift) recordProcessed(this.shift, 'denied'); }),
+      bus.on('travellerDenied', () => { if (this.shift) recordProcessed(this.shift, 'denied'); if (this.onShift) this.moveMeters(DENY_EFFECT); }),
     );
   }
 
   get day() { return this.state.day; }
+  get meters() { return snapshot(this.state); }
+  /** The lose condition that ended the run, or null while it goes on. */
+  get lost() { return this.state.lost as LoseReason | null; }
   get onShift() { return this.flow.phase === 'shift' && !!this.shift && !this.shift.closed; }
 
   /** Start the campaign's current day and open its shift. */
@@ -37,17 +48,32 @@ export class Campaign {
     if (!this.onShift) return null;
     const r = this.report = closeShift(this.shift!, this.eco);
     this.state.funds = this.eco.funds;
+    if (r.closedEarly) this.moveMeters(effectFor('earlyClose')!); // the shift is closed by now, so the listener skips it
+    recordFundsAtClose(this.state, this.eco.funds);
+    const lost = this.state.lost = checkLose(this.state);
+    const meters = snapshot(this.state);
+    const meterChange: MeterDelta = {};
+    for (const id of Object.keys(meters) as MeterId[]) if (meters[id] !== this.meterStart[id]) meterChange[id] = meters[id] - this.meterStart[id];
+    Object.assign(r, { meters, meterChange, loseReason: lost });
     this.flow.advance(); // -> report
     this.bus.emit('shiftEnded', { day: r.day, report: r });
+    if (lost) this.bus.emit('campaignLost', { day: r.day, reason: lost });
     return r;
   }
 
   /** Leave the report: the day ends, the next one starts and its shift opens. */
   nextDay() {
-    if (this.flow.phase !== 'report') return;
+    if (this.flow.phase !== 'report' || this.state.lost) return; // a lost run does not go on
     this.report = null;
     this.flow.advance(); // dayEnded, day + 1, morning
     this.openShift();
+  }
+
+  /** Shift the meters by `d` (clamped) and announce what moved. */
+  moveMeters(d: MeterDelta): MeterDelta {
+    const change = applyDelta(this.state, d);
+    if (Object.keys(change).length) this.bus.emit('metersChanged', { meters: snapshot(this.state), change });
+    return change;
   }
 
   dispose() { for (const f of this.stop) f(); this.stop = []; }
@@ -55,6 +81,7 @@ export class Campaign {
   private openShift() {
     if (this.flow.phase === 'morning') this.flow.advance(); // -> shift
     this.shift = createShift(this.state.day, this.shiftLength);
+    this.meterStart = snapshot(this.state);
     this.bus.emit('shiftStarted', { day: this.state.day, length: this.shiftLength });
   }
 }

@@ -6,13 +6,15 @@ export interface CampaignState {
   meters: Record<string, number>;
   unlocks: string[];
   upgrades: string[];
+  brokeDays: number;   // shifts in a row that ended with funds below zero
+  lost: string | null; // the lose condition that ended the run, null while it goes on
 }
 
 export const SAVE_KEY = 'bordertown.campaign';
 export const SAVE_VERSION = 1;
 
 export function createState(over: Partial<CampaignState> = {}): CampaignState {
-  return { version: SAVE_VERSION, day: 1, funds: 0, meters: {}, unlocks: [], upgrades: [], ...over };
+  return { version: SAVE_VERSION, day: 1, funds: 0, meters: {}, unlocks: [], upgrades: [], brokeDays: 0, lost: null, ...over };
 }
 
 export function addMeter(s: CampaignState, name: string, delta: number, min = 0, max = 100): number {
@@ -50,6 +52,8 @@ export function loadState(store: Store = defaultStore()): CampaignState {
       meters: d.meters && typeof d.meters === 'object' ? d.meters : {},
       unlocks: Array.isArray(d.unlocks) ? d.unlocks : [],
       upgrades: Array.isArray(d.upgrades) ? d.upgrades : [],
+      brokeDays: Number.isFinite(d.brokeDays) ? d.brokeDays : 0,
+      lost: typeof d.lost === 'string' ? d.lost : null,
     });
   } catch { return createState(); }
 }
