@@ -69,6 +69,7 @@ export class GameScene extends Phaser.Scene {
   climbers: Climbers = createClimbers();          // wall climbers (debug events only)
   private climbLayer!: ClimbLayer;
   traffic: Traffic = createTraffic(this.units); // cars at the road checkpoint (debug spawns only for now)
+  private searchCarId: number | null = null; private lastSearchCar: number | null = null; // car waiting for / being searched
   private awaitingId: number | null = null; // traveller at the booth waiting for the player's call
   private inspecting: number | null = null; // traveller shown in the info panel
   private radial!: RadialMenu;
@@ -174,7 +175,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.onGate = () => this.toggleGate();
     this.hud.onApprove = () => this.judge(true); this.hud.onDeny = () => this.judge(false);
     this.hud.onSearchSpot = id => { const c = this.traffic.cars.find(x => x.phase === 'search'); if (c) searchSpot(this.traffic, c.id, id as SpotId); };
-    this.hud.onSearchDone = () => { const c = this.traffic.cars.find(x => x.phase === 'search'); if (c) finishSearch(this.traffic, c.id); };
+    this.hud.onSearchDone = () => { const c = this.traffic.cars.find(x => x.phase === 'search'); if (c) { finishSearch(this.traffic, c.id); this.inspecting = null; } };
     this.hud.onPersonClose = () => { this.inspecting = null; this.radial.close(); };
     this.controls.onTapAway = () => { this.inspecting = null; this.radial.close(); }; // tap elsewhere: let go of what you were looking at
     this.controls.onSprint = (x, y) => this.commandSprint(x, y); // double tap / double right click: sprint there
@@ -820,6 +821,7 @@ export class GameScene extends Phaser.Scene {
   private judge(admit: boolean) {
     const r = decide(this.checkpoint, this.units, admit);
     if (!r) return;
+    this.inspecting = null; // decided: close the passport
     if (r.admit) { this.travellerAdmitted(r.id); if (r.forged) this.forgery('missed'); return; }
     this.campaign.bus.emit('travellerDenied', { id: r.id });
     if (r.forged) this.forgery('caught'); else if (r.legit) this.wrongDenial(r.id);
@@ -844,10 +846,11 @@ export class GameScene extends Phaser.Scene {
     this.tickShift(dt);
     updateCheckpoint(this.checkpoint, this.units, dt);
     const waiting = awaitingDecision(this.checkpoint)?.id ?? null;
-    if (waiting !== this.awaitingId) { // a new traveller is waiting for the call: open their papers
-      this.awaitingId = waiting;
-      this.hud.setDecision(waiting !== null);
-    }
+    this.awaitingId = waiting; // Approve / Deny only once the player has opened their passport (a "!" shows until then)
+    this.hud.setDecision(waiting !== null && this.inspecting === waiting);
+    this.searchCarId = this.traffic.cars.find(c => c.phase === 'search')?.id ?? null;
+    if (this.inspecting !== null && this.inspecting === this.lastSearchCar && this.searchCarId !== this.inspecting) this.inspecting = null; // search over: close the driver's papers
+    this.lastSearchCar = this.searchCarId;
     updateClimbers(this.climbers, this.checkpoint, this.units, dt);
     const shots = updateCombat(this.combat, this.units, dt);
     for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
@@ -953,7 +956,8 @@ export class GameScene extends Phaser.Scene {
       a.fillStyle(0x7dff6a, 1).fillRect(u.x - 12, u.y - u.r - 12, 24 * u.hp / u.maxHp, 4);
     }
     // a "!" over the traveller waiting for the player's call: tap them to open their passport
-    const wu = this.awaitingId !== null && this.inspecting !== this.awaitingId ? this.units.find(x => x.id === this.awaitingId) : undefined;
+    const flagId = this.awaitingId !== null ? this.awaitingId : this.searchCarId; // a foot traveller at the booth, else a car at the search
+    const wu = flagId !== null && this.inspecting !== flagId ? this.units.find(x => x.id === flagId) : undefined;
     if (wu) {
       const bob = Math.sin(this.time.now / 180) * 2, cx = wu.x, cy = wu.y - wu.r - 20 + bob;
       a.fillStyle(0x000000, 0.45).fillCircle(cx + 1, cy + 1, 9);
@@ -1003,7 +1007,7 @@ export class GameScene extends Phaser.Scene {
       this.hudTimer = 0.08;
       this.hud.render(this.units, v, this.soldierState());
       const sc = this.traffic.cars.find(c => c.phase === 'search');
-      this.hud.showCarSearch(sc ? { title: sc.current ? `Searching the ${spotInfo(sc.current).label.toLowerCase()}…` : 'Search the car: tap a spot (the queue waits)', anyBusy: !!sc.current,
+      this.hud.showCarSearch(sc && this.inspecting === sc.id ? { title: sc.current ? `Searching the ${spotInfo(sc.current).label.toLowerCase()}…` : 'Search the car: tap a spot (the queue waits)', anyBusy: !!sc.current,
         spots: SEARCH_SPOTS.map(sp => ({ id: sp.id, label: sp.label, done: sc.done.includes(sp.id), busy: sc.current === sp.id, k: sc.current === sp.id ? Math.round(sc.spotT / sp.time * 10) / 10 : 0 })) } : null);
       const live = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
       const car = this.inspecting !== null && (!live || live.role === 'motorist') ? carById(this.traffic, this.inspecting) : undefined;
