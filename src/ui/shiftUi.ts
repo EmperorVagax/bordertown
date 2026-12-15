@@ -1,3 +1,4 @@
+import { LOSE_TEXT } from '../campaign/meters';
 import { formatClock, reportRows, type ShiftReport } from '../campaign/shift';
 
 /**
@@ -8,6 +9,7 @@ import { formatClock, reportRows, type ShiftReport } from '../campaign/shift';
 export class ShiftUi {
   onEnd = () => {};
   onNext = () => {};
+  onRestart = () => {};
   open = false;
   private btn = document.createElement('button');
   private dayEl = document.createElement('span');
@@ -62,6 +64,12 @@ export class ShiftUi {
       const b = document.createElement('span'); b.textContent = x.value; if (x.tone) b.className = x.tone;
       tr.append(a, b); return tr;
     });
+    if (r.loseReason) {
+      const t = LOSE_TEXT[r.loseReason];
+      const p = document.createElement('p'); p.className = 'lose'; p.textContent = `${t.title}. ${t.body}`;
+      this.show(`Day ${r.day} report`, [p, ...rows], [['Start a new campaign', () => { this.close(); this.onRestart(); }]]);
+      return;
+    }
     this.show(`Day ${r.day} report`, rows, [[`Start day ${r.day + 1}`, () => { this.close(); this.onNext(); }]]);
   }
 

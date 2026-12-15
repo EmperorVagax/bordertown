@@ -37,6 +37,7 @@ import { PauseMenu } from '../ui/pauseMenu';
 import { MainMenu } from '../ui/mainMenu';
 import { ShiftUi } from '../ui/shiftUi';
 import { Campaign } from '../campaign/campaign';
+import { MetersUi } from '../ui/metersUi';
 import { earlyCloseFine, inOvertime, shiftOvertime, shiftRemaining } from '../campaign/shift';
 import { createMissionLog, startNextMission, recordMissionEvent, missionLines, type MissionDef } from '../sim/missions';
 import { createTown, lotAt, buildGarage, buyJeep, garageBlocked, jeepBlocked, PRICES_TOWN, type Lot } from '../town/lots';
@@ -200,6 +201,10 @@ export class GameScene extends Phaser.Scene {
     onTransaction(this.economy, tx => { this.hud.setFunds(tx.balance, tx.amount); if (tx.amount) this.sfx.play(tx.amount > 0 ? 'coin' : 'loss'); });
     this.moneyLayer = new MoneyLayer(this, this.economy);
     this.campaign = new Campaign(this.economy);
+    const metersUi = new MetersUi();
+    metersUi.set(this.campaign.meters);
+    this.campaign.bus.on('metersChanged', e => metersUi.set(e.meters, e.change));
+    this.shiftUi.onRestart = () => location.reload(); // the run is over: a fresh page is a fresh campaign
     this.shiftUi.onEnd = () => { const r = this.campaign.endShift(); if (r) this.shiftUi.showReport(r); };
     this.shiftUi.onNext = () => {
       this.campaign.nextDay(); this.overtimeWarned = false;

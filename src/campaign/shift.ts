@@ -3,6 +3,7 @@
  * Closing before the clock runs out costs funds; working past it is allowed but flagged as overtime.
  * Pure logic, no Phaser or DOM.
  */
+import { METER_IDS, METER_LABELS, METERS, type LoseReason, type MeterDelta, type MeterId } from './meters';
 import { transact, type Economy, type Reason, type Transaction } from '../economy/economy';
 
 export const SHIFT = {
@@ -31,6 +32,9 @@ export interface ShiftReport extends ShiftStats {
   closedEarly: boolean;
   overtime: number;    // s worked past the end of the clock, 0 if none
   funds: number;       // balance after the shift
+  meters?: Record<MeterId, number>; // where the meters stand after the shift (filled in by the campaign)
+  meterChange?: MeterDelta;         // how far each meter moved during the shift
+  loseReason?: LoseReason | null;   // the lose condition this shift ended the run with
 }
 
 export function createShift(day: number, length = SHIFT.length): Shift {
@@ -87,6 +91,14 @@ export function reportRows(r: ShiftReport): ReportRow[] {
   ];
   if (r.closedEarly) rows.push({ label: 'Closed early', value: `${money(-r.earlyFine)} fine`, tone: 'bad' });
   if (r.overtime > 0) rows.push({ label: 'Overtime', value: formatClock(r.overtime), tone: 'warn' });
+  if (r.meters) for (const id of METER_IDS) rows.push(meterRow(id, r.meters[id], r.meterChange?.[id] ?? 0));
   rows.push({ label: 'Net for the day', value: money(r.net), tone: r.net > 0 ? 'good' : r.net < 0 ? 'bad' : undefined });
   return rows;
+}
+
+/** "62 (+4)": a meter's value with the change over the shift; red at or below the warning line. */
+export function meterRow(id: MeterId, value: number, change: number): ReportRow {
+  const ch = change ? ` (${change > 0 ? '+' : ''}${change})` : '';
+  const tone = value <= METERS.low ? 'bad' : change > 0 ? 'good' : change < 0 ? 'warn' : undefined;
+  return { label: METER_LABELS[id], value: `${value}${ch}`, tone };
 }
