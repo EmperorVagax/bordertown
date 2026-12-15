@@ -272,9 +272,9 @@ describe('line of fire', () => {
   });
 
   it('rocks, trees and buildings block; the low border wall does not', () => {
-    const rock = world.trees.find(t => t.rock && t.x === 26 && t.y === 11)!;
+    const rock = world.trees.find(t => t.rock && t.x === 23 && t.y === 11)!;
     expect(rock).toBeDefined();
-    expect(blockerBetween({ x: cellCenter(26), y: cellCenter(10) }, { x: cellCenter(26), y: cellCenter(19) })?.kind).toBe('rock');
+    expect(blockerBetween({ x: cellCenter(23), y: cellCenter(10) }, { x: cellCenter(23), y: cellCenter(19) })?.kind).toBe('rock');
     const tree = world.trees.find(t => !t.rock)!;
     expect(blockerBetween({ x: cellCenter(tree.x) - 60, y: cellCenter(tree.y) }, { x: cellCenter(tree.x) + 60, y: cellCenter(tree.y) })?.kind).toBe('tree');
     const hq = world.buildings.find(b => b.label === 'Ranger HQ')!;
@@ -298,7 +298,7 @@ describe('line of fire', () => {
 describe('shooting around cover', () => {
   it('a ranger behind a boulder does not fire through it; he moves to a clear spot, then shoots', () => {
     const { units, combat, ranger, soldier } = setup();
-    at(soldier, 26, 10); at(ranger, 26, 19);
+    at(soldier, 23, 10); at(ranger, 23, 19);
     expect(hasLineOfFire(ranger, soldier, units)).toBe(false);
     orderAttack(combat, [ranger], soldier);
     const x0 = ranger.x;
@@ -405,7 +405,7 @@ describe('stances', () => {
     expect(run(far.units, far.combat, 4).length).toBe(0);         // starting spot is out of range
     expect(Math.hypot(far.ranger.x - x, far.ranger.y - y)).toBeLessThan(TS);
     const hid = setup();
-    at(hid.soldier, 26, 10); at(hid.ranger, 26, 19);               // boulder between them
+    at(hid.soldier, 23, 10); at(hid.ranger, 23, 19);               // boulder between them
     setStance(hid.combat, [hid.ranger], 'aggressive');
     expect(run(hid.units, hid.combat, 4).length).toBe(0);
   });
