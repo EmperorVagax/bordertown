@@ -1,0 +1,92 @@
+/**
+ * One shift per day: a clock, what happened during it, and the end-of-shift report.
+ * Closing before the clock runs out costs funds; working past it is allowed but flagged as overtime.
+ * Pure logic, no Phaser or DOM.
+ */
+import { transact, type Economy, type Reason, type Transaction } from '../economy/economy';
+
+export const SHIFT = {
+  length: 360,             // s of game time in a shift (design: 5 to 8 minutes)
+  earlyFinePerMinute: 5,   // $ for each started minute left on the clock when the player closes early
+};
+
+/** Money moves that count as a mistake in the report (fines and smugglers getting through). */
+export const MISTAKE_REASONS: Reason[] = ['fine', 'smuggling'];
+
+export interface ShiftStats { admitted: number; denied: number; earned: number; lost: number; mistakes: number }
+
+export interface Shift {
+  day: number;
+  length: number;   // s
+  elapsed: number;  // s
+  closed: boolean;
+  stats: ShiftStats;
+}
+
+export interface ShiftReport extends ShiftStats {
+  day: number;
+  processed: number;   // admitted + denied
+  net: number;         // earned - lost (the early-close fine included)
+  earlyFine: number;   // $ paid for closing early, 0 if not
+  closedEarly: boolean;
+  overtime: number;    // s worked past the end of the clock, 0 if none
+  funds: number;       // balance after the shift
+}
+
+export function createShift(day: number, length = SHIFT.length): Shift {
+  return { day, length, elapsed: 0, closed: false, stats: { admitted: 0, denied: 0, earned: 0, lost: 0, mistakes: 0 } };
+}
+
+export function tickShift(s: Shift, dt: number) { if (!s.closed && dt > 0) s.elapsed += dt; }
+export const shiftRemaining = (s: Shift) => Math.max(0, s.length - s.elapsed);
+export const shiftOvertime = (s: Shift) => Math.max(0, s.elapsed - s.length);
+export const inOvertime = (s: Shift) => s.elapsed > s.length;
+
+/** What closing right now would cost: `earlyFinePerMinute` for each started minute still on the clock. */
+export function earlyCloseFine(s: Shift, perMinute = SHIFT.earlyFinePerMinute): number {
+  const left = shiftRemaining(s);
+  return left > 0 ? Math.ceil(left / 60) * perMinute : 0;
+}
+
+/** Count a money move into the shift's totals (ignored once the shift is closed). */
+export function recordTransaction(s: Shift, tx: Pick<Transaction, 'amount' | 'reason'>) {
+  if (s.closed) return;
+  if (tx.amount > 0) s.stats.earned += tx.amount; else s.stats.lost -= tx.amount;
+  if (MISTAKE_REASONS.includes(tx.reason)) s.stats.mistakes++;
+}
+
+/** Count a traveller (person or car) the checkpoint let through or turned away. */
+export function recordProcessed(s: Shift, kind: 'admitted' | 'denied') { if (!s.closed) s.stats[kind]++; }
+
+/** End the shift: charge the early-close fine if the clock has not run out, and sum it all up. */
+export function closeShift(s: Shift, eco: Economy): ShiftReport {
+  const earlyFine = s.closed ? 0 : earlyCloseFine(s);
+  const closedEarly = !s.closed && shiftRemaining(s) > 0;
+  s.closed = true; // first, so the fine's own transaction is not counted twice by a listener
+  if (earlyFine) { transact(eco, -earlyFine, 'earlyClose', { note: 'closed the crossing early' }); s.stats.lost += earlyFine; }
+  const st = s.stats;
+  return { ...st, day: s.day, processed: st.admitted + st.denied, net: st.earned - st.lost, earlyFine, closedEarly, overtime: shiftOvertime(s), funds: eco.funds };
+}
+
+/** "5:42"; whole seconds, rounded up so the clock shows 0:00 only when time is really up. */
+export function formatClock(sec: number): string {
+  const t = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
+export interface ReportRow { label: string; value: string; tone?: 'good' | 'bad' | 'warn' }
+
+/** The report as label / value rows, for the end-of-shift screen. */
+export function reportRows(r: ShiftReport): ReportRow[] {
+  const money = (n: number) => `${n < 0 ? '-' : n > 0 ? '+' : ''}$${Math.abs(n).toLocaleString('en-US')}`;
+  const rows: ReportRow[] = [
+    { label: 'Travellers processed', value: `${r.processed} (${r.admitted} in, ${r.denied} turned away)` },
+    { label: 'Funds earned', value: money(r.earned), tone: r.earned ? 'good' : undefined },
+    { label: 'Funds lost', value: money(-r.lost), tone: r.lost ? 'bad' : undefined },
+    { label: 'Mistakes', value: String(r.mistakes), tone: r.mistakes ? 'bad' : 'good' },
+  ];
+  if (r.closedEarly) rows.push({ label: 'Closed early', value: `${money(-r.earlyFine)} fine`, tone: 'bad' });
+  if (r.overtime > 0) rows.push({ label: 'Overtime', value: formatClock(r.overtime), tone: 'warn' });
+  rows.push({ label: 'Net for the day', value: money(r.net), tone: r.net > 0 ? 'good' : r.net < 0 ? 'bad' : undefined });
+  return rows;
+}

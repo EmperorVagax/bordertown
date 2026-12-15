@@ -35,6 +35,9 @@ import { DOWNED_ACTIONS, CELL_ACTIONS, actionsFor, type CaptiveAction } from '..
 import { RadialMenu } from '../ui/radialMenu';
 import { PauseMenu } from '../ui/pauseMenu';
 import { MainMenu } from '../ui/mainMenu';
+import { ShiftUi } from '../ui/shiftUi';
+import { Campaign } from '../campaign/campaign';
+import { earlyCloseFine, inOvertime, shiftOvertime, shiftRemaining } from '../campaign/shift';
 import { createMissionLog, startNextMission, recordMissionEvent, missionLines, type MissionDef } from '../sim/missions';
 import { createTown, lotAt, buildGarage, buyJeep, garageBlocked, jeepBlocked, PRICES_TOWN, type Lot } from '../town/lots';
 import { renderGarage } from '../town/art';
@@ -70,6 +73,9 @@ export class GameScene extends Phaser.Scene {
   private inspecting: number | null = null; // traveller shown in the info panel
   private radial!: RadialMenu;
   private pause!: PauseMenu;
+  campaign!: Campaign;            // day counter, shift clock and end-of-shift report
+  private shiftUi!: ShiftUi;
+  private overtimeWarned = false;
   private missions = createMissionLog();
   private radialFor: { id: number; list: CaptiveAction[]; sig: string } | null = null; // who the radial menu is open on
   view = new View();
@@ -149,6 +155,7 @@ export class GameScene extends Phaser.Scene {
     this.view.centerOn(cx, cy - 60);
 
     this.hud = new Hud(terrain);
+    this.shiftUi = new ShiftUi();
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
       (x, y, pad) => this.pickTraveller(x, y, pad) ?? (hitRoadGate(this.roadGate, x, y, pad) ? 'barrier' : hitBooth(x, y, pad) ? 'booth' : null)
@@ -174,7 +181,7 @@ export class GameScene extends Phaser.Scene {
     this.controls.onFace = (x, y, ang) => this.commandFacing(x, y, ang); // hold + drag: move there and face the drag
     this.radial = new RadialMenu(m => this.hud.toast(m));
     this.radial.onClose = () => { this.radialFor = null; };
-    this.pause = new PauseMenu(() => this.radial.open || !!this.controls.placing, this.music);
+    this.pause = new PauseMenu(() => this.radial.open || !!this.controls.placing || this.shiftUi.open, this.music);
     this.music.onMuteChange = () => this.sfx.updateMaster();
     this.pause.onChange = p => { // freeze timers and tweens too; update() skips the sim while paused
       this.time.paused = p;
@@ -185,11 +192,18 @@ export class GameScene extends Phaser.Scene {
     this.pause.locked = true; this.pause.set(true, false);
     new MainMenu(this.music, () => { this.pause.locked = false; this.pause.set(false, false);
       this.announceMission(startNextMission(this.missions), 'brief'); // first order waits for New Game
+      this.campaign.begin(); // day 1's shift clock starts now
     });
     this.hud.setGate(!this.roadGate.open);
     this.hud.setFunds(this.economy.funds);
     onTransaction(this.economy, tx => { this.hud.setFunds(tx.balance, tx.amount); if (tx.amount) this.sfx.play(tx.amount > 0 ? 'coin' : 'loss'); });
     this.moneyLayer = new MoneyLayer(this, this.economy);
+    this.campaign = new Campaign(this.economy);
+    this.shiftUi.onEnd = () => { const r = this.campaign.endShift(); if (r) this.shiftUi.showReport(r); };
+    this.shiftUi.onNext = () => {
+      this.campaign.nextDay(); this.overtimeWarned = false;
+      this.hud.toast(`Day ${this.campaign.day}: the crossing is open. Tap the clock to end the shift.`);
+    };
     this.idleLayer = new IdleLayer(this, this.idle);
     this.combatLayer = new CombatLayer(this, this.combat, id => this.sprites.get(id), this.blood);
     this.cleanupLayer = new CleanupLayer(this, this.cleanup);
@@ -213,7 +227,7 @@ export class GameScene extends Phaser.Scene {
 
     const self = this;
     // handle for automated tests / debugging
-    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, roadGate: this.roadGate, traffic: this.traffic, combat: this.combat, detention: this.detention, economy: this.economy, town: this.town, cleanup: this.cleanup, blood: this.blood, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
+    (window as unknown as { __game: unknown }).__game = { scene: this, units: this.units, checkpoint: this.checkpoint, barrier: this.barrier, roadGate: this.roadGate, traffic: this.traffic, combat: this.combat, detention: this.detention, economy: this.economy, campaign: this.campaign, town: this.town, cleanup: this.cleanup, blood: this.blood, transact: (amount: number, at?: { x: number; y: number }) => transact(this.economy, amount, 'adjustment', { at }), view: this.view, DPR, TYPES, get dustCount() { return self.dust.length; }, get smokeCount() { return self.smoke.length; }, get floaterCount() { return self.moneyLayer.count; } };
   }
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
@@ -605,7 +619,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** One person or car was let through the checkpoint: count it for the mission (once, at the pay events). */
-  private countAdmitted() {
+  private countAdmitted(id: number) {
+    this.campaign.bus.emit('travellerAdmitted', { id });
     const done = recordMissionEvent(this.missions, 'admitted');
     this.announceMission(done, 'complete');
     if (done) this.announceMission(startNextMission(this.missions), 'brief');
@@ -630,7 +645,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private travellerAdmitted(id: number) {
-    this.countAdmitted();
+    this.countAdmitted(id);
     const u = this.units.find(x => x.id === id);
     if (u) { this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: true }); this.sfx.play('stamp', u); }
     const insp = this.units.find(x => x.id === this.checkpoint.inspectorId);
@@ -789,11 +804,24 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** Run the shift clock and keep the day / clock button in step; flag the start of overtime once. */
+  private tickShift(dt: number) {
+    const sh = this.campaign.shift;
+    if (!sh || !this.campaign.onShift) return;
+    this.campaign.tick(dt);
+    this.shiftUi.setClock(this.campaign.day, shiftRemaining(sh), shiftOvertime(sh), () => earlyCloseFine(sh));
+    if (inOvertime(sh) && !this.overtimeWarned) {
+      this.overtimeWarned = true;
+      this.hud.toast('Shift over: you are on overtime. Tap the clock to end the day.', 4000);
+    }
+  }
+
   /** The player's Approve / Deny on the traveller at the booth: same rewards and fines as before, now earned by the player's call. */
   private judge(admit: boolean) {
     const r = decide(this.checkpoint, this.units, admit);
     if (!r) return;
     if (r.admit) { this.travellerAdmitted(r.id); if (r.forged) this.forgery('missed'); return; }
+    this.campaign.bus.emit('travellerDenied', { id: r.id });
     if (r.forged) this.forgery('caught'); else if (r.legit) this.wrongDenial(r.id);
     const u = this.units.find(x => x.id === r.id);
     if (u) { this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); this.sfx.play('deny', u); } // denied: red cross, no announcement
@@ -807,12 +835,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(_t: number, delta: number) {
-    if (this.pause.paused || this.hud.popup.open) return; // a CRT message holds the sim until dismissed
+    if (this.pause.paused || this.hud.popup.open || this.shiftUi.open) return; // a CRT message or the shift box holds the sim
     const dt = Math.min(0.05, delta / 1000);
     this.controls.update(dt);
     updateBarrier(this.barrier, this.units, dt);
     updateRoadGate(this.roadGate, this.units, dt);
     tickEconomy(this.economy, dt);
+    this.tickShift(dt);
     updateCheckpoint(this.checkpoint, this.units, dt);
     const waiting = awaitingDecision(this.checkpoint)?.id ?? null;
     if (waiting !== this.awaitingId) { // a new traveller is waiting for the call: open their papers
@@ -834,7 +863,7 @@ export class GameScene extends Phaser.Scene {
       if (e.kind === 'seized') { contrabandSeized(this.economy, at); continue; }   // "+$15" over the car
       if (e.kind === 'smuggled') { smugglerThrough(this.economy, at); continue; }  // "-$20" over the car
       if (e.kind !== 'passed') continue;
-      this.countAdmitted();                                                         // cleared: entry fee, "+$4" over the car
+      this.countAdmitted(e.carId);                                                  // cleared: entry fee, "+$4" over the car
       carAdmitted(this.economy, at);
     }
     if (this.roadGate.open !== gateWas) this.hud.setGate(!this.roadGate.open);
