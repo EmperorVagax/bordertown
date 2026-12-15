@@ -1,11 +1,13 @@
 import type { LoseReason, MeterDelta, MeterId } from './meters';
 import type { ShiftReport } from './shift';
+import type { TrafficKind } from '../content/types';
 
 /** Typed event bus. Systems announce things; others listen. Pure logic, no Phaser or DOM. */
 export interface GameEvents {
   travellerAdmitted: { id: number };
   travellerDenied: { id: number };
   dayStarted: { day: number };
+  trafficUnlocked: { day: number; kinds: TrafficKind[] };
   phaseChanged: { day: number; phase: DayPhase };
   dayEnded: { day: number };
   shiftStarted: { day: number; length: number };

@@ -12,14 +12,16 @@
  * again. The player's control is the sliding gate on the town side of the barrier (src/sim/roadGate.ts):
  * closed, cars are still checked, but a cleared car waits in the zone (boom down) until it opens.
  * Cars queue behind each other. They turn up by themselves, far less often than people on foot (and
- * from the debug menu). None are refused yet:
+ * from the debug menu). Which vehicles come depends on the day (`opts.kinds`, from src/content/traffic.ts):
+ * none on the first days, then cars, trucks and buses, then military convoys and VIP cars. None are refused yet:
  * see `decideCar` for the hook.
  * Pure logic, no Phaser.
  */
 import { TS, H, CAR_LANE_X, CAR_STOP_Y, ROAD_POST_X, BARRIER_Y, HUT_X, HUT_Y, GATE_X0, GATE_X1, SLIDE_Y } from '../config';
 import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
-import { makeUnit, nextId, isVehicle, onMap, CAR_TYPES, TRAVELLER_TYPES, type Unit } from './units';
+import { makeUnit, nextId, isVehicle, onMap, CAR_TYPES, TRAVELLER_TYPES, type Unit, type UnitType } from './units';
+import type { VehicleKind } from '../content/types';
 import { walkTo, standing, face, type Traveller } from './checkpoint';
 import { generateIdentity, DEFAULT_PAPERS, GAME_DATE, type GameDate, type PapersOptions } from './papers';
 import { inspect, type Verdict } from './inspection';
@@ -41,6 +43,7 @@ export type CarPhase = 'approach' | 'papers' | 'search' | 'release' | 'leaving';
 
 export interface Car {
   id: number;            // the car's unit id
+  kind: VehicleKind;     // car, truck, bus, military, convoy (one vehicle of it) or vip
   driverId: number;      // the driver sits inside (hidden), so the car can drive
   phase: CarPhase;
   driver: Traveller;     // the driver's papers and how far they've been read (shared with the info panel)
@@ -63,12 +66,20 @@ export interface TrafficOptions {
   papers: PapersOptions;         // drivers' papers (valid for now: cars can't be refused yet)
   today: GameDate;
   smugglerChance: number;        // 0..1 chance a car carries hidden contraband
+  kinds: VehicleKind[];          // vehicles that arrive by themselves today (empty: the road stays quiet)
 }
 export const DEFAULT_TRAFFIC: TrafficOptions = {
   // cars come far less often than people on foot (they arrive every 6 to 28 s, see checkpoint.ts)
   maxCars: 3, spawnEvery: [45, 120], checkTime: [3, 6], papers: { ...DEFAULT_PAPERS, expiredChance: 0, sealForged: 0, issuedForged: 0 }, today: GAME_DATE,
-  smugglerChance: 0.2,
+  smugglerChance: 0.2, kinds: ['car'],
 };
+
+/** The unit types each kind of vehicle is drawn from. A convoy is a few military trucks in a row. */
+export const KIND_TYPES: Record<VehicleKind, readonly UnitType[]> = {
+  car: CAR_TYPES, truck: ['truck'], bus: ['bus'], military: ['militaryTruck'], convoy: ['militaryTruck'], vip: ['vipCar'],
+};
+export const CONVOY_SIZE = 3;
+const CONVOY_GAP = 2.5; // s between a convoy's vehicles
 
 /** Where a road staffer is relative to their hut: sitting in it, on the way out or in, or out on the verge. */
 export type HutState = 'in' | 'exiting' | 'out' | 'entering';
@@ -85,6 +96,7 @@ export interface Traffic {
   spawnT: number;                 // s until the next car arrives by itself
   pending: TrafficEvent[];        // events raised by the player's taps, reported on the next tick
   lastId: number;                 // ids handed out so far: a departed car's id is never reused
+  convoyLeft: number;             // vehicles of the current convoy still to arrive
   opts: TrafficOptions;
   rnd: () => number;
 }
@@ -118,15 +130,24 @@ export function createTraffic(units: Unit[], opts: Partial<TrafficOptions> = {},
   guard.heading = Math.PI; units.push(guard);
   const o = { ...DEFAULT_TRAFFIC, ...opts };
   return { cars: [], gone: new Map(), officerId: officer.id, guardId: guard.id, officerNav: { target: null, retry: 0, hut: 'in' },
-    guardNav: { target: null, retry: 0, hut: 'in' }, passed: 0, pending: [], lastId: guard.id, opts: o, rnd,
+    guardNav: { target: null, retry: 0, hut: 'in' }, passed: 0, pending: [], lastId: guard.id, convoyLeft: 0, opts: o, rnd,
     spawnT: o.spawnEvery ? o.spawnEvery[0] / 2 + rnd() * o.spawnEvery[0] / 2 : 0 }; // the first car turns up a little sooner
 }
 
-/** A car drives in from the north (debug menu). Null when the road queue is full or the spawn is busy. */
-export function spawnCar(t: Traffic, units: Unit[]): Car | null {
+const pick = <T>(r: () => number, xs: readonly T[]): T => xs.length === 1 ? xs[0] : xs[Math.floor(r() * xs.length) % xs.length];
+
+/**
+ * A vehicle drives in from the north. `kind` picks what it is; left out, it is the next vehicle of a
+ * convoy under way, or one of today's kinds (a car if none: the debug menu spawns one any day).
+ * Null when the road queue is full or the spawn is busy.
+ */
+export function spawnCar(t: Traffic, units: Unit[], kind?: VehicleKind): Car | null {
   if (t.cars.length >= t.opts.maxCars) return null;
   if (!units.every(u => Math.hypot(u.x - CAR_SPAWN.x, u.y - CAR_SPAWN.y) > u.r + 14 + 12)) return null; // walkers on the footpath beside it are fine
-  const type = CAR_TYPES[Math.floor(t.rnd() * CAR_TYPES.length) % CAR_TYPES.length];
+  const k: VehicleKind = kind ?? (t.convoyLeft > 0 ? 'convoy' : t.opts.kinds.length ? pick(t.rnd, t.opts.kinds) : 'car');
+  if (k === 'convoy') t.convoyLeft = t.convoyLeft > 0 ? t.convoyLeft - 1 : CONVOY_SIZE - 1;
+  const types = KIND_TYPES[k];
+  const type = types === CAR_TYPES ? CAR_TYPES[Math.floor(t.rnd() * CAR_TYPES.length) % CAR_TYPES.length] : pick(t.rnd, types);
   const newId = () => (t.lastId = Math.max(t.lastId, nextId(units) - 1) + 1);
   const car = makeUnit(newId(), type, CAR_SPAWN.x, CAR_SPAWN.y, 'motorist');
   car.heading = Math.PI / 2; units.push(car);
@@ -134,7 +155,7 @@ export function spawnCar(t: Traffic, units: Unit[]): Car | null {
   const driver = makeUnit(newId(), dtype, car.x, car.y, 'motorist');
   driver.vehicle = car.id; car.crew = [driver.id]; units.push(driver);
   const rec: Car = {
-    id: car.id, driverId: driver.id, phase: 'approach', search: 0, slot: t.cars.length, done: [], current: null, spotT: 0, replan: 0, held: false,
+    id: car.id, kind: k, driverId: driver.id, phase: 'approach', search: 0, slot: t.cars.length, done: [], current: null, spotT: 0, replan: 0, held: false,
     contraband: false, hideAt: null, seized: false,
     driver: { id: car.id, stage: 'queue', checkTime: between(t.rnd, t.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0,
       identity: generateIdentity(t.rnd, t.opts.today, t.opts.papers), seen: 0, outcome: null, reasons: [], behavior: 'normal', impatience: 0, patience: 120 },
@@ -235,9 +256,9 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate:
   const byId = new Map(units.map(u => [u.id, u]));
   const events: TrafficEvent[] = t.pending.splice(0);
   // arrivals: now and then a car turns up by itself (try again shortly if the road is full or busy)
-  if (t.opts.spawnEvery) {
+  if (t.opts.spawnEvery && (t.opts.kinds.length || t.convoyLeft > 0)) {
     t.spawnT -= dt;
-    if (t.spawnT <= 0) t.spawnT = spawnCar(t, units) ? between(t.rnd, t.opts.spawnEvery) : 3;
+    if (t.spawnT <= 0) t.spawnT = !spawnCar(t, units) ? 3 : t.convoyLeft > 0 ? CONVOY_GAP : between(t.rnd, t.opts.spawnEvery);
   }
   const officer = byId.get(t.officerId), guard = byId.get(t.guardId);
   let officerBusy = false, guardBusy = false;

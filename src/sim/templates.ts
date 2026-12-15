@@ -81,6 +81,9 @@ export function vehicleTemplate(o: Partial<Omit<MoverTemplate, 'sprite'>> & { na
 /** Migrants' cars: same driving as the jeep (engine, momentum, braking), a bit slower; run by the game. */
 const car = (paint: string) => vehicleTemplate({ name: 'Car', look: 'car', paint, speed: 120, accel: 60, controllable: false });
 
+/** Road traffic beyond private cars (unlocked by day, see src/content/traffic.ts). Placeholder looks for now. */
+const roadVan = (name: string, paint: string) => vehicleTemplate({ name, look: 'van', paint, r: 15, speed: 105, accel: 45, brake: 100, controllable: false });
+
 /** Civilians crossing the border: no gear, a bit slower than rangers. Three looks for variety. */
 const traveller = (palette: Partial<PersonPalette>) =>
   personTemplate({ name: 'Traveller', speed: 52, controllable: false, palette: { gear: null, ...palette } });
@@ -100,6 +103,10 @@ export const TYPES = {
   carA: car('#b8a27a'),
   carB: car('#7a2e2a'),
   carC: car('#3d5566'),
+  truck: roadVan('Truck', '#8a6a3c'),
+  bus: roadVan('Bus', '#c9a23a'),
+  militaryTruck: roadVan('Military truck', '#4f5a3a'),
+  vipCar: vehicleTemplate({ name: 'VIP car', look: 'car', paint: '#16181c', speed: 120, accel: 60, controllable: false }),
   // road checkpoint staff: an officer for papers and a customs guard with an under-vehicle mirror
   officer: personTemplate({
     name: 'Officer', controllable: false,

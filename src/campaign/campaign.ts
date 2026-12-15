@@ -7,7 +7,8 @@ import { onTransaction, type Economy } from '../economy/economy';
 import { DayFlow } from './dayFlow';
 import { applyDelta, checkLose, DENY_EFFECT, effectFor, initMeters, recordFundsAtClose, snapshot, type LoseReason, type MeterDelta, type MeterId } from './meters';
 import { EventBus } from './events';
-import { createState, type CampaignState } from './state';
+import { trafficForDay } from '../content';
+import { createState, unlock, type CampaignState } from './state';
 import { closeShift, createShift, recordProcessed, recordTransaction, SHIFT, tickShift, type Shift, type ShiftReport } from './shift';
 
 export class Campaign {
@@ -27,6 +28,7 @@ export class Campaign {
         recordTransaction(this.shift!, tx);
         const d = effectFor(tx.reason); if (d) this.moveMeters(d);
       }),
+      bus.on('dayStarted', e => this.unlockTraffic(e.day)),
       bus.on('travellerAdmitted', () => { if (this.shift) recordProcessed(this.shift, 'admitted'); }),
       bus.on('travellerDenied', () => { if (this.shift) recordProcessed(this.shift, 'denied'); if (this.onShift) this.moveMeters(DENY_EFFECT); }),
     );
@@ -74,6 +76,12 @@ export class Campaign {
     const change = applyDelta(this.state, d);
     if (Object.keys(change).length) this.bus.emit('metersChanged', { meters: snapshot(this.state), change });
     return change;
+  }
+
+  /** Traffic kinds that arrive on `day` go into the save's unlocks (`traffic:<kind>`); new ones are announced. */
+  private unlockTraffic(day: number) {
+    const fresh = trafficForDay(day).filter(k => unlock(this.state, `traffic:${k}`));
+    if (fresh.length) this.bus.emit('trafficUnlocked', { day, kinds: fresh });
   }
 
   dispose() { for (const f of this.stop) f(); this.stop = []; }
