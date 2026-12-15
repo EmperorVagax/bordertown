@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { panelRows, statusText, revealedItems, itemsHtml } from '../src/ui/personPanel';
+import { panelRows, statusText, revealedItems, itemsHtml, personHtml, coverColor } from '../src/ui/personPanel';
 import type { Traveller, Checkpoint } from '../src/sim/checkpoint';
 import { GAME_DATE } from '../src/sim/papers';
 
@@ -44,5 +44,18 @@ describe('traveller info panel', () => {
     expect(statusText(cp, traveller(0, { stage: 'queue' })).text).toBe('Waiting in line, 2nd');
     expect(statusText(cp, traveller(1, { stage: 'turnedBack', outcome: 'denied' }))).toEqual({ text: 'Denied entry: walking back north', tone: 'bad' });
     expect(statusText(cp, traveller(1, { stage: 'gone', outcome: 'admitted' })).text).toBe('Entered Halvik');
+  });
+});
+
+describe('graphical passport', () => {
+  const cp = { opts: { today: GAME_DATE }, line: [], travellers: new Map(), closed: false } as unknown as Checkpoint;
+  it('draws a portrait and seal once read, and flags a wrong seal', () => {
+    const html = personHtml(cp, traveller(1));
+    expect(html).toContain('<svg');
+    expect(html).toContain(coverColor('korvan'));
+    expect(html).toContain('wrong one');
+  });
+  it('shows no portrait before the check', () => {
+    expect(personHtml(cp, traveller(0))).not.toContain('<svg');
   });
 });
