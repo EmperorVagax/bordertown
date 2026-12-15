@@ -1,3 +1,5 @@
+import type { ShiftReport } from './shift';
+
 /** Typed event bus. Systems announce things; others listen. Pure logic, no Phaser or DOM. */
 export interface GameEvents {
   travellerAdmitted: { id: number };
@@ -5,6 +7,8 @@ export interface GameEvents {
   dayStarted: { day: number };
   phaseChanged: { day: number; phase: DayPhase };
   dayEnded: { day: number };
+  shiftStarted: { day: number; length: number };
+  shiftEnded: { day: number; report: ShiftReport };
   upgradeBought: { id: string };
   eventTriggered: { id: string };
 }
