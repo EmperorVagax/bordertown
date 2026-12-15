@@ -4,7 +4,7 @@
  * different per person) and then walk on through the gate into town.
  * Pure game logic, no Phaser: the scene draws the booth, stop line and progress bar from this state.
  */
-import { TS, H, FOOT_X, BOOTH_X, BOOTH_Y, CHECK_Y, QUEUE_Y0, STOP_LINE_Y } from '../config';
+import { TS, H, GATE_X1, ZEBRA_Y, FOOT_X, BOOTH_X, BOOTH_Y, CHECK_Y, QUEUE_Y0, STOP_LINE_Y } from '../config';
 import { cellCenter } from '../world/map';
 import { findPath, type Pt } from './pathfinding';
 import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
@@ -22,6 +22,7 @@ export interface Traveller {
   checkT: number;    // s spent checking so far
   target: Pt | null; // where we last sent them
   retry: number;     // s until we may re-plan a path to `target`
+  leg?: number;      // turned-back walk: 1 to the zebra's west kerb, 2 across it, 3 off north
   tries: number;     // re-plans while leaving (gives up and despawns when stuck for good)
   identity: Identity; // passport and items
   seen: number;      // 0..1 how much of their papers the inspector has gone through (revealed to the player)
@@ -89,7 +90,10 @@ export const INSPECTOR_SPOT: Pt = { x: cellCenter(BOOTH_X), y: cellCenter(CHECK_
 export const SPAWN_SPOT: Pt = { x: PATH_X, y: cellCenter(0) };
 export const EXIT_SPOT: Pt = { x: PATH_X, y: cellCenter(H - 1) };
 /** Where someone who is turned back heads: north, on the grass beside the path, past the people in line. */
-export const RETURN_SPOT: Pt = { x: cellCenter(BOOTH_X), y: cellCenter(0) };
+export const RETURN_SPOT: Pt = { x: cellCenter(GATE_X1 + 1), y: cellCenter(0) };
+/** People turned back cross the road on the zebra north of the line: west kerb, then east kerb, then off the map. */
+export const ZEBRA_W: Pt = { x: PATH_X, y: cellCenter(ZEBRA_Y) };
+export const ZEBRA_E: Pt = { x: cellCenter(GATE_X1 + 1), y: cellCenter(ZEBRA_Y) };
 /** The small boom across the footpath at the stop line, hinged on the booth side (world px). */
 export const FOOT_GATE = { x: FOOT_X * TS + 1, y: STOP_LINE_Y * TS + 1, len: TS - 6 };
 export const FOOT_GATE_SWING = 0.8; // s for a full swing
@@ -245,7 +249,13 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
     }
     if (tr.stage !== 'leaving' && tr.stage !== 'turnedBack') continue;
     const u = byId.get(tr.id)!;
-    const dest = tr.stage === 'leaving' ? EXIT_SPOT : RETURN_SPOT;
+    let dest = EXIT_SPOT;
+    if (tr.stage === 'turnedBack') { // via the zebra: west kerb, east kerb, then away north on the far side
+      if (!tr.leg) tr.leg = 1;
+      if (tr.leg === 1 && Math.hypot(u.x - ZEBRA_W.x, u.y - ZEBRA_W.y) <= 12) tr.leg = 2;
+      if (tr.leg === 2 && Math.hypot(u.x - ZEBRA_E.x, u.y - ZEBRA_E.y) <= 12) tr.leg = 3;
+      dest = tr.leg === 1 ? ZEBRA_W : tr.leg === 2 ? ZEBRA_E : RETURN_SPOT;
+    }
     const hadPath = u.path.length > 0;
     walkTo(u, tr, dest, dt);
     if (!hadPath && u.path.length) tr.tries++;

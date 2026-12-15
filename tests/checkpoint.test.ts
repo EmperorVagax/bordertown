@@ -140,14 +140,15 @@ describe('border checkpoint', () => {
     expect(waiting).toBeGreaterThan(0);
     expect(toggleCheckpoint(cp)).toEqual({ closed: true, turnedBack: p.id });
     expect(checkProgress(cp)).toBeNull();
-    let minY = Infinity;
+    let minY = Infinity, maxX = 0;
     run(units, cp, 30, () => {
       const u = units.find(x => x.id === p.id);
-      if (u) minY = Math.min(minY, u.y);
+      if (u) { minY = Math.min(minY, u.y); maxX = Math.max(maxX, u.x); }
       expect(cp.current).toBeNull(); // nobody is called while closed
     });
     expect(units.some(u => u.id === p.id)).toBe(false); // walked off the north edge
     expect(minY).toBeLessThan(RETURN_SPOT.y + 13);
+    expect(maxX).toBeGreaterThan(30 * 32); // crossed the road on the zebra
     expect(cp.turnedBack).toBe(1);
     expect(cp.served).toBe(0);
     expect(cp.line.length).toBeGreaterThanOrEqual(waiting); // still waiting

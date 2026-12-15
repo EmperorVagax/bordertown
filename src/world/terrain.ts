@@ -1,4 +1,4 @@
-import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, BOOTH_X, BOOTH_Y, STAFF_X, STAFF_PATH_Y0, STAFF_PATH_Y1, HUT_X, HUT_Y, HUT_W, HUT_H } from '../config';
+import { TS, W, H, WORLD_W, WORLD_H, GATE_X0, GATE_X1, WALL_Y0, WALL_Y1, FOOT_X, STOP_LINE_Y, QUEUE_Y0, ZEBRA_Y, BOOTH_X, BOOTH_Y, STAFF_X, STAFF_PATH_Y0, STAFF_PATH_Y1, HUT_X, HUT_Y, HUT_W, HUT_H } from '../config';
 import { world } from './map';
 import { PRISON_LAYOUT, cellWidth, bunkRect, bucketSpot } from '../prison/prison';
 import { VAN } from '../cleanup/van';
@@ -59,6 +59,24 @@ export function renderTerrain(scale: number): HTMLCanvasElement {
   // zebra crossing where the footpath crosses the town road
   g.fillStyle = 'rgba(240,240,232,.8)';
   for (let y = 23 * TS + 4; y < 25 * TS - 4; y += 9) g.fillRect(FOOT_X * TS + 4, y, TS - 10, 5);
+
+  // zebra crossing over the road north of the queue, where people turned back walk across
+  g.fillStyle = 'rgba(240,240,232,.8)';
+  for (let x = GATE_X0 * TS + 3; x < (GATE_X1 + 1) * TS - 6; x += 10) g.fillRect(x, ZEBRA_Y * TS + 3, 6, TS - 6);
+  // metal pen along the queue: rails on both sides, posts, and a walk-through detector at the stop line
+  {
+    const y0 = (QUEUE_Y0 - 8) * TS, y1 = STOP_LINE_Y * TS, xs = [(FOOT_X - 4) * TS + 1, (FOOT_X + 1) * TS - 2];
+    for (const x of xs) {
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x + 2, y0 + 2, 3, y1 - y0);
+      g.fillStyle = '#9aa0a4'; g.fillRect(x, y0, 3, y1 - y0);
+      g.fillStyle = '#5c6165';
+      for (let y = y0; y <= y1; y += TS) g.fillRect(x - 1, y, 5, 5);
+    }
+    g.fillStyle = '#9aa0a4'; g.fillRect(xs[0], y0, 3, 3);
+    const gx = FOOT_X * TS, gy = (STOP_LINE_Y - 1) * TS + 4; // detector frame across the path just behind the stop line
+    g.fillStyle = '#5c6165'; g.fillRect(gx + 1, gy, 4, 5); g.fillRect(gx + TS - 7, gy, 4, 5);
+    g.fillStyle = '#c4392f'; g.fillRect(gx + 1, gy - 1, TS - 6, 3);
+  }
 
   // border strip + wall
   g.fillStyle = 'rgba(200,60,50,.18)';
