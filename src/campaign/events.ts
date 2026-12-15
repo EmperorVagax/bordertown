@@ -1,0 +1,28 @@
+/** Typed event bus. Systems announce things; others listen. Pure logic, no Phaser or DOM. */
+export interface GameEvents {
+  travellerAdmitted: { id: number };
+  travellerDenied: { id: number };
+  dayStarted: { day: number };
+  phaseChanged: { day: number; phase: DayPhase };
+  dayEnded: { day: number };
+  upgradeBought: { id: string };
+  eventTriggered: { id: string };
+}
+export type DayPhase = 'morning' | 'shift' | 'report';
+export type EventName = keyof GameEvents;
+export type Handler<K extends EventName> = (payload: GameEvents[K]) => void;
+
+export class EventBus {
+  private handlers = new Map<EventName, Set<Handler<any>>>();
+  /** Listen; returns an unsubscribe function. */
+  on<K extends EventName>(name: K, fn: Handler<K>): () => void {
+    let set = this.handlers.get(name);
+    if (!set) this.handlers.set(name, (set = new Set()));
+    set.add(fn);
+    return () => this.off(name, fn);
+  }
+  off<K extends EventName>(name: K, fn: Handler<K>) { this.handlers.get(name)?.delete(fn); }
+  emit<K extends EventName>(name: K, payload: GameEvents[K]) {
+    for (const fn of [...(this.handlers.get(name) ?? [])]) fn(payload);
+  }
+}
