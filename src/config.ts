@@ -23,6 +23,7 @@ export const BOOTH_X = FOOT_X - 1;          // the inspector's booth, west of th
 export const BOOTH_Y = WALL_Y0 - 4;         // two cells tall: BOOTH_Y, BOOTH_Y + 1 (window faces the path)
 export const CHECK_Y = BOOTH_Y + 1;         // row where the traveller stands at the window (inspector seated beside them)
 export const STOP_LINE_Y = BOOTH_Y;         // the stop line is painted along the top edge of this row
+export const ZEBRA_Y = 1;                   // row of the zebra crossing over the road, north of the queue pen
 export const QUEUE_Y0 = STOP_LINE_Y - 1;    // first waiting spot, right behind the stop line; the queue grows north
 
 // Road barrier (boom gate) across the vehicle gate, hinged on the west post. Stops vehicles only.
