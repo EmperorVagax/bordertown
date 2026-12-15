@@ -153,7 +153,17 @@
   #person .cover .crest{font-size:20px;color:#e8c860} #person .cover .cn{flex:1;font-size:13px} #person .cover .pt{font-size:10px;opacity:.85}
   #person .page{padding:10px 12px 12px;background:#f3ead0 repeating-linear-gradient(0deg,rgba(120,100,50,.07) 0 1px,transparent 1px 4px)}
   #person .top{display:flex;gap:10px}
-  #person .photo{flex:none;width:76px;height:96px;border:2px solid #8a7a50;background:#ddd;border-radius:3px;overflow:hidden}
+  #person .photo{flex:none;width:62px;height:78px;border:2px solid #8a7a50;background:#ddd;border-radius:3px;overflow:hidden}
+  #person .face{flex:none;width:62px;position:relative} #person .face svg{display:block;width:62px;height:78px;border-radius:6px;border:2px solid #556}
+  #person .face .fl{position:absolute;bottom:2px;left:0;right:0;text-align:center;font:700 9px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#fff;text-shadow:0 1px 2px #000}
+  #person .today{font:700 11px system-ui,sans-serif;color:#5a5036;padding:2px 0;text-transform:uppercase;letter-spacing:.05em}
+  #person .wl-btn{display:block;width:100%;min-height:44px;margin-top:8px;border:2px solid #8a7a50;border-radius:6px;background:#e6dcb8;color:#2a2418;font:700 14px system-ui,sans-serif;touch-action:manipulation}
+  #person .wl-btn.on{background:#d6c890} #person .wl-btn.bad{border-color:#b3261e;color:#b3261e}
+  #person .wl{margin-top:6px;padding:6px 8px;border:1px solid #8a7a50;border-radius:4px;background:#fbf6e4;font-family:'Courier New',monospace}
+  #person .wl-h{font:700 11px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;color:#7a6e4c;margin-bottom:2px}
+  #person .wl-row{display:flex;flex-direction:column;padding:3px 0;border-bottom:1px dotted rgba(90,80,54,.35)} #person .wl-row .nm{font-weight:700} #person .wl-row .why{font-size:11px;color:#5a5036}
+  #person .wl-row.bad{background:rgba(179,38,30,.15)}
+  #person .hint.mach{background:rgba(179,38,30,.12);font-style:normal}
   #person .photo.hid{background:repeating-linear-gradient(45deg,#d8cfae 0 6px,#e6dec0 6px 12px)}
   #person .id{flex:1;min-width:0}
   #person .ttl{font:700 16px Georgia,serif;padding-right:0;word-break:break-word}

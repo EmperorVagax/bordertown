@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { panelRows, statusText, revealedItems, itemsHtml, personHtml, coverColor } from '../src/ui/personPanel';
+import { panelRows, statusText, revealedItems, itemsHtml, personHtml, coverColor, faceLook, photoLook, watchListHtml } from '../src/ui/personPanel';
 import type { Traveller, Checkpoint } from '../src/sim/checkpoint';
 import { GAME_DATE } from '../src/sim/papers';
 
@@ -28,10 +28,15 @@ describe('traveller info panel', () => {
     const done = panelRows(traveller(1), GAME_DATE);
     expect(done.every(r => !r.hidden)).toBe(true);
     expect(done.find(r => r.label === 'Country')!.value).toBe('Korvan Union');
-    expect(done.find(r => r.label === 'Expires')).toMatchObject({ value: '2 Nov 1987 (expired)', flag: 'bad' });
-    expect(done.find(r => r.label === 'Photo')).toMatchObject({ flag: 'bad' });
+    // photo and dates are the player's to judge: no flags until those checks are automated; the seal is the inspector's
+    expect(done.find(r => r.label === 'Expires')).toEqual({ label: 'Expires', value: '2 Nov 1987', hidden: false });
+    expect(done.find(r => r.label === 'Photo')!.flag).toBeUndefined();
+    expect(done.find(r => r.label === 'Issued')!.flag).toBeUndefined();
     expect(done.find(r => r.label === 'Seal')).toMatchObject({ flag: 'bad' });
-    expect(done.find(r => r.label === 'Issued')).toMatchObject({ flag: 'bad' });
+    const auto = panelRows(traveller(1), GAME_DATE, new Set(['photo', 'dates']));
+    expect(auto.find(r => r.label === 'Expires')).toMatchObject({ value: '2 Nov 1987 (expired)', flag: 'bad' });
+    expect(auto.find(r => r.label === 'Photo')).toMatchObject({ flag: 'bad' });
+    expect(auto.find(r => r.label === 'Issued')).toMatchObject({ flag: 'bad' });
     expect(revealedItems(traveller(1))!.map(i => i.name)).toEqual(['Embassy papers']);
     const html = itemsHtml(traveller(1));
     expect(html).toContain('<svg');            // the papers are drawn
@@ -57,5 +62,33 @@ describe('graphical passport', () => {
   });
   it('shows no portrait before the check', () => {
     expect(personHtml(cp, traveller(0))).not.toContain('<svg');
+  });
+
+  const list = [{ name: 'Irina Volkar', country: 'korvan', sex: 'F' as const, reason: 'Known agitator' }, { name: 'Oleg Malek', country: 'korvan', sex: 'M' as const, reason: 'Forger' }];
+  const cpWith = (automated: string[]) => ({ ...cp, watchList: list, automated: new Set(automated) }) as unknown as Checkpoint;
+
+  it('shows the holder\'s face beside the photo and today\'s date for the player to compare', () => {
+    const html = personHtml(cp, traveller(1));
+    expect(html).toContain('Holder');
+    expect(html).toContain('Today: 12 Mar 1988');
+    expect(html).not.toContain('(expired)');
+    expect(html).not.toContain('Light box');
+  });
+  it('a matching photo is the holder\'s own face; a forged one differs in skin and hair', () => {
+    const id = traveller(1).identity;
+    expect(photoLook({ ...id, passport: { ...id.passport, photoMatches: true } })).toEqual(faceLook(id.passport.name));
+    const fake = photoLook(id), own = faceLook(id.passport.name);
+    expect(fake.skin).not.toBe(own.skin);
+    expect(fake.hair).not.toBe(own.hair);
+  });
+  it('opens the watch list on request, and marks the holder only once the telex is in', () => {
+    expect(personHtml(cpWith([]), traveller(1))).toContain('Watch list (2)');
+    const open = personHtml(cpWith([]), traveller(1), undefined, 'traveller', true);
+    expect(open).toContain('Oleg Malek');
+    expect(open).not.toContain('wl-row bad');
+    const telex = personHtml(cpWith(['watchList']), traveller(1), undefined, 'traveller', true);
+    expect(telex).toContain('wl-row bad');
+    expect(telex).toContain('Ministry telex: On the watch list: known agitator');
+    expect(watchListHtml([], new Set())).toContain('No names today');
   });
 });

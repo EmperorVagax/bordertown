@@ -11,6 +11,7 @@ import { makeUnit, nextId, TRAVELLER_TYPES, type Unit } from './units';
 import { generateIdentity, forgeries, DEFAULT_PAPERS, GAME_DATE, type Identity, type PapersOptions, type GameDate } from './papers';
 import { steer, type Unstick } from './unstick';
 import { inspect } from './inspection';
+import { inspectorCanSpot, makeWanted, makeWatchList, onWatchList, type Automation, type WatchEntry } from './manualChecks';
 import { TRAVELLER_BEHAVIORS, FLEE, type TravellerBehaviorId, type TravellerBehavior } from './travellerBehaviors';
 
 export type Stage = 'queue' | 'called' | 'checking' | 'leaving' | 'turnedBack' | 'fleeing' | 'caught' | 'gone' | 'climbing';
@@ -42,7 +43,8 @@ export interface Traveller {
  */
 export type Outcome = 'admitted' | 'denied' | 'sentBack' | 'escaped' | 'caught' | 'deported';
 /** `legit`: the papers were in order (not expired, not forged), so the right call was to admit them. */
-export interface CheckResult { id: number; admit: boolean; reasons: string[]; forged: boolean; legit: boolean }
+/** `wanted`: their name was on today's watch list. */
+export interface CheckResult { id: number; admit: boolean; reasons: string[]; forged: boolean; legit: boolean; wanted: boolean }
 
 export interface CheckpointOptions {
   maxQueue: number;              // waiting spots behind the stop line
@@ -52,6 +54,7 @@ export interface CheckpointOptions {
   catchChance: number;           // 0..1 chance the inspector spots a forgery (wrong photo, seal or issue date)
   judge: 'player' | 'auto';      // who makes the call: the player taps Approve / Deny (the inspector only hints), or the inspector decides alone
   today: GameDate;               // the in-game date the inspector checks expiry against
+  wantedChance: number;          // 0..1 share of arrivals whose name is on the watch list
 }
 
 export const QUEUE_RUN = 9;
@@ -59,7 +62,7 @@ export const QUEUE_COLS = 5;
 export const QUEUE_CAP = QUEUE_RUN * QUEUE_COLS;
 
 // arrivals are sparse and irregular: sometimes two close together, sometimes a long quiet spell
-export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: QUEUE_CAP, spawnEvery: [6, 28], checkTime: [3, 7], papers: DEFAULT_PAPERS, catchChance: 0.6, judge: 'auto', today: GAME_DATE };
+export const DEFAULT_OPTIONS: CheckpointOptions = { maxQueue: QUEUE_CAP, spawnEvery: [6, 28], checkTime: [3, 7], papers: DEFAULT_PAPERS, catchChance: 0.6, judge: 'auto', today: GAME_DATE, wantedChance: 0.05 };
 
 export interface Checkpoint {
   inspectorId: number;
@@ -81,6 +84,8 @@ export interface Checkpoint {
   gateK: number;           // footpath gate at the stop line: 0 down (closed) .. 1 up; follows `closed`
   opts: CheckpointOptions;
   rnd: () => number;
+  watchList: WatchEntry[]; // today's names to stop (see manualChecks.ts)
+  automated: Automation;   // manual checks the player has automated
 }
 
 // travellers keep to the dirt footpath beside the road
@@ -132,7 +137,7 @@ export function createCheckpoint(units: Unit[], opts: Partial<CheckpointOptions>
   const insp = makeUnit(nextId(units), 'inspector', INSPECTOR_SPOT.x, INSPECTOR_SPOT.y, 'inspector');
   insp.heading = 0; // faces the lane
   units.push(insp);
-  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, flow: 1, clock: 0, served: 0, turnedBack: 0, denied: 0, escaped: 0, caught: 0, deported: 0, closed: false, gateK: 1, opts: o, rnd };
+  return { inspectorId: insp.id, inspectorNav: { target: null, retry: 0 }, travellers: new Map(), gone: new Map(), line: [], current: null, spawnT: 1, flow: 1, clock: 0, served: 0, turnedBack: 0, denied: 0, escaped: 0, caught: 0, deported: 0, closed: false, gateK: 1, opts: o, rnd, watchList: makeWatchList(rnd), automated: new Set() };
 }
 
 /** Send `u` to `p` (re-plans only when the target changes, or when it got pushed off and stopped). */
@@ -213,13 +218,16 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
         if (cp.opts.judge === 'player') {
           // everything is on the panel now: the traveller waits (and gets more impatient) until the player decides
           tr.awaiting = true;
-          const fake = forgeries(tr.identity, cp.opts.today);
+          // the inspector may notice what he reads himself; the photo, dates and watch list are the player's to check until automated
+          const fake = inspectorCanSpot(cp.automated, tr.identity, cp.opts.today);
           if (fake.length && cp.rnd() < cp.opts.catchChance) tr.hint = fake;
         } else {
           let v = inspect(tr.identity, cp.opts.today);
           const fake = forgeries(tr.identity, cp.opts.today);
           // the inspector only sometimes notices a forgery; the rest get through (the player can still spot them in the panel)
           if (v.admit && fake.length && cp.rnd() < cp.opts.catchChance) v = { admit: false, reasons: fake.map(f => `Forged papers: ${f}`) };
+          const listed = cp.automated.has('watchList') && onWatchList(cp.watchList, tr.identity.passport);
+          if (v.admit && listed) v = { admit: false, reasons: [`On the watch list: ${listed.reason.toLowerCase()}`] };
           const r = resolve(cp, u, tr, v.admit, v.reasons);
           if (r) results.push(r);
         }
@@ -273,7 +281,8 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
 /** Settle a checked traveller: let them in, send them back, or (if they are the type) watch them run for it. */
 function resolve(cp: Checkpoint, u: Unit, tr: Traveller, admit: boolean, reasons: string[]): CheckResult {
   const fake = forgeries(tr.identity, cp.opts.today);
-  const legit = inspect(tr.identity, cp.opts.today).admit && fake.length === 0;
+  const wanted = !!onWatchList(cp.watchList, tr.identity.passport);
+  const legit = inspect(tr.identity, cp.opts.today).admit && fake.length === 0 && !wanted;
   tr.checkT = tr.checkTime; tr.seen = 1; tr.reasons = reasons; tr.tries = 0; tr.awaiting = false; tr.hint = undefined;
   if (admit) { tr.stage = 'leaving'; tr.outcome = 'admitted'; cp.served++; }
   else if (TRAVELLER_BEHAVIORS[tr.behavior].onDenied === 'flee') { // runs for it, south across the border
@@ -282,7 +291,7 @@ function resolve(cp: Checkpoint, u: Unit, tr: Traveller, admit: boolean, reasons
   }
   else { tr.stage = 'turnedBack'; tr.outcome = 'denied'; cp.denied++; } // back to their own country
   cp.current = null;
-  return { id: u.id, admit, reasons, forged: fake.length > 0, legit };
+  return { id: u.id, admit, reasons, forged: fake.length > 0, legit, wanted };
 }
 
 /** The traveller at the booth who is waiting for the player's call, if any. */
@@ -301,7 +310,8 @@ export function decide(cp: Checkpoint, units: Unit[], admit: boolean): CheckResu
   const real = inspect(tr.identity, cp.opts.today).reasons;
   const fake = forgeries(tr.identity, cp.opts.today);
   // a refusal is explained by whatever was really wrong; refusing a clean passport is just a refusal
-  const reasons = admit ? [] : [...real, ...fake.map(f => `Forged papers: ${f}`)];
+  const listed = onWatchList(cp.watchList, tr.identity.passport);
+  const reasons = admit ? [] : [...real, ...fake.map(f => `Forged papers: ${f}`), ...(listed ? [`On the watch list: ${listed.reason.toLowerCase()}`] : [])];
   return resolve(cp, u, tr, admit, admit || reasons.length ? reasons : ['Turned away by the inspector']);
 }
 
@@ -319,11 +329,17 @@ export function spawnTraveller(cp: Checkpoint, units: Unit[], behavior: Travelle
   units.push(u);
   const b: TravellerBehavior = TRAVELLER_BEHAVIORS[behavior];
   const papers = { ...cp.opts.papers, ...b.papers };
-  cp.travellers.set(u.id, { id: u.id, stage: 'queue', checkTime: between(cp.rnd, cp.opts.checkTime), checkT: 0, target: null, retry: 0, tries: 0,
-    identity: generateIdentity(cp.rnd, cp.opts.today, papers), seen: 0, outcome: null, reasons: [], behavior, impatience: 0, patience: between(cp.rnd, IMPATIENCE_TIME) });
+  const checkTime = between(cp.rnd, cp.opts.checkTime);
+  let identity = generateIdentity(cp.rnd, cp.opts.today, papers);
+  if (cp.opts.wantedChance > 0 && cp.watchList.length && cp.rnd() < cp.opts.wantedChance) identity = makeWanted(identity, cp.watchList[Math.floor(cp.rnd() * cp.watchList.length) % cp.watchList.length]);
+  cp.travellers.set(u.id, { id: u.id, stage: 'queue', checkTime, checkT: 0, target: null, retry: 0, tries: 0,
+    identity, seen: 0, outcome: null, reasons: [], behavior, impatience: 0, patience: between(cp.rnd, IMPATIENCE_TIME) });
   cp.line.push(u.id);
   return u;
 }
+
+/** A new day: the Ministry sends a fresh watch list. */
+export function newWatchList(cp: Checkpoint) { cp.watchList = makeWatchList(cp.rnd); }
 
 /**
  * A traveller who was taken north of the wall and let go (deported) walks back to their own country.

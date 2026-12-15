@@ -126,7 +126,7 @@ describe('border checkpoint', () => {
 
   it('still works with townsfolk wandering about', () => {
     const units = createUnits(seeded(11));
-    const cp = createCheckpoint(units, {}, seeded());
+    const cp = createCheckpoint(units, { wantedChance: 0 }, seeded()); // nobody wanted: this is about the flow
     run(units, cp, 240);
     expect(cp.served).toBeGreaterThanOrEqual(8);
   });
@@ -273,7 +273,7 @@ describe('queue pen, arrival ramp and impatience', () => {
 });
 
 describe('player judges passports', () => {
-  const forgedOpts = { judge: 'player' as const, papers: { ...DEFAULT_PAPERS, expiredChance: 0, photoMismatch: 1 } };
+  const forgedOpts = { judge: 'player' as const, papers: { ...DEFAULT_PAPERS, expiredChance: 0, photoMismatch: 0, sealForged: 1 }, wantedChance: 0 };
   function untilAwaiting(units: Unit[], cp: Checkpoint) {
     const results: unknown[] = [];
     for (let i = 0; i < Math.round(60 / DT) && !awaitingDecision(cp); i++) { results.push(...updateCheckpoint(cp, units, DT)); updateUnits(units, DT); }
@@ -314,12 +314,23 @@ describe('player judges passports', () => {
       const r = decide(cp, units, false)!;
       expect(r.forged).toBe(true);
       expect(r.legit).toBe(false);
-      expect(r.reasons[0]).toMatch(/^Forged papers: Photo/);
+      expect(r.reasons[0]).toMatch(/^Forged papers: Wrong seal/);
     }
     const { units, cp } = setup({ ...forgedOpts, catchChance: 1 });
     untilAwaiting(units, cp);
     const r = decide(cp, units, true)!;
     expect(r.admit && r.forged).toBe(true);
+  });
+
+  it('someone on the watch list is not legit: denying them is right and says why, admitting them is a miss', () => {
+    for (const admit of [false, true]) {
+      const { units, cp } = setup({ judge: 'player', wantedChance: 1 });
+      untilAwaiting(units, cp);
+      const r = decide(cp, units, admit)!;
+      expect(r.wanted).toBe(true);
+      expect(r.legit).toBe(false);
+      if (!admit) expect(r.reasons[r.reasons.length - 1]).toMatch(/^On the watch list: /);
+    }
   });
 
   it('closing the booth sends the waiting traveller back', () => {

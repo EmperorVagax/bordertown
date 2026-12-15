@@ -91,14 +91,18 @@ export function generateIdentity(r: () => number = Math.random, today: GameDate 
   return { passport: { name, sex, heightCm, photoMatches, country: c.id, expires, issued, seal }, items };
 }
 
+export type ForgeryKind = 'photo' | 'seal' | 'issued';
+
 /**
  * Subtle flaws that mark a passport as forged: a photo of someone else, another country's seal, an
  * issue date that hasn't happened yet. (An expired passport is not a forgery: the inspector always spots that.)
  */
-export function forgeries(id: Identity, today: GameDate = GAME_DATE): string[] {
-  const p = id.passport, out: string[] = [];
-  if (!p.photoMatches) out.push('Photo does not match the holder');
-  if (p.seal !== p.country) out.push(`Wrong seal: ${countryById(p.seal)?.adjective ?? p.seal} seal on a ${countryById(p.country)?.adjective ?? p.country} passport`);
-  if (p.issued > today) out.push(`Issued on ${formatDate(p.issued)}, a date that hasn't come yet`);
+export function forgeryList(id: Identity, today: GameDate = GAME_DATE): { kind: ForgeryKind; text: string }[] {
+  const p = id.passport, out: { kind: ForgeryKind; text: string }[] = [];
+  if (!p.photoMatches) out.push({ kind: 'photo', text: 'Photo does not match the holder' });
+  if (p.seal !== p.country) out.push({ kind: 'seal', text: `Wrong seal: ${countryById(p.seal)?.adjective ?? p.seal} seal on a ${countryById(p.country)?.adjective ?? p.country} passport` });
+  if (p.issued > today) out.push({ kind: 'issued', text: `Issued on ${formatDate(p.issued)}, a date that hasn't come yet` });
   return out;
 }
+
+export const forgeries = (id: Identity, today: GameDate = GAME_DATE): string[] => forgeryList(id, today).map(f => f.text);
