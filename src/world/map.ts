@@ -48,10 +48,13 @@ export function buildWorld(): World {
   for (let i = 0; i < 90; i++) {
     const x = (rnd() * W) | 0, y = (rnd() * (WALL_Y0 - 2)) | 0;
     if (x >= 27 && x <= 36) continue;
+    if (x >= FOOT_X - 4 && x <= FOOT_X && y <= BOOTH_Y) { rnd(); rnd(); continue; } // keep the queue pen clear (same random draws, so other trees stay put)
     if (blocked[y * W + x]) continue;
     blocked[y * W + x] = 1;
     trees.push({ x, y, r: 10 + rnd() * 6, rock: rnd() < 0.35 });
   }
+  // a boulder west of the queue pen, at the end of the pen's open rows (cover for the combat tests)
+  if (!trees.some(t => t.x === 23 && t.y === 11)) { blocked[11 * W + 23] = 1; trees.push({ x: 23, y: 11, r: 13, rock: true }); }
   for (let i = 0; i < 25; i++) {
     const x = (rnd() * W) | 0, y = 36 + ((rnd() * 4) | 0);
     if (x >= 28 && x <= 35) continue;

@@ -54,7 +54,7 @@ export interface CheckpointOptions {
 }
 
 export const QUEUE_RUN = 9;
-export const QUEUE_COLS = 3;
+export const QUEUE_COLS = 5;
 export const QUEUE_CAP = QUEUE_RUN * QUEUE_COLS;
 
 // arrivals are sparse and irregular: sometimes two close together, sometimes a long quiet spell
@@ -95,8 +95,8 @@ export const FOOT_GATE = { x: FOOT_X * TS + 1, y: STOP_LINE_Y * TS + 1, len: TS 
 export const FOOT_GATE_SWING = 0.8; // s for a full swing
 
 /**
- * The line zigzags over three columns west of the stop line, nine spots each: up the footpath, back down
- * beside it, then up again. Both ends of the zigzag sit at the top of the pen, so new arrivals walk
+ * The line zigzags over five columns west of the stop line, nine spots each: up the footpath, back down
+ * beside it, and so on, ending on a run that goes up. Both ends of the zigzag sit at the top of the pen, so new arrivals walk
  * along the open rows north of it to the back of the line.
  */
 
