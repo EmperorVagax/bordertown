@@ -1,5 +1,6 @@
 import { LOSE_TEXT } from '../campaign/meters';
 import { formatClock, reportRows, type ShiftReport } from '../campaign/shift';
+import type { ShopRow } from '../campaign/upgrades';
 
 /**
  * Day counter and shift clock (top right, beside Orders), the "End shift?" confirm and the
@@ -10,6 +11,9 @@ export class ShiftUi {
   onEnd = () => {};
   onNext = () => {};
   onRestart = () => {};
+  /** The upgrade shop's rows, and a purchase (returns true when it went through). */
+  getShop: () => ShopRow[] = () => [];
+  onBuy: (id: string) => boolean = () => false;
   open = false;
   private btn = document.createElement('button');
   private dayEl = document.createElement('span');
@@ -70,7 +74,26 @@ export class ShiftUi {
       this.show(`Day ${r.day} report`, [p, ...rows], [['Start a new campaign', () => { this.close(); this.onRestart(); }]]);
       return;
     }
-    this.show(`Day ${r.day} report`, rows, [[`Start day ${r.day + 1}`, () => { this.close(); this.onNext(); }]]);
+    const shop = this.getShop();
+    const buttons: [string, () => void, boolean?][] = [[`Start day ${r.day + 1}`, () => { this.close(); this.onNext(); }]];
+    if (shop.length) buttons.push([`Upgrades (${shop.filter(x => !x.block).length} available)`, () => this.showShop(r)]);
+    this.show(`Day ${r.day} report`, rows, buttons);
+  }
+
+  /** The upgrade shop between days: each upgrade with its price or why it is locked; Back returns to the report. */
+  showShop(r: ShiftReport) {
+    const rows = this.getShop().map(x => {
+      const el = document.createElement('div'); el.className = 'shop-row';
+      const t = document.createElement('div'); t.className = 'shop-ttl'; t.textContent = x.def.title;
+      const d = document.createElement('div'); d.className = 'shop-txt'; d.textContent = x.def.text;
+      const b = document.createElement('button'); b.type = 'button';
+      b.textContent = x.block ? x.note : `Buy for $${x.def.cost}`;
+      b.disabled = !!x.block;
+      if (x.block === 'owned') b.classList.add('owned');
+      b.addEventListener('click', () => { if (this.onBuy(x.def.id)) this.showShop(r); });
+      el.append(t, d, b); return el;
+    });
+    this.show('Upgrades', rows.length ? rows : ['Nothing to buy yet.'], [['Back to the report', () => this.showReport(r)]]);
   }
 
   private show(title: string, body: (string | HTMLElement)[], buttons: [string, () => void, boolean?][]) {

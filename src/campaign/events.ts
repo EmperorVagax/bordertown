@@ -1,6 +1,6 @@
 import type { LoseReason, MeterDelta, MeterId } from './meters';
 import type { ShiftReport } from './shift';
-import type { TrafficKind } from '../content/types';
+import type { AutomatedCheck, TrafficKind } from '../content/types';
 
 /** Typed event bus. Systems announce things; others listen. Pure logic, no Phaser or DOM. */
 export interface GameEvents {
@@ -13,6 +13,8 @@ export interface GameEvents {
   shiftStarted: { day: number; length: number };
   shiftEnded: { day: number; report: ShiftReport };
   upgradeBought: { id: string };
+  /** Which manual checks the machines now do; `down` while an outage has them off. */
+  automationChanged: { checks: AutomatedCheck[]; down: boolean };
   eventTriggered: { id: string; day: number; kind: 'fixed' | 'random'; title: string; text: string };
   ruleCardDrawn: { day: number; id: string; title: string; text: string };
   ruleJudged: { id: string; verdict: 'kept' | 'broken' };

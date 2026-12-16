@@ -37,9 +37,10 @@ import { RadialMenu } from '../ui/radialMenu';
 import { PauseMenu } from '../ui/pauseMenu';
 import { MainMenu } from '../ui/mainMenu';
 import { ShiftUi } from '../ui/shiftUi';
+import { automationFrom } from '../campaign/upgrades';
 import { Campaign } from '../campaign/campaign';
 import { ruleRefuses } from '../campaign/ruleCards';
-import { newTrafficOn, vehiclesForDay, TRAFFIC_UNLOCKS } from '../content';
+import { newTrafficOn, vehiclesForDay, TRAFFIC_UNLOCKS, UPGRADES } from '../content';
 import { MetersUi } from '../ui/metersUi';
 import { earlyCloseFine, inOvertime, shiftOvertime, shiftRemaining } from '../campaign/shift';
 import { createMissionLog, startNextMission, recordMissionEvent, missionLines, type MissionDef } from '../sim/missions';
@@ -212,6 +213,16 @@ export class GameScene extends Phaser.Scene {
     this.campaign.bus.on('metersChanged', e => metersUi.set(e.meters, e.change));
     this.campaign.bus.on('eventTriggered', e => this.hud.toast(`${e.title}: ${e.text}`, 6000));
     this.campaign.bus.on('ruleCardDrawn', e => this.hud.popup.show({ id: `rule:${e.day}`, lines: [`DAY ${e.day}: TODAY'S RULE`, e.title, e.text], tone: 'amber' }));
+    this.shiftUi.getShop = () => this.campaign.shop();
+    this.shiftUi.onBuy = id => {
+      const why = this.campaign.buyUpgrade(id);
+      if (why === null) this.hud.toast(`${UPGRADES.find(u => u.id === id)?.title ?? 'Upgrade'} installed.`);
+      return why === null;
+    };
+    this.campaign.bus.on('automationChanged', e => {
+      this.checkpoint.automated = new Set(e.checks);
+      if (e.down && automationFrom(this.campaign.state.upgrades).size) this.hud.toast('The machines are down: check photos, dates and the watch list by hand.', 5000);
+    });
     this.shiftUi.onRestart = () => location.reload(); // the run is over: a fresh page is a fresh campaign
     this.shiftUi.onEnd = () => { const r = this.campaign.endShift(); if (r) this.shiftUi.showReport(r); };
     this.shiftUi.onNext = () => {
