@@ -6,7 +6,7 @@ import { createState, loadState } from '../src/campaign/state';
 import { createEconomy } from '../src/economy/economy';
 import { contrabandSeized, smugglerThrough, travellerAdmitted, wrongDeny } from '../src/economy/income';
 
-const started = () => { const c = new Campaign(createEconomy()); c.begin(); return c; };
+const started = () => { const c = new Campaign(createEconomy()); c.rng = () => 0.99; c.begin(); return c; };
 
 describe('meters', () => {
   it('start neutral and keep values an old save already has', () => {

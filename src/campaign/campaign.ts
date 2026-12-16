@@ -3,8 +3,9 @@
  * produces the report, and moving on starts the next day. The morning phase is passed straight through
  * for now (rule cards and briefings will live there). Pure logic, no Phaser or DOM.
  */
-import { onTransaction, type Economy } from '../economy/economy';
+import { onTransaction, transact, type Economy } from '../economy/economy';
 import { DayFlow } from './dayFlow';
+import { dueEvents, planDay, type PlannedEvent } from './dailyEvents';
 import { applyDelta, checkLose, DENY_EFFECT, effectFor, initMeters, recordFundsAtClose, snapshot, type LoseReason, type MeterDelta, type MeterId } from './meters';
 import { EventBus } from './events';
 import { trafficForDay } from '../content';
@@ -15,6 +16,10 @@ export class Campaign {
   readonly flow: DayFlow;
   shift: Shift | null = null;
   report: ShiftReport | null = null;
+  /** Today's events on the shift clock (scripted plus rolled). */
+  today: PlannedEvent[] = [];
+  /** Dice for the random event pool; tests swap in a seeded one. */
+  rng: () => number = Math.random;
   private meterStart: Record<MeterId, number>;
   private stop: (() => void)[] = [];
 
@@ -43,7 +48,19 @@ export class Campaign {
   /** Start the campaign's current day and open its shift. */
   begin() { this.flow.start(); this.openShift(); }
 
-  tick(dt: number) { if (this.onShift) tickShift(this.shift!, dt); }
+  tick(dt: number) {
+    if (!this.onShift) return;
+    tickShift(this.shift!, dt);
+    for (const p of dueEvents(this.today, this.shift!.elapsed)) this.fireEvent(p);
+  }
+
+  /** An event happens: its money and meter effects apply, and it is announced (fixed ones also go in the save). */
+  private fireEvent({ def, kind }: PlannedEvent) {
+    if (def.funds) transact(this.eco, def.funds, 'event', { note: def.title });
+    if (def.effect) this.moveMeters(def.effect);
+    if (kind === 'fixed') unlock(this.state, `event:${def.id}`);
+    this.bus.emit('eventTriggered', { id: def.id, day: this.state.day, kind, title: def.title, text: def.text });
+  }
 
   /** Close the crossing for the day (fined if early) and move to the report. Null if no shift is running. */
   endShift(): ShiftReport | null {
@@ -56,7 +73,8 @@ export class Campaign {
     const meters = snapshot(this.state);
     const meterChange: MeterDelta = {};
     for (const id of Object.keys(meters) as MeterId[]) if (meters[id] !== this.meterStart[id]) meterChange[id] = meters[id] - this.meterStart[id];
-    Object.assign(r, { meters, meterChange, loseReason: lost });
+    const events = this.today.filter(p => p.fired).map(p => p.def.title);
+    Object.assign(r, { meters, meterChange, loseReason: lost, events });
     this.flow.advance(); // -> report
     this.bus.emit('shiftEnded', { day: r.day, report: r });
     if (lost) this.bus.emit('campaignLost', { day: r.day, reason: lost });
@@ -90,6 +108,7 @@ export class Campaign {
     if (this.flow.phase === 'morning') this.flow.advance(); // -> shift
     this.shift = createShift(this.state.day, this.shiftLength);
     this.meterStart = snapshot(this.state);
+    this.today = planDay(this.state.day, this.shiftLength, this.rng, [...this.state.unlocks, ...this.state.upgrades]);
     this.bus.emit('shiftStarted', { day: this.state.day, length: this.shiftLength });
   }
 }
