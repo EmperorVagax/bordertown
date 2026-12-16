@@ -14,7 +14,7 @@ export const FIXED_EVENTS: EventDef[] = [
   { id: 'advisers-arrive', title: 'Foreign advisers', text: 'Advisers from the foreign backers arrive for the treaty talks. Every mistake will be noticed.', effect: { trade: 2 }, at: 0.2 },
   { id: 'mass-deportation', title: 'Deportation order', text: 'The ministry orders a mass deportation. How you carry it out is up to you.', effect: { trust: -4 }, at: 0.1 },
   { id: 'bombing-truth', title: 'The truth comes out', text: 'Papers leak: the valley bombing was not what either side claimed.', effect: { trust: 3 }, at: 0.3 },
-  { id: 'treaty-day', title: 'Treaty Day', text: 'The delegations arrive. Today the treaty is signed, or it is not.', at: 0.05 },
+  { id: 'treaty-day', title: 'Treaty Day', text: 'The delegations arrive. Today the treaty is signed, or it is not. Both sides are watching: every choice counts double. This is the last shift.', at: 0.05 },
 ];
 
 /** Random pool: each day rolls up to 2 of these. `weight` defaults to 1, `minDay` gates early days. */

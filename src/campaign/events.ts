@@ -1,5 +1,6 @@
 import type { LoseReason, MeterDelta, MeterId } from './meters';
 import type { ShiftReport } from './shift';
+import type { EndingId } from './endings';
 import type { AutomatedCheck, TrafficKind } from '../content/types';
 
 /** Typed event bus. Systems announce things; others listen. Pure logic, no Phaser or DOM. */
@@ -20,6 +21,7 @@ export interface GameEvents {
   ruleJudged: { id: string; verdict: 'kept' | 'broken' };
   metersChanged: { meters: Record<MeterId, number>; change: MeterDelta };
   campaignLost: { day: number; reason: LoseReason };
+  campaignWon: { day: number; ending: EndingId };
 }
 export type DayPhase = 'morning' | 'shift' | 'report';
 export type EventName = keyof GameEvents;

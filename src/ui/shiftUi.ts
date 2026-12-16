@@ -1,4 +1,5 @@
 import { LOSE_TEXT } from '../campaign/meters';
+import { ENDINGS } from '../campaign/endings';
 import { formatClock, reportRows, type ShiftReport } from '../campaign/shift';
 import type { ShopRow } from '../campaign/upgrades';
 
@@ -72,6 +73,12 @@ export class ShiftUi {
       const t = LOSE_TEXT[r.loseReason];
       const p = document.createElement('p'); p.className = 'lose'; p.textContent = `${t.title}. ${t.body}`;
       this.show(`Day ${r.day} report`, [p, ...rows], [['Start a new campaign', () => { this.close(); this.onRestart(); }]]);
+      return;
+    }
+    if (r.ending) {
+      const e = ENDINGS[r.ending];
+      const p = document.createElement('p'); p.className = 'ending'; p.textContent = e.body;
+      this.show(e.title, [p, ...rows], [['Start a new campaign', () => { this.close(); this.onRestart(); }]]);
       return;
     }
     const shop = this.getShop();
