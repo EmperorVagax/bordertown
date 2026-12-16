@@ -1,14 +1,15 @@
 /**
  * Runs the day loop on top of the day flow controller: each day gets one shift with a clock; ending it
- * produces the report, and moving on starts the next day. The morning phase is passed straight through
- * for now (rule cards and briefings will live there). Pure logic, no Phaser or DOM.
+ * produces the report, and moving on starts the next day. Each shift opens with the day's rule card
+ * (announced, then judged as travellers are handled). Pure logic, no Phaser or DOM.
  */
 import { onTransaction, transact, type Economy } from '../economy/economy';
 import { DayFlow } from './dayFlow';
 import { dueEvents, planDay, type PlannedEvent } from './dailyEvents';
 import { applyDelta, checkLose, DENY_EFFECT, effectFor, initMeters, recordFundsAtClose, snapshot, type LoseReason, type MeterDelta, type MeterId } from './meters';
 import { EventBus } from './events';
-import { trafficForDay } from '../content';
+import { trafficForDay, type RuleCardDef } from '../content';
+import { drawRuleCard, judgeRule, RULES, type RuleSubject } from './ruleCards';
 import { createState, unlock, type CampaignState } from './state';
 import { closeShift, createShift, recordProcessed, recordTransaction, SHIFT, tickShift, type Shift, type ShiftReport } from './shift';
 
@@ -18,7 +19,11 @@ export class Campaign {
   report: ShiftReport | null = null;
   /** Today's events on the shift clock (scripted plus rolled). */
   today: PlannedEvent[] = [];
-  /** Dice for the random event pool; tests swap in a seeded one. */
+  /** Today's rule card, null on days without one. */
+  rule: RuleCardDef | null = null;
+  /** How often today's card was kept and broken. */
+  ruleTally = { kept: 0, broken: 0 };
+  /** Dice for the random event pool and the rule card draw; tests swap in a seeded one. */
   rng: () => number = Math.random;
   private meterStart: Record<MeterId, number>;
   private stop: (() => void)[] = [];
@@ -74,7 +79,8 @@ export class Campaign {
     const meterChange: MeterDelta = {};
     for (const id of Object.keys(meters) as MeterId[]) if (meters[id] !== this.meterStart[id]) meterChange[id] = meters[id] - this.meterStart[id];
     const events = this.today.filter(p => p.fired).map(p => p.def.title);
-    Object.assign(r, { meters, meterChange, loseReason: lost, events });
+    const rule = this.rule ? { title: this.rule.title, ...this.ruleTally } : undefined;
+    Object.assign(r, { meters, meterChange, loseReason: lost, events, rule });
     this.flow.advance(); // -> report
     this.bus.emit('shiftEnded', { day: r.day, report: r });
     if (lost) this.bus.emit('campaignLost', { day: r.day, reason: lost });
@@ -87,6 +93,20 @@ export class Campaign {
     this.report = null;
     this.flow.advance(); // dayEnded, day + 1, morning
     this.openShift();
+  }
+
+  /**
+   * Judge a traveller or vehicle against today's rule card: Trust moves and the tally counts it.
+   * Returns 'kept', 'broken', or null when the card does not cover it (or no shift is running).
+   */
+  checkRule(s: RuleSubject): 'kept' | 'broken' | null {
+    if (!this.onShift) return null;
+    const v = judgeRule(this.rule, s);
+    if (!v) return null;
+    this.ruleTally[v]++;
+    this.moveMeters(v === 'kept' ? RULES.follow : RULES.break);
+    this.bus.emit('ruleJudged', { id: this.rule!.id, verdict: v });
+    return v;
   }
 
   /** Shift the meters by `d` (clamped) and announce what moved. */
@@ -110,5 +130,8 @@ export class Campaign {
     this.meterStart = snapshot(this.state);
     this.today = planDay(this.state.day, this.shiftLength, this.rng, [...this.state.unlocks, ...this.state.upgrades]);
     this.bus.emit('shiftStarted', { day: this.state.day, length: this.shiftLength });
+    this.rule = drawRuleCard(this.state.day, this.rng, [...this.state.unlocks, ...this.state.upgrades], this.rule?.id ?? null);
+    this.ruleTally = { kept: 0, broken: 0 };
+    if (this.rule) this.bus.emit('ruleCardDrawn', { day: this.state.day, id: this.rule.id, title: this.rule.title, text: this.rule.text });
   }
 }

@@ -38,6 +38,7 @@ import { PauseMenu } from '../ui/pauseMenu';
 import { MainMenu } from '../ui/mainMenu';
 import { ShiftUi } from '../ui/shiftUi';
 import { Campaign } from '../campaign/campaign';
+import { ruleRefuses } from '../campaign/ruleCards';
 import { newTrafficOn, vehiclesForDay, TRAFFIC_UNLOCKS } from '../content';
 import { MetersUi } from '../ui/metersUi';
 import { earlyCloseFine, inOvertime, shiftOvertime, shiftRemaining } from '../campaign/shift';
@@ -210,6 +211,7 @@ export class GameScene extends Phaser.Scene {
     metersUi.set(this.campaign.meters);
     this.campaign.bus.on('metersChanged', e => metersUi.set(e.meters, e.change));
     this.campaign.bus.on('eventTriggered', e => this.hud.toast(`${e.title}: ${e.text}`, 6000));
+    this.campaign.bus.on('ruleCardDrawn', e => this.hud.popup.show({ id: `rule:${e.day}`, lines: [`DAY ${e.day}: TODAY'S RULE`, e.title, e.text], tone: 'amber' }));
     this.shiftUi.onRestart = () => location.reload(); // the run is over: a fresh page is a fresh campaign
     this.shiftUi.onEnd = () => { const r = this.campaign.endShift(); if (r) this.shiftUi.showReport(r); };
     this.shiftUi.onNext = () => {
@@ -833,10 +835,13 @@ export class GameScene extends Phaser.Scene {
   private judge(admit: boolean) {
     const r = decide(this.checkpoint, this.units, admit);
     if (!r) return;
+    const identity = this.checkpoint.travellers.get(r.id)?.identity;
+    const ruled = !!identity && ruleRefuses(this.campaign.rule, identity); // today's card says turn them away
+    if (identity) this.campaign.checkRule({ on: 'foot', identity, admitted: r.admit });
     this.inspecting = null; // decided: close the passport
     if (r.admit) { this.travellerAdmitted(r.id); if (r.forged || r.wanted) this.forgery('missed'); return; }
     this.campaign.bus.emit('travellerDenied', { id: r.id });
-    if (r.forged || r.wanted) this.forgery('caught'); else if (r.legit) this.wrongDenial(r.id);
+    if (r.forged || r.wanted) this.forgery('caught'); else if (r.legit && !ruled) this.wrongDenial(r.id); // no fine for obeying the card
     const u = this.units.find(x => x.id === r.id);
     if (u) { this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); this.sfx.play('deny', u); } // denied: red cross, no announcement
   }
@@ -878,6 +883,8 @@ export class GameScene extends Phaser.Scene {
       if (e.kind === 'seized') { contrabandSeized(this.economy, at); continue; }   // "+$15" over the car
       if (e.kind === 'smuggled') { smugglerThrough(this.economy, at); continue; }  // "-$20" over the car
       if (e.kind !== 'passed') continue;
+      const c = this.traffic.cars.find(x => x.id === e.carId);
+      if (c) this.campaign.checkRule({ on: 'road', vehicle: c.kind, searched: c.done.length > 0 || c.seized });
       this.countAdmitted(e.carId);                                                  // cleared: entry fee, "+$4" over the car
       carAdmitted(this.economy, at);
     }

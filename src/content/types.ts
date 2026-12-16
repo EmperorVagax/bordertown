@@ -12,7 +12,24 @@ export interface EventDef {
   funds?: number;      // $ gained (+) or lost (-) when it fires
   at?: number;         // fixed events: when in the shift it fires, as a share of the clock (default 0.1)
 }
-export interface RuleCardDef { id: string; title: string; text: string }
+/**
+ * What a rule card asks of the player today:
+ * - refuse: turn away everyone from these countries (Country ids in src/data/people.ts);
+ * - needItem: let these countries' citizens in only if they carry the item (no `countries`: everyone);
+ * - search: search every vehicle of these kinds before it passes.
+ */
+export type RuleDef =
+  | { kind: 'refuse'; countries: string[] }
+  | { kind: 'needItem'; item: 'embassyPapers'; countries?: string[] }
+  | { kind: 'search'; vehicles: VehicleKind[] };
+export interface RuleCardDef {
+  id: string; title: string; text: string;
+  rule: RuleDef;
+  weight?: number;     // relative odds in the morning draw, default 1
+  minDay?: number;     // not drawn before this day
+  maxDay?: number;     // not drawn after this day
+  requires?: string[]; // unlock or upgrade ids that must be owned, e.g. 'traffic:truck'
+}
 export interface UpgradeDef { id: string; title: string; cost: number; requires?: string[]; text: string }
 /** Kinds of traffic at the crossing: people on foot, or a vehicle on the road. */
 export type TrafficKind = 'pedestrian' | 'car' | 'truck' | 'bus' | 'military' | 'convoy' | 'vip';

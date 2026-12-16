@@ -36,6 +36,7 @@ export interface ShiftReport extends ShiftStats {
   meterChange?: MeterDelta;         // how far each meter moved during the shift
   loseReason?: LoseReason | null;   // the lose condition this shift ended the run with
   events?: string[];                // titles of the day's events that fired during the shift
+  rule?: { title: string; kept: number; broken: number }; // the day's rule card and how it went
 }
 
 export function createShift(day: number, length = SHIFT.length): Shift {
@@ -93,6 +94,7 @@ export function reportRows(r: ShiftReport): ReportRow[] {
   if (r.closedEarly) rows.push({ label: 'Closed early', value: `${money(-r.earlyFine)} fine`, tone: 'bad' });
   if (r.overtime > 0) rows.push({ label: 'Overtime', value: formatClock(r.overtime), tone: 'warn' });
   if (r.events?.length) rows.push({ label: 'Events', value: r.events.join(', ') });
+  if (r.rule) rows.push({ label: `Rule: ${r.rule.title}`, value: `${r.rule.kept} kept, ${r.rule.broken} broken`, tone: r.rule.broken ? 'bad' : r.rule.kept ? 'good' : undefined });
   if (r.meters) for (const id of METER_IDS) rows.push(meterRow(id, r.meters[id], r.meterChange?.[id] ?? 0));
   rows.push({ label: 'Net for the day', value: money(r.net), tone: r.net > 0 ? 'good' : r.net < 0 ? 'bad' : undefined });
   return rows;
