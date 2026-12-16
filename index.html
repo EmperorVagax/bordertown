@@ -184,6 +184,21 @@
     border-top:1px solid rgba(180,210,150,.2);padding-top:6px}
   @media (max-width:480px){ #person-col{max-height:calc(100% - 200px - var(--sat) - var(--sab))} }
   @media (pointer:coarse){ #soldier-tools .cap .key{display:none} }
+  /* the booth conversation: a telex print-out under the passport on phones, beside it on wide screens */
+  #person-col #person-talk{padding:0;background:none;border:0;box-shadow:0 8px 24px rgba(0,0,0,.55);border-radius:4px;overflow:hidden}
+  #person-talk[hidden]{display:none}
+  #person-talk .tx{position:relative;padding:10px 14px 12px 22px;background:#efe6c4 repeating-linear-gradient(0deg,rgba(90,80,40,.06) 0 1px,transparent 1px 18px);
+    color:#2b2a26;font:13px/1.45 'Courier New',Courier,monospace;letter-spacing:.02em}
+  #person-talk .tx::before{content:'';position:absolute;left:6px;top:0;bottom:0;width:6px;background:radial-gradient(circle,#2a2a22 1.6px,transparent 2px) 0 4px/6px 12px repeat-y;opacity:.55}
+  #person-talk .tx-h{display:flex;flex-wrap:wrap;gap:2px 10px;padding-bottom:6px;margin-bottom:6px;border-bottom:1px dashed rgba(43,42,38,.5);font-weight:700;font-size:11px;letter-spacing:.08em}
+  #person-talk .tx-l{padding:2px 0} #person-talk .tx-l.subj{padding-left:10px;color:#1d3f6b} #person-talk .tx-l.idle{font-style:italic;opacity:.7}
+  #person-talk .tx-w{font-weight:700;opacity:.75}
+  #person-talk .tx-end{margin-top:6px;text-align:center;font-size:11px;letter-spacing:.12em;opacity:.6}
+  body.radial-docked #person-talk .tx{font-size:12px}
+  @media (min-width:760px) and (min-height:420px){
+    #person-col{display:grid;grid-template-columns:min(340px,46vw) min(300px,40vw);width:auto;align-items:start;align-content:start;gap:8px 12px}
+    #person{grid-column:1} #person-items{grid-column:1} #person-talk{grid-column:2;grid-row:1 / span 2}
+  }
   @media (max-height:480px){ #mini{width:150px;height:94px} }
   @media (max-width:560px){ #mini{width:140px;height:88px} #bar button, #ctxbar button{min-width:52px;min-height:52px;padding:4px 8px} #ctxbar{bottom:calc(88px + var(--sab))} }
   /* portrait phones: the button bar needs the full width, so the minimap sits above it on the right */
@@ -322,6 +337,7 @@
 <div id="person-col" hidden>
   <div class="panel" id="person"><button id="person-close" aria-label="Close">✕</button><div id="person-body"></div></div>
   <div class="panel" id="person-items"></div>
+  <div class="panel" id="person-talk" hidden></div>
 </div>
 <canvas class="panel" id="mini" width="192" height="120"></canvas>
 <script type="module" src="/src/main.ts"></script>

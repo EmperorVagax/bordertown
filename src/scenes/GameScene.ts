@@ -8,6 +8,7 @@ import { forgeries } from '../sim/papers';
 import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, newWatchList, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { onWatchList } from '../sim/manualChecks';
 import { personHtml, itemsHtml } from '../ui/personPanel';
+import { talkHtml } from '../ui/conversation';
 import { createTraffic, updateTraffic, carById, carStatus, searchSpot, finishSearch, SEARCH_SPOTS, spotInfo, STOP_ZONE, type SpotId, type Traffic } from '../sim/traffic';
 import { createBarrier, updateBarrier, reach as barrierReach, PIVOT, ARM_LEN, type Barrier } from '../sim/barrier';
 import { createRoadGate, updateRoadGate, toggleRoadGate, hitRoadGate, RAIL, PANEL_LEN, type RoadGate } from '../sim/roadGate';
@@ -1084,7 +1085,7 @@ export class GameScene extends Phaser.Scene {
       const live = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
       const car = this.inspecting !== null && (!live || live.role === 'motorist') ? carById(this.traffic, this.inspecting) : undefined;
       const tr = car ? car.driver : this.inspecting !== null ? travellerById(this.checkpoint, this.inspecting) : undefined;
-      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : this.custody(tr.id), car ? 'driver' : 'traveller', this.watchFor === this.inspecting) : null, tr ? itemsHtml(tr) : '');
+      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : this.custody(tr.id), car ? 'driver' : 'traveller', this.watchFor === this.inspecting) : null, tr ? itemsHtml(tr) : '', tr ? talkHtml(tr, this.checkpoint.opts.today) : '');
       this.updateRadial();
     }
   }
