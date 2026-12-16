@@ -306,11 +306,11 @@ describe('player judges passports', () => {
     }
   });
 
-  it('reports forgeries as forged whichever way the player calls it, and the inspector only hints when he spots one', () => {
+  it('reports forgeries as forged whichever way the player calls it; the inspector never hints at a seal', () => {
     for (const catchChance of [1, 0]) {
       const { units, cp } = setup({ ...forgedOpts, catchChance });
       untilAwaiting(units, cp);
-      expect(!!awaitingDecision(cp)!.hint).toBe(catchChance === 1);
+      expect(awaitingDecision(cp)!.hint).toBeUndefined(); // the player checks seals in the terminal
       const r = decide(cp, units, false)!;
       expect(r.forged).toBe(true);
       expect(r.legit).toBe(false);
