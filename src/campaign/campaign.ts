@@ -8,6 +8,7 @@ import { DayFlow } from './dayFlow';
 import { dueEvents, planDay, type PlannedEvent } from './dailyEvents';
 import { applyDelta, checkLose, DENY_EFFECT, effectFor, initMeters, recordFundsAtClose, snapshot, type LoseReason, type MeterDelta, type MeterId } from './meters';
 import { EventBus } from './events';
+import { createStreak, isPerfect, multiplier, recordCall, STREAK, type Streak } from './streak';
 import { CAMPAIGN, isFinale, pickEnding, type EndingId } from './endings';
 import { trafficForDay, UPGRADES, type AutomatedCheck, type RuleCardDef } from '../content';
 import { drawRuleCard, judgeRule, RULES, type RuleSubject } from './ruleCards';
@@ -29,6 +30,8 @@ export class Campaign {
   rng: () => number = Math.random;
   /** True while an outage (power cut) has the machines down; cleared when the next shift opens. */
   outage = false;
+  /** Correct calls in a row this shift (resets with each shift). */
+  streak: Streak = createStreak();
   private meterStart: Record<MeterId, number>;
   private stop: (() => void)[] = [];
 
@@ -99,6 +102,12 @@ export class Campaign {
   endShift(): ShiftReport | null {
     if (!this.onShift) return null;
     const r = this.report = closeShift(this.shift!, this.eco);
+    const perfect = isPerfect(r.processed, r.mistakes + this.ruleTally.broken + this.streak.mistakes);
+    if (perfect) {
+      transact(this.eco, STREAK.perfectBonus, 'bonus', { note: 'perfect shift' });
+      Object.assign(r, { earned: r.earned + STREAK.perfectBonus, net: r.net + STREAK.perfectBonus, funds: this.eco.funds });
+    }
+    Object.assign(r, { bestStreak: this.streak.best, perfect, perfectBonus: perfect ? STREAK.perfectBonus : 0 });
     this.state.funds = this.eco.funds;
     if (r.closedEarly) this.moveMeters(effectFor('earlyClose')!); // the shift is closed by now, so the listener skips it
     recordFundsAtClose(this.state, this.eco.funds);
@@ -114,6 +123,7 @@ export class Campaign {
     this.bus.emit('shiftEnded', { day: r.day, report: r });
     if (lost) this.bus.emit('campaignLost', { day: r.day, reason: lost });
     if (ending) this.bus.emit('campaignWon', { day: r.day, ending });
+    if (perfect) this.bus.emit('perfectShift', { day: r.day, bonus: STREAK.perfectBonus });
     return r;
   }
 
@@ -137,6 +147,19 @@ export class Campaign {
     this.moveMeters(v === 'kept' ? RULES.follow : RULES.break);
     this.bus.emit('ruleJudged', { id: this.rule!.id, verdict: v });
     return v;
+  }
+
+  /**
+   * The player made a call (a traveller judged, a car cleared or caught): a correct one grows the streak
+   * and earns the multiplier's share of `fee` on top; a mistake resets it. Returns the bonus paid.
+   */
+  recordCall(correct: boolean, fee = 0, at: { x: number; y: number } | null = null): number {
+    if (!this.onShift) return 0;
+    const had = this.streak.count;
+    const bonus = recordCall(this.streak, correct, fee);
+    if (bonus > 0) transact(this.eco, bonus, 'bonus', { at, note: 'streak' });
+    this.bus.emit('streakChanged', { count: this.streak.count, mult: multiplier(this.streak.count), broken: !correct && had > 0 });
+    return bonus;
   }
 
   /** Shift the meters by `d` (clamped) and announce what moved. */
@@ -163,6 +186,7 @@ export class Campaign {
     this.bus.emit('shiftStarted', { day: this.state.day, length: this.shiftLength });
     this.rule = drawRuleCard(this.state.day, this.rng, [...this.state.unlocks, ...this.state.upgrades], this.rule?.id ?? null);
     this.ruleTally = { kept: 0, broken: 0 };
+    this.streak = createStreak();
     const wasDown = this.outage; this.outage = false; // the power is back by morning
     if (wasDown) this.announceAutomation();
     if (this.rule) this.bus.emit('ruleCardDrawn', { day: this.state.day, id: this.rule.id, title: this.rule.title, text: this.rule.text });

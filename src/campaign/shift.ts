@@ -39,6 +39,9 @@ export interface ShiftReport extends ShiftStats {
   ending?: EndingId | null;         // the ending earned when this was Treaty Day's shift
   events?: string[];                // titles of the day's events that fired during the shift
   rule?: { title: string; kept: number; broken: number }; // the day's rule card and how it went
+  bestStreak?: number;              // longest run of correct calls in the shift
+  perfect?: boolean;                // no mistakes (and enough travellers): the perfect shift bonus was paid
+  perfectBonus?: number;            // $ paid for it
 }
 
 export function createShift(day: number, length = SHIFT.length): Shift {
@@ -97,6 +100,8 @@ export function reportRows(r: ShiftReport): ReportRow[] {
   if (r.overtime > 0) rows.push({ label: 'Overtime', value: formatClock(r.overtime), tone: 'warn' });
   if (r.events?.length) rows.push({ label: 'Events', value: r.events.join(', ') });
   if (r.rule) rows.push({ label: `Rule: ${r.rule.title}`, value: `${r.rule.kept} kept, ${r.rule.broken} broken`, tone: r.rule.broken ? 'bad' : r.rule.kept ? 'good' : undefined });
+  if (r.bestStreak) rows.push({ label: 'Best streak', value: `${r.bestStreak} in a row` });
+  if (r.perfect) rows.push({ label: 'Perfect shift', value: money(r.perfectBonus ?? 0), tone: 'good' });
   if (r.meters) for (const id of METER_IDS) rows.push(meterRow(id, r.meters[id], r.meterChange?.[id] ?? 0));
   rows.push({ label: 'Net for the day', value: money(r.net), tone: r.net > 0 ? 'good' : r.net < 0 ? 'bad' : undefined });
   return rows;

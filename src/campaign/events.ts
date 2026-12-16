@@ -22,6 +22,9 @@ export interface GameEvents {
   metersChanged: { meters: Record<MeterId, number>; change: MeterDelta };
   campaignLost: { day: number; reason: LoseReason };
   campaignWon: { day: number; ending: EndingId };
+  /** A correct call or a mistake moved the streak; `mult` is the pay multiplier now. */
+  streakChanged: { count: number; mult: number; broken: boolean };
+  perfectShift: { day: number; bonus: number };
 }
 export type DayPhase = 'morning' | 'shift' | 'report';
 export type EventName = keyof GameEvents;
