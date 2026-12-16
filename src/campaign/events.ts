@@ -27,6 +27,8 @@ export interface GameEvents {
   perfectShift: { day: number; bonus: number };
   /** The morning paper's front page for the day that just started. */
   newspaper: { day: number; headline: string; stories: string[] };
+  medalAwarded: { id: string; title: string; text: string };
+  contrabandSeized: { day: number };
   bribeOffered: { day: number; amount: number };
   bribeAnswered: { taken: boolean; amount: number; integrity: number };
 }

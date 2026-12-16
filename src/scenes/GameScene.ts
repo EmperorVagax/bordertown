@@ -220,6 +220,7 @@ export class GameScene extends Phaser.Scene {
     this.campaign.bus.on('metersChanged', e => metersUi.set(e.meters, e.change));
     this.campaign.bus.on('eventTriggered', e => this.hud.toast(`${e.title}: ${e.text}`, 6000));
     this.campaign.bus.on('newspaper', p => this.hud.popup.show({ id: `paper:${p.day}`, lines: pageLines(p), tone: 'amber' }));
+    this.campaign.bus.on('medalAwarded', m => this.hud.popup.show({ id: `medal:${m.id}`, lines: ['MEDAL AWARDED', m.title, m.text], tone: 'amber' }));
     this.campaign.bus.on('ruleCardDrawn', e => this.hud.popup.show({ id: `rule:${e.day}`, lines: [`DAY ${e.day}: TODAY'S RULE`, e.title, e.text], tone: 'amber' }));
     this.shiftUi.getShop = () => this.campaign.shop();
     this.shiftUi.onBuy = id => {
@@ -918,7 +919,7 @@ export class GameScene extends Phaser.Scene {
     this.lastSearchCar = this.searchCarId;
     updateClimbers(this.climbers, this.checkpoint, this.units, dt);
     const shots = updateCombat(this.combat, this.units, dt);
-    for (const s of shots) if (s.downed) this.knockedOutBy.set(s.target, s.shooter);
+    for (const s of shots) { if (s.downed) this.knockedOutBy.set(s.target, s.shooter); if (s.killed) this.campaign.recordKill(); }
     for (const id of updateDetention(this.detention, this.combat, this.units, dt, this.knockedOutBy)) this.deported(id);
     updateLife(this.life, this.detention, this.units, this.idle, dt);
     const gateWas = this.roadGate.open; // the cleanup van opens and shuts the gate for itself: keep the button in step
