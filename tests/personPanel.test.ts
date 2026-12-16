@@ -19,12 +19,9 @@ describe('traveller info panel', () => {
     expect(rows.every(r => r.hidden)).toBe(true);
   });
 
-  it('reveals the passport line by line as the check goes on; the items window fills in last', () => {
-    const half = panelRows(traveller(0.5), GAME_DATE);
-    expect(half.filter(r => !r.hidden).map(r => r.label)).toEqual(['Name', 'Sex', 'Height', 'Country']);
-    const almost = panelRows(traveller(0.95), GAME_DATE);
-    expect(almost.every(r => !r.hidden)).toBe(true);
-    expect(revealedItems(traveller(0.95))).toBeNull(); // items are looked at last
+  it('shows the whole passport and the items at once, as soon as the papers are handed over', () => {
+    expect(panelRows(traveller(0.05), GAME_DATE).every(r => !r.hidden)).toBe(true);
+    expect(revealedItems(traveller(0.05))!.map(i => i.name)).toEqual(['Embassy papers']);
     const done = panelRows(traveller(1), GAME_DATE);
     expect(done.every(r => !r.hidden)).toBe(true);
     expect(done.find(r => r.label === 'Country')!.value).toBe('Korvan Union');
@@ -59,6 +56,13 @@ describe('graphical passport', () => {
     expect(html).toContain('<svg');
     expect(html).toContain(coverColor('korvan'));
     expect(html).toContain('wrong one');
+  });
+  it('shows the debug answer badge only when asked', () => {
+    expect(personHtml(cp, traveller(1))).not.toContain('dbg-answer');
+    const deny = personHtml(cp, traveller(1), undefined, 'traveller', false, { admit: false, why: ['Forged: seal'] });
+    expect(deny).toContain('Debug: DENY');
+    expect(deny).toContain('Forged: seal');
+    expect(personHtml(cp, traveller(1), undefined, 'traveller', false, { admit: true, why: [] })).toContain('Debug: ALLOW');
   });
   it('shows no portrait before the check', () => {
     expect(personHtml(cp, traveller(0))).not.toContain('<svg');

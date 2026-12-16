@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createUnits, updateUnits, isControllable, type Unit } from '../src/sim/units';
-import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, queueSpot, RETURN_SPOT, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint, type CheckpointOptions, travellerById } from '../src/sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, queueSpot, RETURN_SPOT, CHECK_SPOT, INSPECTOR_SPOT, type Checkpoint, type CheckpointOptions, travellerById, rightCall } from '../src/sim/checkpoint';
 import { DEFAULT_PAPERS } from '../src/sim/papers';
 import { canStand } from '../src/sim/pathfinding';
 import { STOP_LINE_Y, TS, WALL_Y0, WALL_Y1, FOOT_X, GATE_X0, BOOTH_X, BOOTH_Y } from '../src/config';
@@ -292,6 +292,30 @@ describe('player judges passports', () => {
     expect(tr.outcome).toBeNull();
     expect(tr.impatience).toBeGreaterThan(before);
     expect(checkProgress(cp)).toBeNull();
+  });
+
+  it('the papers are handed over in one go: waiting for the call on the first tick at the booth, however slow the check', () => {
+    const { units, cp } = setup({ judge: 'player', checkTime: [30, 30] });
+    for (let i = 0; i < Math.round(60 / DT) && !cp.current; i++) { updateCheckpoint(cp, units, DT); updateUnits(units, DT); }
+    const tr = travellerById(cp, cp.current!)!;
+    for (let i = 0; i < Math.round(60 / DT) && tr.stage !== 'checking'; i++) { updateCheckpoint(cp, units, DT); updateUnits(units, DT); }
+    expect(tr.seen).toBe(1);
+    expect(awaitingDecision(cp)).toBe(tr);
+  });
+
+  it('rightCall: allow clean papers; deny forged ones or anyone the rule card turns away', () => {
+    const clean = setup({ judge: 'player', wantedChance: 0 });
+    untilAwaiting(clean.units, clean.cp);
+    const ok = awaitingDecision(clean.cp)!;
+    expect(rightCall(clean.cp, ok.identity)).toEqual({ admit: true, why: [] });
+    expect(rightCall(clean.cp, ok.identity, true)).toEqual({ admit: false, why: ["Today's rule card"] });
+    const forged = setup(forgedOpts);
+    untilAwaiting(forged.units, forged.cp);
+    const bad = rightCall(forged.cp, awaitingDecision(forged.cp)!.identity);
+    expect(bad.admit).toBe(false);
+    expect(bad.why[0]).toMatch(/^Forged: /);
+    // agrees with what decide() counts as legit
+    expect(decide(forged.cp, forged.units, true)!.legit).toBe(false);
   });
 
   it('Approve lets them in; Deny sends them back; a second call with nobody waiting does nothing', () => {

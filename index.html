@@ -148,6 +148,11 @@
   #person-col{right:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,92vw);max-height:calc(100% - 24px - var(--sat) - var(--sab));z-index:15}
   #person.panel{padding:0;background:none;border:0;box-shadow:0 8px 24px rgba(0,0,0,.55);border-radius:8px;overflow:hidden}
   #person-close{z-index:2;color:#fff}
+  /* darkens the world behind an open passport (taps still go through to the map) */
+  #person-dim{position:fixed;inset:0;z-index:14;background:rgba(4,6,3,.62);pointer-events:none}
+  #person-dim[hidden]{display:none}
+  #person .dbg-answer{margin:-2px 0 8px;padding:4px 8px;border-radius:4px;font:700 12px system-ui,sans-serif;color:#fff;border:2px dashed rgba(255,140,200,.9)}
+  #person .dbg-answer.good{background:#2f7d32} #person .dbg-answer.bad{background:#a62a22}
   #person .pp{font-size:13px;line-height:1.3;color:#2a2418}
   #person .cover{display:flex;align-items:center;gap:8px;padding:10px 40px 10px 12px;background:var(--cover);color:#f1e3b0;font-weight:700;letter-spacing:.04em}
   #person .cover .crest{font-size:20px;color:#e8c860} #person .cover .cn{flex:1;font-size:13px} #person .cover .pt{font-size:10px;opacity:.85}
@@ -202,6 +207,7 @@
   #debug-menu .slider{display:flex;flex-direction:column;gap:2px;width:100%;font:600 12px system-ui,sans-serif;color:#fde8f5}
   #debug-menu .slider input{width:100%;min-height:36px;accent-color:#e060b0}
   #debug-menu button:active{background:rgba(160,40,120,.95)}
+  #debug-menu button.on{background:rgba(200,60,150,.95);border-color:#fff}
   /* radial menu: a ring of options around what was tapped */
   #pause-btn{position:relative;width:40px;min-height:40px;flex:none;border:1px solid rgba(180,210,150,.45);border-radius:8px;background:rgba(28,40,22,.88);color:#e8efe0;font:700 13px system-ui,sans-serif;letter-spacing:-.15em;touch-action:manipulation}
   #pause-btn[hidden],#pause-overlay[hidden]{display:none}
@@ -319,6 +325,7 @@
   <button id="btn-exit" hidden title="Crew gets out (E)"><span class="ic">⇩</span>Get out</button>
 </div>
 <div class="panel" id="decision" hidden><button id="btn-approve">✓ Approve</button><button id="btn-deny">✕ Deny</button></div>
+<div id="person-dim" hidden></div>
 <div id="person-col" hidden>
   <div class="panel" id="person"><button id="person-close" aria-label="Close">✕</button><div id="person-body"></div></div>
   <div class="panel" id="person-items"></div>
