@@ -37,6 +37,7 @@ import { RadialMenu } from '../ui/radialMenu';
 import { PauseMenu } from '../ui/pauseMenu';
 import { MainMenu } from '../ui/mainMenu';
 import { ShiftUi } from '../ui/shiftUi';
+import { OPENING_STORY, Tutorial, type TutorialSignal } from '../campaign/tutorial';
 import { automationFrom } from '../campaign/upgrades';
 import { Campaign } from '../campaign/campaign';
 import { ruleRefuses } from '../campaign/ruleCards';
@@ -82,6 +83,8 @@ export class GameScene extends Phaser.Scene {
   private pause!: PauseMenu;
   campaign!: Campaign;            // day counter, shift clock and end-of-shift report
   private shiftUi!: ShiftUi;
+  private tutorial = new Tutorial();   // guided first shift, then the road steps on day 6
+  private tutMismatch = false;         // the tutorial wants the next traveller's photo not to match
   private overtimeWarned = false;
   private missions = createMissionLog();
   private radialFor: { id: number; list: CaptiveAction[]; sig: string } | null = null; // who the radial menu is open on
@@ -200,6 +203,8 @@ export class GameScene extends Phaser.Scene {
     this.pause.locked = true; this.pause.set(true, false);
     new MainMenu(this.music, () => { this.pause.locked = false; this.pause.set(false, false);
       this.announceMission(startNextMission(this.missions), 'brief'); // first order waits for New Game
+      if (this.campaign.day === 1) OPENING_STORY.forEach((lines, i) => this.hud.popup.show({ id: `story:${i}`, lines, tone: 'amber' }));
+      else this.tutorial.skipTo(this.campaign.day);
       this.campaign.begin(); // day 1's shift clock starts now
     });
     this.hud.setGate(!this.roadGate.open);
@@ -224,7 +229,7 @@ export class GameScene extends Phaser.Scene {
       if (e.down && automationFrom(this.campaign.state.upgrades).size) this.hud.toast('The machines are down: check photos, dates and the watch list by hand.', 5000);
     });
     this.shiftUi.onRestart = () => location.reload(); // the run is over: a fresh page is a fresh campaign
-    this.shiftUi.onEnd = () => { const r = this.campaign.endShift(); if (r) this.shiftUi.showReport(r); };
+    this.shiftUi.onEnd = () => { const r = this.campaign.endShift(); if (r) { this.tutSignal('shiftEnded'); this.shiftUi.showReport(r); } };
     this.shiftUi.onNext = () => {
       this.campaign.nextDay(); this.overtimeWarned = false;
       const fresh = newTrafficOn(this.campaign.day).length ? TRAFFIC_UNLOCKS.find(u => u.day === this.campaign.day)?.note : undefined;
@@ -842,10 +847,24 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** Show the tutorial's next step once its day has come, and plant the photo mismatch it asks for. */
+  private runTutorial() {
+    if (!this.campaign.onShift || this.tutorial.done) return;
+    const step = this.tutorial.show(this.campaign.day);
+    if (step) { this.hud.popup.show({ id: `tut:${step.id}`, lines: step.lines, tone: 'green' }); if (step.mismatch) this.tutMismatch = true; }
+    if (this.inspecting !== null && this.inspecting === this.checkpoint.current) this.tutSignal('passportOpened');
+    if (this.tutMismatch) {
+      const next = this.checkpoint.line.map(id => this.checkpoint.travellers.get(id)).find(t => t?.stage === 'queue');
+      if (next) { next.identity = { ...next.identity, passport: { ...next.identity.passport, photoMatches: false } }; this.tutMismatch = false; }
+    }
+  }
+  private tutSignal(sig: TutorialSignal) { this.tutorial.signal(sig, this.campaign.day); }
+
   /** The player's Approve / Deny on the traveller at the booth: same rewards and fines as before, now earned by the player's call. */
   private judge(admit: boolean) {
     const r = decide(this.checkpoint, this.units, admit);
     if (!r) return;
+    this.tutSignal('decided');
     const identity = this.checkpoint.travellers.get(r.id)?.identity;
     const ruled = !!identity && ruleRefuses(this.campaign.rule, identity); // today's card says turn them away
     if (identity) this.campaign.checkRule({ on: 'foot', identity, admitted: r.admit });
@@ -867,6 +886,7 @@ export class GameScene extends Phaser.Scene {
   update(_t: number, delta: number) {
     if (this.pause.paused || this.hud.popup.open || this.shiftUi.open) return; // a CRT message or the shift box holds the sim
     const dt = Math.min(0.05, delta / 1000);
+    this.runTutorial();
     this.controls.update(dt);
     updateBarrier(this.barrier, this.units, dt);
     updateRoadGate(this.roadGate, this.units, dt);
@@ -891,6 +911,8 @@ export class GameScene extends Phaser.Scene {
     for (const e of updateTraffic(this.traffic, this.units, this.barrier, this.roadGate, dt)) {
       const car = this.units.find(u => u.id === e.carId);
       const at = car ? { x: car.x, y: car.y - car.r - 6 } : null;
+      if (e.kind === 'papersChecked') this.tutSignal('carPapers');
+      if (e.kind === 'searched') this.tutSignal('carSearched');
       if (e.kind === 'seized') { contrabandSeized(this.economy, at); continue; }   // "+$15" over the car
       if (e.kind === 'smuggled') { smugglerThrough(this.economy, at); continue; }  // "-$20" over the car
       if (e.kind !== 'passed') continue;
