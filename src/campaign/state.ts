@@ -8,13 +8,14 @@ export interface CampaignState {
   upgrades: string[];
   brokeDays: number;   // shifts in a row that ended with funds below zero
   lost: string | null; // the lose condition that ended the run, null while it goes on
+  ending: string | null; // the ending earned on Treaty Day, null until then
 }
 
 export const SAVE_KEY = 'bordertown.campaign';
 export const SAVE_VERSION = 1;
 
 export function createState(over: Partial<CampaignState> = {}): CampaignState {
-  return { version: SAVE_VERSION, day: 1, funds: 0, meters: {}, unlocks: [], upgrades: [], brokeDays: 0, lost: null, ...over };
+  return { version: SAVE_VERSION, day: 1, funds: 0, meters: {}, unlocks: [], upgrades: [], brokeDays: 0, lost: null, ending: null, ...over };
 }
 
 export function addMeter(s: CampaignState, name: string, delta: number, min = 0, max = 100): number {
@@ -54,6 +55,7 @@ export function loadState(store: Store = defaultStore()): CampaignState {
       upgrades: Array.isArray(d.upgrades) ? d.upgrades : [],
       brokeDays: Number.isFinite(d.brokeDays) ? d.brokeDays : 0,
       lost: typeof d.lost === 'string' ? d.lost : null,
+      ending: typeof d.ending === 'string' ? d.ending : null,
     });
   } catch { return createState(); }
 }

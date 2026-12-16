@@ -5,6 +5,7 @@
  */
 import { METER_IDS, METER_LABELS, METERS, type LoseReason, type MeterDelta, type MeterId } from './meters';
 import { transact, type Economy, type Reason, type Transaction } from '../economy/economy';
+import type { EndingId } from './endings';
 
 export const SHIFT = {
   length: 360,             // s of game time in a shift (design: 5 to 8 minutes)
@@ -35,6 +36,7 @@ export interface ShiftReport extends ShiftStats {
   meters?: Record<MeterId, number>; // where the meters stand after the shift (filled in by the campaign)
   meterChange?: MeterDelta;         // how far each meter moved during the shift
   loseReason?: LoseReason | null;   // the lose condition this shift ended the run with
+  ending?: EndingId | null;         // the ending earned when this was Treaty Day's shift
   events?: string[];                // titles of the day's events that fired during the shift
   rule?: { title: string; kept: number; broken: number }; // the day's rule card and how it went
 }

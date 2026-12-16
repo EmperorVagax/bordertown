@@ -8,6 +8,7 @@ import { DayFlow } from './dayFlow';
 import { dueEvents, planDay, type PlannedEvent } from './dailyEvents';
 import { applyDelta, checkLose, DENY_EFFECT, effectFor, initMeters, recordFundsAtClose, snapshot, type LoseReason, type MeterDelta, type MeterId } from './meters';
 import { EventBus } from './events';
+import { CAMPAIGN, isFinale, pickEnding, type EndingId } from './endings';
 import { trafficForDay, UPGRADES, type AutomatedCheck, type RuleCardDef } from '../content';
 import { drawRuleCard, judgeRule, RULES, type RuleSubject } from './ruleCards';
 import { createState, unlock, type CampaignState } from './state';
@@ -51,6 +52,8 @@ export class Campaign {
   get meters() { return snapshot(this.state); }
   /** The lose condition that ended the run, or null while it goes on. */
   get lost() { return this.state.lost as LoseReason | null; }
+  /** The ending earned on Treaty Day, or null while the campaign goes on. */
+  get ending() { return this.state.ending as EndingId | null; }
   get onShift() { return this.flow.phase === 'shift' && !!this.shift && !this.shift.closed; }
 
   /** Start the campaign's current day and open its shift. */
@@ -100,21 +103,23 @@ export class Campaign {
     if (r.closedEarly) this.moveMeters(effectFor('earlyClose')!); // the shift is closed by now, so the listener skips it
     recordFundsAtClose(this.state, this.eco.funds);
     const lost = this.state.lost = checkLose(this.state);
+    const ending = !lost && isFinale(r.day) ? (this.state.ending = pickEnding(snapshot(this.state))) : null;
     const meters = snapshot(this.state);
     const meterChange: MeterDelta = {};
     for (const id of Object.keys(meters) as MeterId[]) if (meters[id] !== this.meterStart[id]) meterChange[id] = meters[id] - this.meterStart[id];
     const events = this.today.filter(p => p.fired).map(p => p.def.title);
     const rule = this.rule ? { title: this.rule.title, ...this.ruleTally } : undefined;
-    Object.assign(r, { meters, meterChange, loseReason: lost, events, rule });
+    Object.assign(r, { meters, meterChange, loseReason: lost, ending, events, rule });
     this.flow.advance(); // -> report
     this.bus.emit('shiftEnded', { day: r.day, report: r });
     if (lost) this.bus.emit('campaignLost', { day: r.day, reason: lost });
+    if (ending) this.bus.emit('campaignWon', { day: r.day, ending });
     return r;
   }
 
   /** Leave the report: the day ends, the next one starts and its shift opens. */
   nextDay() {
-    if (this.flow.phase !== 'report' || this.state.lost) return; // a lost run does not go on
+    if (this.flow.phase !== 'report' || this.state.lost || this.state.ending) return; // a finished run does not go on
     this.report = null;
     this.flow.advance(); // dayEnded, day + 1, morning
     this.openShift();
@@ -136,6 +141,7 @@ export class Campaign {
 
   /** Shift the meters by `d` (clamped) and announce what moved. */
   moveMeters(d: MeterDelta): MeterDelta {
+    if (isFinale(this.state.day) && this.onShift) d = Object.fromEntries(Object.entries(d).map(([k, v]) => [k, (v ?? 0) * CAMPAIGN.finaleScale]));
     const change = applyDelta(this.state, d);
     if (Object.keys(change).length) this.bus.emit('metersChanged', { meters: snapshot(this.state), change });
     return change;
