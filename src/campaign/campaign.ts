@@ -8,9 +8,10 @@ import { DayFlow } from './dayFlow';
 import { dueEvents, planDay, type PlannedEvent } from './dailyEvents';
 import { applyDelta, checkLose, DENY_EFFECT, effectFor, initMeters, recordFundsAtClose, snapshot, type LoseReason, type MeterDelta, type MeterId } from './meters';
 import { EventBus } from './events';
-import { trafficForDay, type RuleCardDef } from '../content';
+import { trafficForDay, UPGRADES, type AutomatedCheck, type RuleCardDef } from '../content';
 import { drawRuleCard, judgeRule, RULES, type RuleSubject } from './ruleCards';
 import { createState, unlock, type CampaignState } from './state';
+import { automationFrom, OUTAGE_EVENTS, upgradeBlock, upgradeShop, type ShopRow, type UpgradeBlock } from './upgrades';
 import { closeShift, createShift, recordProcessed, recordTransaction, SHIFT, tickShift, type Shift, type ShiftReport } from './shift';
 
 export class Campaign {
@@ -25,6 +26,8 @@ export class Campaign {
   ruleTally = { kept: 0, broken: 0 };
   /** Dice for the random event pool and the rule card draw; tests swap in a seeded one. */
   rng: () => number = Math.random;
+  /** True while an outage (power cut) has the machines down; cleared when the next shift opens. */
+  outage = false;
   private meterStart: Record<MeterId, number>;
   private stop: (() => void)[] = [];
 
@@ -65,6 +68,28 @@ export class Campaign {
     if (def.effect) this.moveMeters(def.effect);
     if (kind === 'fixed') unlock(this.state, `event:${def.id}`);
     this.bus.emit('eventTriggered', { id: def.id, day: this.state.day, kind, title: def.title, text: def.text });
+    if (OUTAGE_EVENTS.includes(def.id) && !this.outage) { this.outage = true; this.announceAutomation(); }
+  }
+
+  /** Manual checks the machines do for the player right now (none during an outage). */
+  get automation(): Set<AutomatedCheck> { return this.outage ? new Set() : automationFrom(this.state.upgrades); }
+  private announceAutomation() { this.bus.emit('automationChanged', { checks: [...this.automation], down: this.outage }); }
+
+  /** The upgrade shop as it stands: every upgrade, whether it can be bought, and why not. */
+  shop(): ShopRow[] { return upgradeShop(this.state, this.eco.funds); }
+
+  /** Buy an upgrade with funds. Returns null on success, else why it could not be bought. */
+  buyUpgrade(id: string): UpgradeBlock | 'unknown' | null {
+    const def = UPGRADES.find(u => u.id === id);
+    if (!def) return 'unknown';
+    const block = upgradeBlock(def, this.state, this.eco.funds);
+    if (block) return block;
+    transact(this.eco, -def.cost, 'purchase', { note: def.title });
+    this.state.funds = this.eco.funds;
+    this.state.upgrades.push(def.id);
+    this.bus.emit('upgradeBought', { id: def.id });
+    if (def.automates) this.announceAutomation();
+    return null;
   }
 
   /** Close the crossing for the day (fined if early) and move to the report. Null if no shift is running. */
@@ -132,6 +157,8 @@ export class Campaign {
     this.bus.emit('shiftStarted', { day: this.state.day, length: this.shiftLength });
     this.rule = drawRuleCard(this.state.day, this.rng, [...this.state.unlocks, ...this.state.upgrades], this.rule?.id ?? null);
     this.ruleTally = { kept: 0, broken: 0 };
+    const wasDown = this.outage; this.outage = false; // the power is back by morning
+    if (wasDown) this.announceAutomation();
     if (this.rule) this.bus.emit('ruleCardDrawn', { day: this.state.day, id: this.rule.id, title: this.rule.title, text: this.rule.text });
   }
 }

@@ -30,7 +30,19 @@ export interface RuleCardDef {
   maxDay?: number;     // not drawn after this day
   requires?: string[]; // unlock or upgrade ids that must be owned, e.g. 'traffic:truck'
 }
-export interface UpgradeDef { id: string; title: string; cost: number; requires?: string[]; text: string }
+/** Manual checks an upgrade can take over (same ids as `CheckId` in src/sim/manualChecks.ts). */
+export type AutomatedCheck = 'photo' | 'dates' | 'watchList';
+/**
+ * An upgrade bought after a shift. Automation is earned, not just bought: besides funds each one waits for
+ * a day (`minDay`, standing in for a rank or a Ministry approval) and may need other unlocks or upgrades.
+ */
+export interface UpgradeDef {
+  id: string; title: string; cost: number; text: string;
+  minDay?: number;            // not on sale before this day
+  approval?: string;          // why it unlocks then, shown while it is still locked
+  requires?: string[];        // unlock or upgrade ids that must be owned first
+  automates?: AutomatedCheck; // the manual check it takes over
+}
 /** Kinds of traffic at the crossing: people on foot, or a vehicle on the road. */
 export type TrafficKind = 'pedestrian' | 'car' | 'truck' | 'bus' | 'military' | 'convoy' | 'vip';
 export type VehicleKind = Exclude<TrafficKind, 'pedestrian'>;
