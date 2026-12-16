@@ -231,6 +231,11 @@ export class GameScene extends Phaser.Scene {
       this.streakMult = e.mult;
     });
     this.campaign.bus.on('shiftStarted', () => { this.streakMult = 1; });
+    this.campaign.bus.on('bribeOffered', e => this.shiftUi.ask('A bribe', [
+      `A traveller slides an envelope with $${e.amount} across the counter and looks away.`,
+      'Taking it costs Integrity. When Integrity runs out, the ministry catches you.',
+    ], [['Hand it back', () => this.campaign.answerBribe(false)], [`Take the $${e.amount}`, () => this.campaign.answerBribe(true), true]]));
+    this.campaign.bus.on('bribeAnswered', e => this.hud.toast(e.taken ? `You pocket the envelope. Integrity ${e.integrity}.` : 'You hand the envelope back. Word gets around.', 3500));
     this.campaign.bus.on('automationChanged', e => {
       this.checkpoint.automated = new Set(e.checks);
       if (e.down && automationFrom(this.campaign.state.upgrades).size) this.hud.toast('The machines are down: check photos, dates and the watch list by hand.', 5000);

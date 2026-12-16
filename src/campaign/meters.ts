@@ -31,10 +31,11 @@ export const REASON_EFFECTS: Partial<Record<Reason, MeterDelta>> = {
 /** Turning someone away slows trade a little; the fine for a wrongful refusal comes on top. */
 export const DENY_EFFECT: MeterDelta = { trade: -1 };
 
-export type LoseReason = 'dismissed' | 'overrun' | 'bankrupt';
+export type LoseReason = 'dismissed' | 'overrun' | 'bankrupt' | 'corrupted';
 export const LOSE_TEXT: Record<LoseReason, { title: string; body: string }> = {
   dismissed: { title: 'Dismissed', body: 'The ministry has lost all trust in you. You are relieved of command.' },
   overrun: { title: 'Overrun', body: 'Security has collapsed. Smugglers and armed groups have taken the checkpoint.' },
+  corrupted: { title: 'Corrupted', body: 'The ministry has traced the envelopes back to your booth. You are arrested at your desk.' },
   bankrupt: { title: 'Bankrupt', body: `The checkpoint has been in debt for ${METERS.brokeDays} days. The ministry shuts it down.` },
 };
 
@@ -73,5 +74,6 @@ export function checkLose(s: CampaignState): LoseReason | null {
   if (meter(s, 'trust') <= METERS.min) return 'dismissed';
   if (meter(s, 'security') <= METERS.min) return 'overrun';
   if ((s.brokeDays ?? 0) >= METERS.brokeDays) return 'bankrupt';
+  if ((s.meters.integrity ?? 100) <= 0) return 'corrupted';
   return null;
 }
