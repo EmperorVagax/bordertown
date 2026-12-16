@@ -39,6 +39,7 @@ export interface ShiftReport extends ShiftStats {
   ending?: EndingId | null;         // the ending earned when this was Treaty Day's shift
   events?: string[];                // titles of the day's events that fired during the shift
   rule?: { title: string; kept: number; broken: number }; // the day's rule card and how it went
+  bribes?: { taken: number; refused: number }; // bribes answered during the shift
   integrity?: number;               // Integrity after the shift, shown once bribes have cost some
   bestStreak?: number;              // longest run of correct calls in the shift
   perfect?: boolean;                // no mistakes (and enough travellers): the perfect shift bonus was paid

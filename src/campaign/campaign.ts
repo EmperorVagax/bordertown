@@ -10,6 +10,7 @@ import { applyDelta, checkLose, DENY_EFFECT, effectFor, initMeters, recordFundsA
 import { EventBus } from './events';
 import { createStreak, isPerfect, multiplier, recordCall, STREAK, type Streak } from './streak';
 import { BRIBES, bribeAmount, crooked, integrity, takeBribe } from './bribes';
+import { frontPage } from './newspaper';
 import { CAMPAIGN, isFinale, pickEnding, type EndingId } from './endings';
 import { trafficForDay, UPGRADES, type AutomatedCheck, type RuleCardDef } from '../content';
 import { drawRuleCard, judgeRule, RULES, type RuleSubject } from './ruleCards';
@@ -35,6 +36,8 @@ export class Campaign {
   streak: Streak = createStreak();
   /** A bribe on the counter waiting for the player's answer ($), null when none. */
   bribe: number | null = null;
+  /** Bribes answered this shift, for the report and the paper. */
+  bribeTally = { taken: 0, refused: 0 };
   private meterStart: Record<MeterId, number>;
   private stop: (() => void)[] = [];
 
@@ -111,7 +114,7 @@ export class Campaign {
       transact(this.eco, STREAK.perfectBonus, 'bonus', { note: 'perfect shift' });
       Object.assign(r, { earned: r.earned + STREAK.perfectBonus, net: r.net + STREAK.perfectBonus, funds: this.eco.funds });
     }
-    Object.assign(r, { integrity: integrity(this.state), bestStreak: this.streak.best, perfect, perfectBonus: perfect ? STREAK.perfectBonus : 0 });
+    Object.assign(r, { bribes: { ...this.bribeTally }, integrity: integrity(this.state), bestStreak: this.streak.best, perfect, perfectBonus: perfect ? STREAK.perfectBonus : 0 });
     this.state.funds = this.eco.funds;
     if (r.closedEarly) this.moveMeters(effectFor('earlyClose')!); // the shift is closed by now, so the listener skips it
     recordFundsAtClose(this.state, this.eco.funds);
@@ -134,8 +137,10 @@ export class Campaign {
   /** Leave the report: the day ends, the next one starts and its shift opens. */
   nextDay() {
     if (this.flow.phase !== 'report' || this.state.lost || this.state.ending) return; // a finished run does not go on
+    const paper = this.report ? frontPage(this.report) : null;
     this.report = null;
     this.flow.advance(); // dayEnded, day + 1, morning
+    if (paper) this.bus.emit('newspaper', paper); // the morning paper comes before the day's rule card
     this.openShift();
   }
 
@@ -171,6 +176,7 @@ export class Campaign {
     const amount = this.bribe;
     if (amount === null) return false;
     this.bribe = null;
+    this.bribeTally[take ? 'taken' : 'refused']++;
     if (take) { transact(this.eco, amount, 'bribe', { note: 'envelope under the counter' }); takeBribe(this.state); }
     else this.moveMeters({ trust: BRIBES.refuseTrust });
     this.bus.emit('bribeAnswered', { taken: take, amount, integrity: integrity(this.state) });
@@ -202,6 +208,7 @@ export class Campaign {
     this.rule = drawRuleCard(this.state.day, this.rng, [...this.state.unlocks, ...this.state.upgrades], this.rule?.id ?? null);
     this.ruleTally = { kept: 0, broken: 0 };
     this.streak = createStreak();
+    this.bribeTally = { taken: 0, refused: 0 };
     this.bribe = null; // an unanswered envelope does not wait overnight
     const wasDown = this.outage; this.outage = false; // the power is back by morning
     if (wasDown) this.announceAutomation();
