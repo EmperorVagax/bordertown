@@ -81,6 +81,7 @@ export interface Checkpoint {
   escaped: number;         // refused travellers who ran for it and made it across
   caught: number;          // refused travellers who ran for it and were stopped
   closed: boolean;         // booth closed: nobody is called forward; the line waits
+  shut?: boolean;          // closed for the night (see dayCycle.ts): nobody new arrives
   gateK: number;           // footpath gate at the stop line: 0 down (closed) .. 1 up; follows `closed`
   opts: CheckpointOptions;
   rnd: () => number;
@@ -118,7 +119,7 @@ export const queueSpot = (i: number): Pt => {
 
 /** Arrival ramp: the flow starts at RAMP_START of the base rate and climbs to RAMP_END over RAMP_TIME seconds. */
 export const RAMP_START = 0.5, RAMP_END = 2, RAMP_TIME = 900;
-export const arrivalRate = (cp: Checkpoint) => cp.flow * (RAMP_START + (RAMP_END - RAMP_START) * Math.min(1, cp.clock / RAMP_TIME));
+export const arrivalRate = (cp: Checkpoint) => cp.shut ? 0 : cp.flow * (RAMP_START + (RAMP_END - RAMP_START) * Math.min(1, cp.clock / RAMP_TIME));
 /** Typical seconds a migrant waits before their impatience bar is full (each person varies around it). */
 export const IMPATIENCE_TIME: [number, number] = [90, 180];
 

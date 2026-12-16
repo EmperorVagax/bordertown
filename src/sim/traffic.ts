@@ -97,6 +97,7 @@ export interface Traffic {
   pending: TrafficEvent[];        // events raised by the player's taps, reported on the next tick
   lastId: number;                 // ids handed out so far: a departed car's id is never reused
   convoyLeft: number;             // vehicles of the current convoy still to arrive
+  shut?: boolean;                 // closed for the night (see dayCycle.ts): no cars arrive
   opts: TrafficOptions;
   rnd: () => number;
 }
@@ -256,7 +257,7 @@ export function updateTraffic(t: Traffic, units: Unit[], barrier: Barrier, gate:
   const byId = new Map(units.map(u => [u.id, u]));
   const events: TrafficEvent[] = t.pending.splice(0);
   // arrivals: now and then a car turns up by itself (try again shortly if the road is full or busy)
-  if (t.opts.spawnEvery && (t.opts.kinds.length || t.convoyLeft > 0)) {
+  if (!t.shut && t.opts.spawnEvery && (t.opts.kinds.length || t.convoyLeft > 0)) {
     t.spawnT -= dt;
     if (t.spawnT <= 0) t.spawnT = !spawnCar(t, units) ? 3 : t.convoyLeft > 0 ? CONVOY_GAP : between(t.rnd, t.opts.spawnEvery);
   }

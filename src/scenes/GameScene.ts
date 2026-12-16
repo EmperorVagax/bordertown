@@ -44,7 +44,8 @@ import { Campaign } from '../campaign/campaign';
 import { ruleRefuses } from '../campaign/ruleCards';
 import { newTrafficOn, vehiclesForDay, TRAFFIC_UNLOCKS, UPGRADES } from '../content';
 import { MetersUi } from '../ui/metersUi';
-import { earlyCloseFine, inOvertime, shiftOvertime, shiftRemaining } from '../campaign/shift';
+import { earlyCloseFine, shiftOvertime, shiftRemaining } from '../campaign/shift';
+import { closeBorder, resetDay, recordHomes, visitorsAbout, DAY_CYCLE, type Home } from '../sim/dayCycle';
 import { createMissionLog, startNextMission, recordMissionEvent, missionLines, type MissionDef } from '../sim/missions';
 import { createTown, lotAt, buildGarage, buyJeep, garageBlocked, jeepBlocked, PRICES_TOWN, type Lot } from '../town/lots';
 import { renderGarage } from '../town/art';
@@ -87,7 +88,8 @@ export class GameScene extends Phaser.Scene {
   private tutorial = new Tutorial();   // guided first shift, then the road steps on day 6
   private tutMismatch = false;
   private streakMult = 1;              // the streak's pay multiplier, for its toasts         // the tutorial wants the next traveller's photo not to match
-  private overtimeWarned = false;
+  private closingT: number | null = null; // s since the clock ran out and the border shut, null while open
+  private homes = new Map<number, Home>(); // where each resident starts the day (see dayCycle.ts)
   private missions = createMissionLog();
   private radialFor: { id: number; list: CaptiveAction[]; sig: string } | null = null; // who the radial menu is open on
   view = new View();
@@ -246,7 +248,8 @@ export class GameScene extends Phaser.Scene {
     this.shiftUi.onRestart = () => location.reload(); // the run is over: a fresh page is a fresh campaign
     this.shiftUi.onEnd = () => { const r = this.campaign.endShift(); if (r) { this.tutSignal('shiftEnded'); this.shiftUi.showReport(r); } };
     this.shiftUi.onNext = () => {
-      this.campaign.nextDay(); this.overtimeWarned = false;
+      this.campaign.nextDay(); this.closingT = null;
+      this.startNewDay();
       const fresh = newTrafficOn(this.campaign.day).length ? TRAFFIC_UNLOCKS.find(u => u.day === this.campaign.day)?.note : undefined;
       this.hud.toast(`Day ${this.campaign.day}: the crossing is open.${fresh ? ` New today: ${fresh.toLowerCase()}.` : ''} Tap the clock to end the shift.`);
     };
@@ -278,6 +281,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
   private syncSprites() {
+    recordHomes(this.homes, this.units);
     for (const u of this.units) if (!this.sprites.has(u.id))
       this.sprites.set(u.id, this.add.image(u.x, u.y, u.type).setScale(1 / SPRITE_SCALE).setDepth(2));
     if (this.sprites.size > this.units.length) {
@@ -850,16 +854,31 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Run the shift clock and keep the day / clock button in step; flag the start of overtime once. */
+  /**
+   * Run the shift clock and keep the day / clock button in step. When it runs out the border shuts:
+   * the line is turned back, and once they have walked off (or after a short wait) the day's report shows.
+   */
   private tickShift(dt: number) {
     const sh = this.campaign.shift;
     if (!sh || !this.campaign.onShift) return;
-    this.campaign.tick(dt);
+    if (this.closingT === null) this.campaign.tick(dt);
     this.shiftUi.setClock(this.campaign.day, shiftRemaining(sh), shiftOvertime(sh), () => earlyCloseFine(sh));
-    if (inOvertime(sh) && !this.overtimeWarned) {
-      this.overtimeWarned = true;
-      this.hud.toast('Shift over: you are on overtime. Tap the clock to end the day.', 4000);
+    if (this.closingT === null && shiftRemaining(sh) <= 0) {
+      this.closingT = 0;
+      closeBorder(this.checkpoint, this.traffic);
+      this.hud.toast('The border is closed for the night. Everyone heads home.', 4000);
+    } else if (this.closingT !== null) {
+      this.closingT += dt;
+      if (this.closingT >= DAY_CYCLE.windDown || !visitorsAbout(this.units)) { this.closingT = null; this.shiftUi.onEnd(); }
     }
+  }
+
+  /** Morning: yesterday's people are gone, the queue and the road are empty and everyone is back at their post. */
+  private startNewDay() {
+    resetDay({ units: this.units, checkpoint: this.checkpoint, traffic: this.traffic, climbers: this.climbers, combat: this.combat, detention: this.detention, idle: this.idle }, this.homes);
+    this.inspecting = null; this.watchFor = null; this.radial.close();
+    this.searchCarId = this.lastSearchCar = this.awaitingId = null;
+    this.syncSprites();
   }
 
   /** Show the tutorial's next step once its day has come, and plant the photo mismatch it asks for. */
