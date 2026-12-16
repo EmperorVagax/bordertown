@@ -5,7 +5,8 @@ import { createUnits, orderMove, orderMoveFacing, formationSpots, orderBoard, or
 import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, renderVanSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { forgeries } from '../sim/papers';
-import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, newWatchList, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
+import { onWatchList } from '../sim/manualChecks';
 import { personHtml, itemsHtml } from '../ui/personPanel';
 import { createTraffic, updateTraffic, carById, carStatus, searchSpot, finishSearch, SEARCH_SPOTS, spotInfo, STOP_ZONE, type SpotId, type Traffic } from '../sim/traffic';
 import { createBarrier, updateBarrier, reach as barrierReach, PIVOT, ARM_LEN, type Barrier } from '../sim/barrier';
@@ -74,6 +75,7 @@ export class GameScene extends Phaser.Scene {
   private searchCarId: number | null = null; private lastSearchCar: number | null = null; // car waiting for / being searched
   private awaitingId: number | null = null; // traveller at the booth waiting for the player's call
   private inspecting: number | null = null; // traveller shown in the info panel
+  private watchFor: number | null = null;   // whose passport window has the watch list open
   private radial!: RadialMenu;
   private pause!: PauseMenu;
   campaign!: Campaign;            // day counter, shift clock and end-of-shift report
@@ -178,6 +180,7 @@ export class GameScene extends Phaser.Scene {
     this.hud.onApprove = () => this.judge(true); this.hud.onDeny = () => this.judge(false);
     this.hud.onSearchSpot = id => { const c = this.traffic.cars.find(x => x.phase === 'search'); if (c) searchSpot(this.traffic, c.id, id as SpotId); };
     this.hud.onSearchDone = () => { const c = this.traffic.cars.find(x => x.phase === 'search'); if (c) { finishSearch(this.traffic, c.id); this.inspecting = null; } };
+    this.hud.onWatchList = () => { this.watchFor = this.watchFor === this.inspecting ? null : this.inspecting; };
     this.hud.onPersonClose = () => { this.inspecting = null; this.radial.close(); };
     this.controls.onTapAway = () => { this.inspecting = null; this.radial.close(); }; // tap elsewhere: let go of what you were looking at
     this.controls.onSprint = (x, y) => this.commandSprint(x, y); // double tap / double right click: sprint there
@@ -202,7 +205,7 @@ export class GameScene extends Phaser.Scene {
     onTransaction(this.economy, tx => { this.hud.setFunds(tx.balance, tx.amount); if (tx.amount) this.sfx.play(tx.amount > 0 ? 'coin' : 'loss'); });
     this.moneyLayer = new MoneyLayer(this, this.economy);
     this.campaign = new Campaign(this.economy);
-    this.campaign.bus.on('dayStarted', e => { this.traffic.opts.kinds = vehiclesForDay(e.day); });
+    this.campaign.bus.on('dayStarted', e => { this.traffic.opts.kinds = vehiclesForDay(e.day); newWatchList(this.checkpoint); });
     const metersUi = new MetersUi();
     metersUi.set(this.campaign.meters);
     this.campaign.bus.on('metersChanged', e => metersUi.set(e.meters, e.change));
@@ -650,7 +653,7 @@ export class GameScene extends Phaser.Scene {
     if (!tr || !wasAdmitted) return; // refused people were already judged at the booth
     const u = this.units.find(x => x.id === id);
     const at = u ? { x: u.x, y: u.y - u.r - 6 } : null;
-    if (forgeries(tr.identity, this.checkpoint.opts.today).length) forgerCaught(this.economy, at); else wrongDeport(this.economy, at);
+    if (forgeries(tr.identity, this.checkpoint.opts.today).length || onWatchList(this.checkpoint.watchList, tr.identity.passport)) forgerCaught(this.economy, at); else wrongDeport(this.economy, at);
   }
 
   private travellerAdmitted(id: number) {
@@ -830,9 +833,9 @@ export class GameScene extends Phaser.Scene {
     const r = decide(this.checkpoint, this.units, admit);
     if (!r) return;
     this.inspecting = null; // decided: close the passport
-    if (r.admit) { this.travellerAdmitted(r.id); if (r.forged) this.forgery('missed'); return; }
+    if (r.admit) { this.travellerAdmitted(r.id); if (r.forged || r.wanted) this.forgery('missed'); return; }
     this.campaign.bus.emit('travellerDenied', { id: r.id });
-    if (r.forged) this.forgery('caught'); else if (r.legit) this.wrongDenial(r.id);
+    if (r.forged || r.wanted) this.forgery('caught'); else if (r.legit) this.wrongDenial(r.id);
     const u = this.units.find(x => x.id === r.id);
     if (u) { this.clearedFx.push({ x: u.x, y: u.y, t: 0, ok: false }); this.sfx.play('deny', u); } // denied: red cross, no announcement
   }
@@ -1020,7 +1023,7 @@ export class GameScene extends Phaser.Scene {
       const live = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
       const car = this.inspecting !== null && (!live || live.role === 'motorist') ? carById(this.traffic, this.inspecting) : undefined;
       const tr = car ? car.driver : this.inspecting !== null ? travellerById(this.checkpoint, this.inspecting) : undefined;
-      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : this.custody(tr.id), car ? 'driver' : 'traveller') : null, tr ? itemsHtml(tr) : '');
+      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : this.custody(tr.id), car ? 'driver' : 'traveller', this.watchFor === this.inspecting) : null, tr ? itemsHtml(tr) : '');
       this.updateRadial();
     }
   }

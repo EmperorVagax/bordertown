@@ -22,6 +22,7 @@ export class Hud {
   onForce = () => {};
   onMinimap = (_wx: number, _wy: number) => {};
   onPersonClose = () => {};
+  onWatchList = () => {}; // the Watch list button in the passport window
   onApprove = () => {}; onDeny = () => {};
   private decisionBar = $('decision');
   onSearchSpot = (_id: string) => {};
@@ -65,6 +66,8 @@ export class Hud {
     $('btn-approve').addEventListener('click', () => this.onApprove());
     $('btn-deny').addEventListener('click', () => this.onDeny());
     $('person-close').addEventListener('click', () => this.onPersonClose());
+    // the passport is redrawn as it changes, so its buttons are caught here
+    this.personBody.addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-act=watch]')) this.onWatchList(); });
     this.readyBtn.addEventListener('click', () => this.onReady());
     this.forceBtn.addEventListener('click', () => this.onForce());
     // one button per stance, built from the stance list so new stances appear by themselves
