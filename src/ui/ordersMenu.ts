@@ -10,7 +10,7 @@ export class OrdersMenu extends CrtTerminal {
 
   constructor() {
     super(document.getElementById('orders') as HTMLElement, document.getElementById('orders-btn') as HTMLButtonElement,
-      'Halvik border terminal', ORDER_TABS.map(tab => ({
+      'Bordertown border terminal', ORDER_TABS.map(tab => ({
         id: tab.id, label: tab.label,
         fill: pane => {
           pane.append(el('p', 'lead', tab.intro));

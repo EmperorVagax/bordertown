@@ -93,6 +93,8 @@ export function generateIdentity(r: () => number = Math.random, today: GameDate 
 
 export type ForgeryKind = 'photo' | 'seal' | 'issued';
 
+const article = (word: string) => `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
+
 /**
  * Subtle flaws that mark a passport as forged: a photo of someone else, another country's seal, an
  * issue date that hasn't happened yet. (An expired passport is not a forgery: the inspector always spots that.)
@@ -100,7 +102,7 @@ export type ForgeryKind = 'photo' | 'seal' | 'issued';
 export function forgeryList(id: Identity, today: GameDate = GAME_DATE): { kind: ForgeryKind; text: string }[] {
   const p = id.passport, out: { kind: ForgeryKind; text: string }[] = [];
   if (!p.photoMatches) out.push({ kind: 'photo', text: 'Photo does not match the holder' });
-  if (p.seal !== p.country) out.push({ kind: 'seal', text: `Wrong seal: ${countryById(p.seal)?.adjective ?? p.seal} seal on a ${countryById(p.country)?.adjective ?? p.country} passport` });
+  if (p.seal !== p.country) out.push({ kind: 'seal', text: `Wrong seal: ${countryById(p.seal)?.adjective ?? p.seal} seal on ${article(countryById(p.country)?.adjective ?? p.country)} passport` });
   if (p.issued > today) out.push({ kind: 'issued', text: `Issued on ${formatDate(p.issued)}, a date that hasn't come yet` });
   return out;
 }

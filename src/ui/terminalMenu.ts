@@ -9,7 +9,7 @@ import { sealSvg } from './seals';
 export class TerminalMenu extends CrtTerminal {
   constructor() {
     super(document.getElementById('terminal') as HTMLElement, document.getElementById('terminal-btn') as HTMLButtonElement,
-      'Halvik border terminal · archive', [
+      'Bordertown border terminal · archive', [
         { id: 'seals', label: 'Seals', fill: pane => {
           pane.append(el('p', 'lead', 'Registry of official passport seals'));
           const ul = document.createElement('ul');
