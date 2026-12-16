@@ -31,6 +31,8 @@ export class Hud {
   private personDim = $('person-dim');
   private personItems = $('person-items');
   private lastItems = '';
+  private personTalk = $('person-talk');
+  private lastTalk = '';
   private personBody = $('person-body');
   private lastPerson = '';
   private info = $('selinfo');
@@ -142,10 +144,11 @@ export class Hud {
   }
 
   /** The traveller info panel on the right (passport, then an items window under it); null hides it. */
-  showPerson(html: string | null, items = '') {
+  showPerson(html: string | null, items = '', talk = '') {
     if (this.person.hidden !== (html === null)) this.person.hidden = this.personDim.hidden = html === null; // the world darkens behind an open passport
     if (html !== null && html !== this.lastPerson) { this.personBody.innerHTML = html; this.lastPerson = html; }
     if (html !== null && items !== this.lastItems) { this.personItems.innerHTML = items; this.lastItems = items; }
+    if (html !== null && talk !== this.lastTalk) { this.personTalk.innerHTML = talk; this.personTalk.hidden = !talk; this.lastTalk = talk; }
   }
 
   /**
