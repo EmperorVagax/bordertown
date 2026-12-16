@@ -37,10 +37,10 @@ describe('manual checks', () => {
     expect(flagged(a, bad, GAME_DATE, []).map(f => f.check)).toEqual(['photo', 'dates']);
   });
 
-  it('the inspector only hints at what no manual check covers (the seal), until that check is automated', () => {
+  it('the inspector only hints at what an automated check covers, never the seal', () => {
     const bad = papers({ photoMatches: false, seal: 'tarsia' });
-    expect(inspectorCanSpot(new Set(), bad, GAME_DATE)).toEqual([expect.stringMatching(/Wrong seal/)]);
-    expect(inspectorCanSpot(new Set(['photo']), bad, GAME_DATE)).toHaveLength(2);
+    expect(inspectorCanSpot(new Set(), bad, GAME_DATE)).toEqual([]);
+    expect(inspectorCanSpot(new Set(['photo', 'dates', 'watchList']), bad, GAME_DATE)).toEqual(['Photo does not match the holder']);
   });
 });
 

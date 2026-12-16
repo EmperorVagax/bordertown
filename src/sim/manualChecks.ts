@@ -30,7 +30,7 @@ export type Automation = Set<CheckId>;
 export const automate = (a: Automation, id: CheckId) => { a.add(id); };
 export const isAutomated = (a: Automation, id: CheckId) => a.has(id);
 
-/** Which check would catch each kind of forgery; null: the inspector reads it himself (the seal). */
+/** Which check would catch each kind of forgery; null: nothing automates it, the player checks the seal in the terminal's registry. */
 export const FORGERY_CHECK: Record<ForgeryKind, CheckId | null> = { photo: 'photo', issued: 'dates', seal: null };
 
 // --- watch list ---------------------------------------------------------------------------------
@@ -80,7 +80,7 @@ export function flagged(a: Automation, id: Identity, today: GameDate, list: Watc
   return CHECK_IDS.filter(c => a.has(c)).map(c => ({ check: c, text: finding(c, id, today, list) })).filter((f): f is { check: CheckId; text: string } => f.text !== null);
 }
 
-/** Forgeries the inspector can notice himself: those no un-automated manual check covers. */
+/** Forgeries the inspector can point out: only those an automated check covers (the seal is always the player's to find). */
 export function inspectorCanSpot(a: Automation, id: Identity, today: GameDate): string[] {
-  return forgeryList(id, today).filter(f => { const c = FORGERY_CHECK[f.kind]; return c === null || a.has(c); }).map(f => f.text);
+  return forgeryList(id, today).filter(f => { const c = FORGERY_CHECK[f.kind]; return c !== null && a.has(c); }).map(f => f.text);
 }

@@ -1,3 +1,4 @@
+import { sealSvg } from '../src/ui/seals';
 import { describe, it, expect } from 'vitest';
 import { panelRows, statusText, revealedItems, itemsHtml, personHtml, coverColor, faceLook, photoLook, watchListHtml } from '../src/ui/personPanel';
 import type { Traveller, Checkpoint } from '../src/sim/checkpoint';
@@ -28,11 +29,12 @@ describe('traveller info panel', () => {
     const done = panelRows(traveller(1), GAME_DATE);
     expect(done.every(r => !r.hidden)).toBe(true);
     expect(done.find(r => r.label === 'Country')!.value).toBe('Korvan Union');
-    // photo and dates are the player's to judge: no flags until those checks are automated; the seal is the inspector's
+    // photo and dates are the player's to judge: no flags until those checks are automated; the seal is never flagged
     expect(done.find(r => r.label === 'Expires')).toEqual({ label: 'Expires', value: '2 Nov 1987', hidden: false });
     expect(done.find(r => r.label === 'Photo')!.flag).toBeUndefined();
     expect(done.find(r => r.label === 'Issued')!.flag).toBeUndefined();
-    expect(done.find(r => r.label === 'Seal')).toMatchObject({ flag: 'bad' });
+    expect(done.find(r => r.label === 'Seal')!.flag).toBeUndefined();
+    expect(done.find(r => r.label === 'Seal')!.value).toMatch(/registry/);
     const auto = panelRows(traveller(1), GAME_DATE, new Set(['photo', 'dates']));
     expect(auto.find(r => r.label === 'Expires')).toMatchObject({ value: '2 Nov 1987 (expired)', flag: 'bad' });
     expect(auto.find(r => r.label === 'Photo')).toMatchObject({ flag: 'bad' });
@@ -54,11 +56,12 @@ describe('traveller info panel', () => {
 
 describe('graphical passport', () => {
   const cp = { opts: { today: GAME_DATE }, line: [], travellers: new Map(), closed: false } as unknown as Checkpoint;
-  it('draws a portrait and seal once read, and flags a wrong seal', () => {
+  it('draws a portrait and the stamped seal once read, without saying whether the seal is right', () => {
     const html = personHtml(cp, traveller(1));
     expect(html).toContain('<svg');
     expect(html).toContain(coverColor('korvan'));
-    expect(html).toContain('wrong one');
+    expect(html).toContain(sealSvg('tarsia')); // the forged seal, drawn as stamped
+    expect(html).not.toMatch(/wrong|forged/i);
   });
   it('shows no portrait before the check', () => {
     expect(personHtml(cp, traveller(0))).not.toContain('<svg');

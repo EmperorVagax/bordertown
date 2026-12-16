@@ -6,6 +6,7 @@ import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
 import type { ForceMode } from '../combat/weapons';
 import { formatMoney } from '../economy/economy';
 import { OrdersMenu } from './ordersMenu';
+import { TerminalMenu } from './terminalMenu';
 import { CrtPopup } from './crtPopup';
 
 /** What the soldier toolbar shows for the current selection; null when no armed unit on foot is selected. */
@@ -56,6 +57,7 @@ export class Hud {
   /** Created before the pause menu so its Esc handling runs first while a message is open. */
   popup = new CrtPopup();
   orders!: OrdersMenu;
+  terminal!: TerminalMenu;
 
   constructor(private terrain: HTMLCanvasElement) {
     this.modeBtn.addEventListener('click', () => this.setSelectMode(!this.selectMode));
@@ -92,6 +94,7 @@ export class Hud {
     this.mini.addEventListener('pointerup', end);
     this.mini.addEventListener('pointercancel', end);
     this.orders = new OrdersMenu();
+    this.terminal = new TerminalMenu();
   }
 
   setSelectMode(on: boolean) {
