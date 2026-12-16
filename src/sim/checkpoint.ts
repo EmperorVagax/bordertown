@@ -81,6 +81,7 @@ export interface Checkpoint {
   escaped: number;         // refused travellers who ran for it and made it across
   caught: number;          // refused travellers who ran for it and were stopped
   closed: boolean;         // booth closed: nobody is called forward; the line waits
+  shut?: boolean;          // closed for the night (see dayCycle.ts): nobody new arrives
   gateK: number;           // footpath gate at the stop line: 0 down (closed) .. 1 up; follows `closed`
   opts: CheckpointOptions;
   rnd: () => number;
@@ -118,7 +119,7 @@ export const queueSpot = (i: number): Pt => {
 
 /** Arrival ramp: the flow starts at RAMP_START of the base rate and climbs to RAMP_END over RAMP_TIME seconds. */
 export const RAMP_START = 0.5, RAMP_END = 2, RAMP_TIME = 900;
-export const arrivalRate = (cp: Checkpoint) => cp.flow * (RAMP_START + (RAMP_END - RAMP_START) * Math.min(1, cp.clock / RAMP_TIME));
+export const arrivalRate = (cp: Checkpoint) => cp.shut ? 0 : cp.flow * (RAMP_START + (RAMP_END - RAMP_START) * Math.min(1, cp.clock / RAMP_TIME));
 /** Typical seconds a migrant waits before their impatience bar is full (each person varies around it). */
 export const IMPATIENCE_TIME: [number, number] = [90, 180];
 
@@ -211,7 +212,8 @@ export function updateCheckpoint(cp: Checkpoint, units: Unit[], dt: number): Che
     if (standing(u, CHECK_SPOT)) {
       tr.stage = 'checking';
       face(u, Math.PI, dt); // faces the booth
-      if (!inspector || standing(inspector, INSPECTOR_SPOT)) tr.checkT += dt; // paused if the inspector got shoved away
+      // the player reads the papers themselves, so they are handed over in one go; the automatic inspector takes his time
+      if (!inspector || standing(inspector, INSPECTOR_SPOT)) tr.checkT += cp.opts.judge === 'player' ? tr.checkTime : dt; // paused if the inspector got shoved away
       tr.seen = Math.max(tr.seen, Math.min(1, tr.checkT / tr.checkTime));
       if (tr.checkT >= tr.checkTime && !tr.awaiting) {
         tr.checkT = tr.checkTime; tr.seen = 1;
@@ -292,6 +294,17 @@ function resolve(cp: Checkpoint, u: Unit, tr: Traveller, admit: boolean, reasons
   else { tr.stage = 'turnedBack'; tr.outcome = 'denied'; cp.denied++; } // back to their own country
   cp.current = null;
   return { id: u.id, admit, reasons, forged: fake.length > 0, legit, wanted };
+}
+
+/**
+ * The right call on these papers (debug aid): admit only when nothing is wrong. `ruled` is true when
+ * today's rule card says to turn them away. `why` lists what is wrong, empty when they should go in.
+ */
+export function rightCall(cp: Checkpoint, id: Identity, ruled = false): { admit: boolean; why: string[] } {
+  const listed = onWatchList(cp.watchList, id.passport);
+  const why = [...inspect(id, cp.opts.today).reasons, ...forgeries(id, cp.opts.today).map(f => `Forged: ${f}`),
+    ...(listed ? [`On the watch list: ${listed.reason.toLowerCase()}`] : []), ...(ruled ? ["Today's rule card"] : [])];
+  return { admit: why.length === 0, why };
 }
 
 /** The traveller at the booth who is waiting for the player's call, if any. */

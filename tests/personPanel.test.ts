@@ -1,3 +1,4 @@
+import { sealSvg } from '../src/ui/seals';
 import { describe, it, expect } from 'vitest';
 import { panelRows, statusText, revealedItems, itemsHtml, personHtml, coverColor, faceLook, photoLook, watchListHtml } from '../src/ui/personPanel';
 import type { Traveller, Checkpoint } from '../src/sim/checkpoint';
@@ -19,20 +20,18 @@ describe('traveller info panel', () => {
     expect(rows.every(r => r.hidden)).toBe(true);
   });
 
-  it('reveals the passport line by line as the check goes on; the items window fills in last', () => {
-    const half = panelRows(traveller(0.5), GAME_DATE);
-    expect(half.filter(r => !r.hidden).map(r => r.label)).toEqual(['Name', 'Sex', 'Height', 'Country']);
-    const almost = panelRows(traveller(0.95), GAME_DATE);
-    expect(almost.every(r => !r.hidden)).toBe(true);
-    expect(revealedItems(traveller(0.95))).toBeNull(); // items are looked at last
+  it('shows the whole passport and the items at once, as soon as the papers are handed over', () => {
+    expect(panelRows(traveller(0.05), GAME_DATE).every(r => !r.hidden)).toBe(true);
+    expect(revealedItems(traveller(0.05))!.map(i => i.name)).toEqual(['Embassy papers']);
     const done = panelRows(traveller(1), GAME_DATE);
     expect(done.every(r => !r.hidden)).toBe(true);
     expect(done.find(r => r.label === 'Country')!.value).toBe('Korvan Union');
-    // photo and dates are the player's to judge: no flags until those checks are automated; the seal is the inspector's
+    // photo and dates are the player's to judge: no flags until those checks are automated; the seal is never flagged
     expect(done.find(r => r.label === 'Expires')).toEqual({ label: 'Expires', value: '2 Nov 1987', hidden: false });
     expect(done.find(r => r.label === 'Photo')!.flag).toBeUndefined();
     expect(done.find(r => r.label === 'Issued')!.flag).toBeUndefined();
-    expect(done.find(r => r.label === 'Seal')).toMatchObject({ flag: 'bad' });
+    expect(done.find(r => r.label === 'Seal')!.flag).toBeUndefined();
+    expect(done.find(r => r.label === 'Seal')!.value).toMatch(/registry/);
     const auto = panelRows(traveller(1), GAME_DATE, new Set(['photo', 'dates']));
     expect(auto.find(r => r.label === 'Expires')).toMatchObject({ value: '2 Nov 1987 (expired)', flag: 'bad' });
     expect(auto.find(r => r.label === 'Photo')).toMatchObject({ flag: 'bad' });
@@ -54,11 +53,19 @@ describe('traveller info panel', () => {
 
 describe('graphical passport', () => {
   const cp = { opts: { today: GAME_DATE }, line: [], travellers: new Map(), closed: false } as unknown as Checkpoint;
-  it('draws a portrait and seal once read, and flags a wrong seal', () => {
+  it('draws a portrait and the stamped seal once read, without saying whether the seal is right', () => {
     const html = personHtml(cp, traveller(1));
     expect(html).toContain('<svg');
     expect(html).toContain(coverColor('korvan'));
-    expect(html).toContain('wrong one');
+    expect(html).toContain(sealSvg('tarsia')); // the forged seal, drawn as stamped
+    expect(html).not.toMatch(/wrong|forged/i);
+  });
+  it('shows the debug answer badge only when asked', () => {
+    expect(personHtml(cp, traveller(1))).not.toContain('dbg-answer');
+    const deny = personHtml(cp, traveller(1), undefined, 'traveller', false, { admit: false, why: ['Forged: seal'] });
+    expect(deny).toContain('Debug: DENY');
+    expect(deny).toContain('Forged: seal');
+    expect(personHtml(cp, traveller(1), undefined, 'traveller', false, { admit: true, why: [] })).toContain('Debug: ALLOW');
   });
   it('shows no portrait before the check', () => {
     expect(personHtml(cp, traveller(0))).not.toContain('<svg');

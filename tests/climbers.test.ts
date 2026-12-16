@@ -9,7 +9,7 @@ import { createClimbers, startClimb, updateClimbers, climbPose, pickColumn, CLIM
 import { CLIMB_EVENTS } from '../src/sim/climbEvents';
 import { createEconomy } from '../src/economy/economy';
 import { createTraffic } from '../src/sim/traffic';
-import { DEBUG_ACTIONS } from '../src/debug/actions';
+import { DEBUG_ACTIONS, newDebugFlags } from '../src/debug/actions';
 import { factionOf, unitFaction } from '../src/combat/factions';
 import { GATE_X0, GATE_X1, FOOT_X, STAFF_X, BOOTH_X } from '../src/config';
 
@@ -82,7 +82,7 @@ describe('rope event', () => {
   });
   it('the debug menu starts both events', () => {
     const { units, cp, cl } = setup();
-    const ctx = { economy: createEconomy(), checkpoint: cp, traffic: createTraffic(units), units, climbers: cl };
+    const ctx = { economy: createEconomy(), checkpoint: cp, traffic: createTraffic(units), units, climbers: cl, flags: newDebugFlags() };
     DEBUG_ACTIONS.find(a => a.id === 'climb:ladder')!.run(ctx);
     expect(cl.groups).toHaveLength(1);
     run(units, cp, cl, 3);

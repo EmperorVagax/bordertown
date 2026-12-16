@@ -6,7 +6,7 @@ import { createTraffic, updateTraffic, spawnCar, carSlot, windowSpot, searchSpot
 import { createBarrier, updateBarrier, removeBarrier, type Barrier } from '../src/sim/barrier';
 import { createRoadGate, updateRoadGate, toggleRoadGate, removeRoadGate, type RoadGate } from '../src/sim/roadGate';
 import { DEFAULT_PAPERS, GAME_DATE } from '../src/sim/papers';
-import { DEBUG_ACTIONS } from '../src/debug/actions';
+import { DEBUG_ACTIONS, newDebugFlags } from '../src/debug/actions';
 import { createEconomy } from '../src/economy/economy';
 import { carAdmitted, contrabandSeized, smugglerThrough, PRICES } from '../src/economy/income';
 import { createCheckpoint, DEFAULT_OPTIONS } from '../src/sim/checkpoint';
@@ -346,7 +346,7 @@ describe('cars at the checkpoint', () => {
     const { units, t } = setup();
     const act = DEBUG_ACTIONS.find(a => a.id === 'spawn:car')!;
     expect(act.group).toBe('Spawn');
-    act.run({ economy: createEconomy(), checkpoint: createCheckpoint(units), traffic: t, units, climbers: createClimbers() });
+    act.run({ economy: createEconomy(), checkpoint: createCheckpoint(units), traffic: t, units, climbers: createClimbers(), flags: newDebugFlags() });
     expect(t.cars).toHaveLength(1);
     expect(t.cars[0].phase).toBe('approach');
   });

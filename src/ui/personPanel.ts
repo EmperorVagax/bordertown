@@ -6,14 +6,15 @@ import { placeInLine, type Checkpoint, type Traveller } from '../sim/checkpoint'
 import { countryById, formatDate, ITEM_KINDS, type Identity } from '../sim/papers';
 import type { GameDate } from '../sim/papers';
 import { itemIcon } from './itemIcons';
+import { sealSvg } from './seals';
 import { CHECKS, flagged, onWatchList, type Automation, type WatchEntry } from '../sim/manualChecks';
 
 export interface Row { label: string; value: string; hidden: boolean; flag?: 'bad' | 'good' }
 
-/** Passport lines in the order the inspector reads them; each is revealed as the check gets to it. */
 /**
+ * Passport lines, all shown at once as soon as the papers are handed over.
  * Photo and dates are the player's to judge (see manualChecks.ts): their rows carry a flag only once
- * that check is automated. The seal is the inspector's own reading and is always flagged.
+ * that check is automated. The seal is never flagged: the player compares it with the terminal's registry.
  */
 const FIELDS: { label: string; value: (id: Identity, today: GameDate, auto: Automation) => { value: string; flag?: 'bad' | 'good' } }[] = [
   { label: 'Name', value: id => ({ value: id.passport.name }) },
@@ -22,9 +23,7 @@ const FIELDS: { label: string; value: (id: Identity, today: GameDate, auto: Auto
   { label: 'Country', value: id => ({ value: countryById(id.passport.country)?.name ?? id.passport.country }) },
   { label: 'Photo', value: (id, _t, auto) => (!auto.has('photo') ? { value: 'Compare it with the face' }
     : id.passport.photoMatches ? { value: 'Light box: matches the holder', flag: 'good' } : { value: 'Light box: does not match', flag: 'bad' }) },
-  { label: 'Seal', value: id => (id.passport.seal === id.passport.country
-    ? { value: `${countryById(id.passport.seal)?.adjective ?? id.passport.seal} seal`, flag: 'good' }
-    : { value: `${countryById(id.passport.seal)?.adjective ?? id.passport.seal} seal: wrong one`, flag: 'bad' }) },
+  { label: 'Seal', value: () => ({ value: 'Check it against the seal registry (Terminal)' }) },
   { label: 'Issued', value: (id, today, auto) => (auto.has('dates') && id.passport.issued > today
     ? { value: `${formatDate(id.passport.issued)} (not yet)`, flag: 'bad' } : { value: formatDate(id.passport.issued) }) },
   { label: 'Expires', value: (id, today, auto) => (auto.has('dates') && id.passport.expires < today
@@ -32,9 +31,9 @@ const FIELDS: { label: string; value: (id: Identity, today: GameDate, auto: Auto
 ];
 
 const STEPS = FIELDS.length + 1; // the passport lines, then the items last
-const shownSteps = (tr: Traveller) => (tr.seen >= 1 ? STEPS : Math.floor(tr.seen * STEPS));
+const shownSteps = (tr: Traveller) => (tr.seen > 0 ? STEPS : 0); // no slow reveal: everything at once
 
-/** Passport rows, with everything past what the inspector has read hidden. */
+/** Passport rows: all hidden until the papers are handed over, then all shown. */
 export function panelRows(tr: Traveller, today: GameDate, auto: Automation = new Set()): Row[] {
   const shown = shownSteps(tr);
   return FIELDS.map((f, i) => ({ label: f.label, ...f.value(tr.identity, today, auto), hidden: i >= shown }));
@@ -82,7 +81,7 @@ export function itemsHtml(tr: Traveller): string {
   return `<div class="sec">Carrying</div>${body}`;
 }
 
-/** Cover colour of a country's passport (stable per country, so a wrong seal stands out). */
+/** Cover colour of a country's passport (stable per country). */
 export const COVER_COLORS: Record<string, string> = { korvan: '#1f4d8f', aldmere: '#7a1f2b', velmark: '#1f6b4a', tarsia: '#6b4a1f' };
 export const coverColor = (country: string) => COVER_COLORS[country] ?? '#3a3f4a';
 
@@ -115,14 +114,14 @@ export function watchListHtml(list: WatchEntry[], auto: Automation, holder?: str
   return `<div class="wl"><div class="wl-h">Ministry watch list</div>${rows || '<div class="wl-row">No names today</div>'}</div>`;
 }
 
-/** The round seal stamped on the page (the country's cover colour; a forged one carries another country's). */
-const sealSvg = (country: string, bad: boolean) => `<svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true">
-  <circle cx="20" cy="20" r="17" fill="none" stroke="${coverColor(country)}" stroke-width="2" ${bad ? 'stroke-dasharray="4 2"' : ''}/>
-  <circle cx="20" cy="20" r="11" fill="none" stroke="${coverColor(country)}" stroke-width="1"/>
-  <path d="M20 11l2.6 6.2 6.4.5-4.9 4.2 1.6 6.3-5.7-3.5-5.7 3.5 1.6-6.3-4.9-4.2 6.4-.5z" fill="${coverColor(country)}"/></svg>`;
-
 /** `status` replaces the foot-crossing line (drivers at the road checkpoint have their own). */
-export function personHtml(cp: Checkpoint, tr: Traveller, status?: { text: string; tone: '' | 'good' | 'bad' }, who = 'traveller', watchOpen = false): string {
+/** The debug answer badge: the right call on these papers (see rightCall in checkpoint.ts). */
+export const answerHtml = (a: { admit: boolean; why: string[] }) =>
+  `<div class="dbg-answer ${a.admit ? 'good' : 'bad'}">Debug: ${a.admit ? 'ALLOW' : 'DENY'}${a.why.length ? ` · ${a.why.map(esc).join('; ')}` : ''}</div>`;
+
+/** `answer`, when given (debug toggle), shows the right call at the top of the page. */
+export function personHtml(cp: Checkpoint, tr: Traveller, status?: { text: string; tone: '' | 'good' | 'bad' }, who = 'traveller', watchOpen = false,
+  answer?: { admit: boolean; why: string[] }): string {
   const today = cp.opts.today, auto: Automation = cp.automated ?? new Set(), list = cp.watchList ?? [];
   const checked = tr.seen >= 1;
   const known = tr.seen > 0;
@@ -145,7 +144,7 @@ export function personHtml(cp: Checkpoint, tr: Traveller, status?: { text: strin
   const verdict = tr.reasons.length ? `<div class="verdict bad">${tr.reasons.map(esc).join('<br>')}</div>` : '';
   return `<div class="pp" style="--cover:${coverColor(pp.country)}">
     <div class="cover"><span class="crest">★</span><span class="cn">${known ? esc(countryName) : 'Passport'}</span><span class="pt">PASSPORT</span></div>
-    <div class="page">
+    <div class="page">${answer && known ? answerHtml(answer) : ''}
       <div class="top">
         <div class="photo${photo.hidden ? ' hid' : ''}">${photo.hidden ? '' : portrait(photoLook(tr.identity), pp.sex)}</div>${photo.hidden ? '' : face}
         <div class="id"><div class="ttl">${title}</div><div class="st ${st.tone}">${st.text}</div>
@@ -153,7 +152,7 @@ export function personHtml(cp: Checkpoint, tr: Traveller, status?: { text: strin
       </div>
       <div class="chk ${photo.hidden ? '' : photo.flag ?? ''}">${photo.hidden ? '&nbsp;' : esc('Photo: ' + photo.value)}</div>
       <div class="dates">${dateCheck}${[byLabel('Issued'), byLabel('Expires')].map(rowHtml).join('')}</div>
-      <div class="sealrow"><div class="stamp${seal.hidden ? ' hid' : ''}">${seal.hidden ? '' : sealSvg(pp.seal, seal.flag === 'bad')}</div>
+      <div class="sealrow"><div class="stamp${seal.hidden ? ' hid' : ''}">${seal.hidden ? '' : sealSvg(pp.seal)}</div>
         <div class="v ${seal.hidden ? '' : seal.flag ?? ''}">${seal.hidden ? (checked ? '' : known ? 'being read…' : 'not checked yet') : esc(seal.value)}</div></div>
       ${wl}${machines}${hint}${verdict}
     </div></div>`;

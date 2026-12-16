@@ -27,54 +27,63 @@
   #bar button.active{background:#7dff6a;color:#10200a;border-color:#fff}
   #bar button.busy{background:rgba(40,42,48,.92);border-color:rgba(200,200,210,.45);color:rgba(232,239,224,.75)}
   @media (max-width:400px){ #bar{gap:5px;padding:6px} #bar button{min-width:46px;padding:4px 6px;font-size:12px} }
-  #mini{right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));width:192px;height:120px;touch-action:none;cursor:pointer;background:#000;padding:0}
   /* top-right cluster: the Orders button sits beside the funds counter */
   #corner{position:fixed;right:calc(10px + var(--sar));top:calc(10px + var(--sat));z-index:4}
   #corner-row{display:flex;align-items:stretch;gap:8px}
-  #orders-btn{border-radius:8px;border:1px solid rgba(180,210,150,.45);background:rgba(40,60,30,.9);color:#e8efe0;
+  #orders-btn,#terminal-btn{border-radius:8px;border:1px solid rgba(180,210,150,.45);background:rgba(40,60,30,.9);color:#e8efe0;
     font:700 13px system-ui,sans-serif;padding:0 12px;touch-action:manipulation}
-  #orders-btn.active{background:#7dff6a;color:#10200a;border-color:#fff}
+  #orders-btn.active,#terminal-btn.active{background:#7dff6a;color:#10200a;border-color:#fff}
   /* full-screen phosphor terminal: a 1988 checkpoint computer, green on black */
-  #orders{position:fixed;inset:0;z-index:30;margin:0;box-sizing:border-box;display:flex;flex-direction:column;
+  .crt-term{position:fixed;inset:0;z-index:30;margin:0;box-sizing:border-box;display:flex;flex-direction:column;
     padding:calc(16px + var(--sat)) calc(22px + var(--sar)) calc(14px + var(--sab)) calc(22px + var(--sal));
     background:#06210e;color:#8dff6a;border:0;border-radius:0;
     font:16px/1.45 ui-monospace,"Cascadia Mono","Courier New",monospace;letter-spacing:.03em;
     text-shadow:0 0 6px rgba(110,255,80,.4);touch-action:manipulation;
     box-shadow:inset 0 0 0 2px #0c3a16, inset 0 0 120px rgba(0,0,0,.72)}
-  #orders[hidden]{display:none}
-  #orders::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;
+  .crt-term[hidden]{display:none}
+  .crt-term::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;
     background:repeating-linear-gradient(to bottom, rgba(0,0,0,.45) 0 1px, transparent 1px 3px)}
-  #orders > *{position:relative;z-index:1}
-  #orders .crt-head .top{display:flex;justify-content:space-between;gap:16px;text-transform:uppercase}
-  #orders .crt-head .sub{margin-top:2px;color:#3f9a4a;text-transform:uppercase}
-  #orders .rule{height:1px;margin:10px 0;background:#1c6b32;box-shadow:0 0 6px rgba(110,255,80,.35)}
-  #orders .tabs{display:flex;gap:10px}
-  #orders .tabs button{flex:1;min-height:48px;padding:8px 10px;border:1px solid #1c6b32;border-radius:0;background:transparent;
+  .crt-term > *{position:relative;z-index:1}
+  .crt-term .crt-head .top{display:flex;justify-content:space-between;gap:16px;text-transform:uppercase}
+  .crt-term .crt-head .sub{margin-top:2px;color:#3f9a4a;text-transform:uppercase}
+  .crt-term .rule{height:1px;margin:10px 0;background:#1c6b32;box-shadow:0 0 6px rgba(110,255,80,.35)}
+  .crt-term .tabs{display:flex;gap:10px}
+  .crt-term .tabs button{flex:1;min-height:48px;padding:8px 10px;border:1px solid #1c6b32;border-radius:0;background:transparent;
     color:#8dff6a;font:inherit;letter-spacing:.08em;text-transform:uppercase;text-shadow:inherit;touch-action:manipulation}
-  #orders .tabs button[aria-selected="true"]{background:#8dff6a;color:#031207;text-shadow:none;border-color:#8dff6a}
-  #orders .pane{flex:1;overflow:auto;margin-top:16px;touch-action:pan-y}
-  #orders .pane[hidden]{display:none}
-  #orders .lead{margin:0 0 12px;color:#3f9a4a;text-transform:uppercase}
-  #orders ul{margin:0;padding:0;list-style:none}
-  #orders li{display:grid;grid-template-columns:2.6em 1fr auto;gap:12px;align-items:baseline;
+  .crt-term .tabs button[aria-selected="true"]{background:#8dff6a;color:#031207;text-shadow:none;border-color:#8dff6a}
+  .crt-term .pane{flex:1;overflow:auto;margin-top:16px;touch-action:pan-y}
+  .crt-term .pane[hidden]{display:none}
+  .crt-term .lead{margin:0 0 12px;color:#3f9a4a;text-transform:uppercase}
+  .crt-term ul{margin:0;padding:0;list-style:none}
+  .crt-term li{display:grid;grid-template-columns:2.6em 1fr auto;gap:12px;align-items:baseline;
     padding:12px 0;border-top:1px solid rgba(28,107,50,.85);text-transform:uppercase}
-  #orders li .num{color:#3f9a4a}
-  #orders li .st{color:#031207;background:#8dff6a;text-shadow:none;padding:1px 6px;font-size:.8em}
-  #orders .prompt{margin-top:14px;color:#3f9a4a}
-  #orders .prompt i{display:inline-block;width:.6em;height:1em;margin-left:4px;background:#8dff6a;vertical-align:-2px;
+  .crt-term li .num{color:#3f9a4a}
+  .crt-term li .st{color:#031207;background:#8dff6a;text-shadow:none;padding:1px 6px;font-size:.8em}
+  .crt-term .prompt{margin-top:14px;color:#3f9a4a}
+  .crt-term .prompt i{display:inline-block;width:.6em;height:1em;margin-left:4px;background:#8dff6a;vertical-align:-2px;
     box-shadow:0 0 6px rgba(110,255,80,.8);animation:crt-blink 1.15s steps(1) infinite}
+  .crt-term li.seal{grid-template-columns:64px 1fr}
+  .crt-term .seal-img{width:64px;height:64px;background:#e9e2c8;border-radius:50%;box-shadow:0 0 8px rgba(110,255,80,.35)}
+  .crt-term li.seal .ttl{display:flex;flex-direction:column;gap:2px}
+  .crt-term li.seal .ds{color:#3f9a4a;text-transform:none}
+  .crt-term .note{margin-top:12px}
+  .crt-term li.file{display:block;padding:0}
+  .crt-term li.file summary{display:grid;grid-template-columns:2.6em 1fr;gap:12px;padding:12px 0;cursor:pointer;list-style:none;min-height:24px}
+  .crt-term li.file summary::-webkit-details-marker{display:none}
+  .crt-term li.file details[open] summary .ttl{background:#8dff6a;color:#031207;text-shadow:none;padding:0 6px}
+  .crt-term li.file .body{margin:0 0 12px calc(2.6em + 12px);text-transform:none}
   @keyframes crt-blink{50%{opacity:0}}
-  #orders .foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
-  #orders .hint{color:#3f9a4a;text-transform:uppercase;font-size:.85em}
-  #orders .close{min-height:48px;padding:8px 16px;border:1px solid #8dff6a;border-radius:0;background:transparent;
+  .crt-term .foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+  .crt-term .hint{color:#3f9a4a;text-transform:uppercase;font-size:.85em}
+  .crt-term .close{min-height:48px;padding:8px 16px;border:1px solid #8dff6a;border-radius:0;background:transparent;
     color:#8dff6a;font:inherit;letter-spacing:.08em;text-transform:uppercase;text-shadow:inherit;touch-action:manipulation}
-  #orders .close:active{background:#8dff6a;color:#031207;text-shadow:none}
+  .crt-term .close:active{background:#8dff6a;color:#031207;text-shadow:none}
   @media (max-width:480px){
-    #orders{font-size:14px;padding:calc(12px + var(--sat)) calc(12px + var(--sar)) calc(10px + var(--sab)) calc(12px + var(--sal))}
-    #orders .foot{flex-direction:column;align-items:stretch}
-    #orders .close{width:100%}
+    .crt-term{font-size:14px;padding:calc(12px + var(--sat)) calc(12px + var(--sar)) calc(10px + var(--sab)) calc(12px + var(--sal))}
+    .crt-term .foot{flex-direction:column;align-items:stretch}
+    .crt-term .close{width:100%}
   }
-  @media (pointer:coarse){ #orders .hint{display:none} }
+  @media (pointer:coarse){ .crt-term .hint{display:none} }
   /* CRT message popup: centred phosphor screen with scanlines, glow and a slight flicker */
   #crt-popup{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;
     padding:calc(12px + var(--sat)) calc(12px + var(--sar)) calc(12px + var(--sab)) calc(12px + var(--sal));
@@ -94,7 +103,7 @@
   @keyframes crt-flick{0%{opacity:1}50%{opacity:.965}100%{opacity:1}}
   @keyframes crt-blink{50%{opacity:.2}}
   /* current mission objectives, under the funds / pause row */
-  #mission{margin-top:6px;padding:5px 10px;font:600 12px system-ui,sans-serif;color:#e8efe0;text-align:right;max-width:230px;margin-left:auto}
+  #mission{position:static;margin-top:6px;padding:5px 10px;font:600 12px system-ui,sans-serif;color:#e8efe0;text-align:right;max-width:230px;margin-left:auto}
   #mission[hidden]{display:none}
   #mission .lbl{display:block;font:600 10px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.65)}
   #mission .done{color:#7dff6a}
@@ -126,7 +135,7 @@
   #soldier-tools button{white-space:nowrap}
   @media (max-width:480px){ #soldier-tools{gap:6px} #soldier-tools .col.sep{padding-left:6px} #soldier-tools button{padding:4px 7px;font-size:12px;min-width:48px} }
   #btn-force.nonlethal{background:#4aa3ff;color:#06203a;border-color:#fff}
-  /* traveller info panel: right side, under the funds counter, clear of the minimap */
+  /* traveller info panel: right side, under the funds counter */
   #person-col{position:fixed;right:calc(10px + var(--sar));top:calc(58px + var(--sat));width:min(270px,62vw);
     max-height:calc(100% - 208px - var(--sat) - var(--sab));display:flex;flex-direction:column;gap:8px;overflow:auto}
   #person-col[hidden]{display:none}
@@ -148,6 +157,11 @@
   #person-col{right:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,92vw);max-height:calc(100% - 24px - var(--sat) - var(--sab));z-index:15}
   #person.panel{padding:0;background:none;border:0;box-shadow:0 8px 24px rgba(0,0,0,.55);border-radius:8px;overflow:hidden}
   #person-close{z-index:2;color:#fff}
+  /* darkens the world behind an open passport (taps still go through to the map) */
+  #person-dim{position:fixed;inset:0;z-index:14;background:rgba(4,6,3,.62);pointer-events:none}
+  #person-dim[hidden]{display:none}
+  #person .dbg-answer{margin:-2px 0 8px;padding:4px 8px;border-radius:4px;font:700 12px system-ui,sans-serif;color:#fff;border:2px dashed rgba(255,140,200,.9)}
+  #person .dbg-answer.good{background:#2f7d32} #person .dbg-answer.bad{background:#a62a22}
   #person .pp{font-size:13px;line-height:1.3;color:#2a2418}
   #person .cover{display:flex;align-items:center;gap:8px;padding:10px 40px 10px 12px;background:var(--cover);color:#f1e3b0;font-weight:700;letter-spacing:.04em}
   #person .cover .crest{font-size:20px;color:#e8c860} #person .cover .cn{flex:1;font-size:13px} #person .cover .pt{font-size:10px;opacity:.85}
@@ -199,10 +213,8 @@
     #person-col{display:grid;grid-template-columns:min(340px,46vw) min(300px,40vw);width:auto;align-items:start;align-content:start;gap:8px 12px}
     #person{grid-column:1} #person-items{grid-column:1} #person-talk{grid-column:2;grid-row:1 / span 2}
   }
-  @media (max-height:480px){ #mini{width:150px;height:94px} }
-  @media (max-width:560px){ #mini{width:140px;height:88px} #bar button, #ctxbar button{min-width:52px;min-height:52px;padding:4px 8px} #ctxbar{bottom:calc(88px + var(--sab))} }
-  /* portrait phones: the button bar needs the full width, so the minimap sits above it on the right */
-  @media (max-width:480px){ #mini{bottom:calc(88px + var(--sab))} #ctxbar{bottom:calc(186px + var(--sab))} #toast{top:calc(78px + var(--sat));max-width:calc(100vw - 20px)} }
+  @media (max-width:560px){ #bar button, #ctxbar button{min-width:52px;min-height:52px;padding:4px 8px} #ctxbar{bottom:calc(88px + var(--sab))} }
+  @media (max-width:480px){ #toast{top:calc(78px + var(--sat));max-width:calc(100vw - 20px)} }
   /* debug menu: a small tab on the left edge, kept apart from the game HUD */
   #debug-tab{position:fixed;left:var(--sal);top:50%;transform:translateY(-50%);width:26px;height:56px;padding:0;border:1px solid rgba(255,140,200,.45);border-left:0;
     border-radius:0 8px 8px 0;background:rgba(40,14,32,.55);color:rgba(255,190,230,.8);font:700 9px system-ui,sans-serif;writing-mode:vertical-rl;letter-spacing:.1em;touch-action:manipulation;z-index:6}
@@ -217,6 +229,7 @@
   #debug-menu .slider{display:flex;flex-direction:column;gap:2px;width:100%;font:600 12px system-ui,sans-serif;color:#fde8f5}
   #debug-menu .slider input{width:100%;min-height:36px;accent-color:#e060b0}
   #debug-menu button:active{background:rgba(160,40,120,.95)}
+  #debug-menu button.on{background:rgba(200,60,150,.95);border-color:#fff}
   /* radial menu: a ring of options around what was tapped */
   #pause-btn{position:relative;width:40px;min-height:40px;flex:none;border:1px solid rgba(180,210,150,.45);border-radius:8px;background:rgba(28,40,22,.88);color:#e8efe0;font:700 13px system-ui,sans-serif;letter-spacing:-.15em;touch-action:manipulation}
   #pause-btn[hidden],#pause-overlay[hidden]{display:none}
@@ -288,7 +301,7 @@
   #shift-overlay button{min-height:48px;border-radius:8px;border:1px solid rgba(180,210,150,.55);background:rgba(60,90,40,.95);color:#e8efe0;font:700 16px system-ui,sans-serif;touch-action:manipulation}
   #shift-overlay button.danger{background:rgba(120,30,25,.92);border-color:#ff8a7a}
   /* Security / Trade / Trust: three thin bars under the funds row */
-  #meters{display:flex;gap:8px;margin-top:6px;padding:4px 8px;margin-left:auto;width:max-content;pointer-events:none}
+  #meters{position:static;display:flex;gap:8px;margin-top:6px;padding:4px 8px;margin-left:auto;width:max-content;pointer-events:none}
   #meters[hidden]{display:none}
   #meters .m{display:flex;flex-direction:column;gap:2px;width:52px}
   #meters .lbl{font:600 9px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.7)}
@@ -307,11 +320,13 @@
 <div class="panel" id="toast"></div>
 <div id="corner">
   <div id="corner-row">
+    <button type="button" id="terminal-btn" aria-expanded="false" aria-controls="terminal">Terminal</button>
     <button type="button" id="orders-btn" aria-expanded="false" aria-controls="orders">Orders</button>
     <div class="panel" id="funds" aria-live="polite"><span class="lbl">Funds</span><span id="funds-val">$0</span></div>
   </div>
   <div class="panel" id="mission" hidden aria-live="polite"><span class="lbl">Mission</span><span id="mission-lines"></span></div>
   <div id="orders" hidden role="dialog" aria-modal="true" aria-labelledby="orders-btn"></div>
+  <div id="terminal" hidden role="dialog" aria-modal="true" aria-labelledby="terminal-btn"></div>
 </div>
 <div class="panel" id="bar">
   <button id="btn-mode" aria-pressed="false" title="Select mode: taps and drags add units"><span class="ic">▢</span>Select</button>
@@ -334,12 +349,12 @@
   <button id="btn-exit" hidden title="Crew gets out (E)"><span class="ic">⇩</span>Get out</button>
 </div>
 <div class="panel" id="decision" hidden><button id="btn-approve">✓ Approve</button><button id="btn-deny">✕ Deny</button></div>
+<div id="person-dim" hidden></div>
 <div id="person-col" hidden>
   <div class="panel" id="person"><button id="person-close" aria-label="Close">✕</button><div id="person-body"></div></div>
   <div class="panel" id="person-items"></div>
   <div class="panel" id="person-talk" hidden></div>
 </div>
-<canvas class="panel" id="mini" width="192" height="120"></canvas>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

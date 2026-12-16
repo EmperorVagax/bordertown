@@ -1,11 +1,10 @@
-import { WORLD_W, WORLD_H } from '../config';
 import type { Unit } from '../sim/units';
-import { TYPES, isVehicle, isControllable, onMap } from '../sim/units';
-import type { View } from '../input/view';
+import { TYPES, isVehicle } from '../sim/units';
 import { STANCES, STANCE_IDS, type StanceId } from '../combat/stances';
 import type { ForceMode } from '../combat/weapons';
 import { formatMoney } from '../economy/economy';
 import { OrdersMenu } from './ordersMenu';
+import { TerminalMenu } from './terminalMenu';
 import { CrtPopup } from './crtPopup';
 
 /** What the soldier toolbar shows for the current selection; null when no armed unit on foot is selected. */
@@ -13,14 +12,13 @@ export interface SoldierState { ready: boolean; stance: StanceId | 'mixed'; forc
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** DOM overlay: action buttons, selection readout, minimap, hints. */
+/** DOM overlay: action buttons, selection readout, hints. */
 export class Hud {
   selectMode = false;
   onAll = () => {}; onClear = () => {}; onStop = () => {}; onExit = () => {}; onGate = () => {}; onReady = () => {};
   onCleanup = () => {};
   onStance = (_s: StanceId) => {};
   onForce = () => {};
-  onMinimap = (_wx: number, _wy: number) => {};
   onPersonClose = () => {};
   onWatchList = () => {}; // the Watch list button in the passport window
   onApprove = () => {}; onDeny = () => {};
@@ -30,14 +28,13 @@ export class Hud {
   private carSearch = $('carsearch');
   private lastSearch = '';
   private person = $('person-col');
+  private personDim = $('person-dim');
   private personItems = $('person-items');
   private lastItems = '';
   private personTalk = $('person-talk');
   private lastTalk = '';
   private personBody = $('person-body');
   private lastPerson = '';
-  private mini = $<HTMLCanvasElement>('mini');
-  private mctx = this.mini.getContext('2d')!;
   private info = $('selinfo');
   private modeBtn = $<HTMLButtonElement>('btn-mode');
   private exitBtn = $<HTMLButtonElement>('btn-exit');
@@ -58,8 +55,9 @@ export class Hud {
   /** Created before the pause menu so its Esc handling runs first while a message is open. */
   popup = new CrtPopup();
   orders!: OrdersMenu;
+  terminal!: TerminalMenu;
 
-  constructor(private terrain: HTMLCanvasElement) {
+  constructor() {
     this.modeBtn.addEventListener('click', () => this.setSelectMode(!this.selectMode));
     $('btn-all').addEventListener('click', () => this.onAll());
     $('btn-clear').addEventListener('click', () => this.onClear());
@@ -83,17 +81,8 @@ export class Hud {
     }
     this.gateBtn.addEventListener('click', () => this.onGate());
     this.cleanupBtn.addEventListener('click', () => this.onCleanup());
-    let dragging = false;
-    const move = (e: PointerEvent) => {
-      const r = this.mini.getBoundingClientRect();
-      this.onMinimap(((e.clientX - r.left) / r.width) * WORLD_W, ((e.clientY - r.top) / r.height) * WORLD_H);
-    };
-    this.mini.addEventListener('pointerdown', e => { dragging = true; this.mini.setPointerCapture(e.pointerId); move(e); });
-    this.mini.addEventListener('pointermove', e => { if (dragging) move(e); });
-    const end = () => { dragging = false; };
-    this.mini.addEventListener('pointerup', end);
-    this.mini.addEventListener('pointercancel', end);
     this.orders = new OrdersMenu();
+    this.terminal = new TerminalMenu();
   }
 
   setSelectMode(on: boolean) {
@@ -156,7 +145,7 @@ export class Hud {
 
   /** The traveller info panel on the right (passport, then an items window under it); null hides it. */
   showPerson(html: string | null, items = '', talk = '') {
-    if (this.person.hidden !== (html === null)) this.person.hidden = html === null;
+    if (this.person.hidden !== (html === null)) this.person.hidden = this.personDim.hidden = html === null; // the world darkens behind an open passport
     if (html !== null && html !== this.lastPerson) { this.personBody.innerHTML = html; this.lastPerson = html; }
     if (html !== null && items !== this.lastItems) { this.personItems.innerHTML = items; this.lastItems = items; }
     if (html !== null && talk !== this.lastTalk) { this.personTalk.innerHTML = talk; this.personTalk.hidden = !talk; this.lastTalk = talk; }
@@ -191,7 +180,7 @@ export class Hud {
   }
 
   /** `soldier`: weapon and stance of the selected armed units (null hides the soldier tools). */
-  render(units: Unit[], view: View, soldier: SoldierState | null = null) {
+  render(units: Unit[], soldier: SoldierState | null = null) {
     const sel = units.filter(u => u.selected);
     let html: string;
     if (!sel.length) html = 'No units selected';
@@ -236,15 +225,5 @@ export class Hud {
       }
     }
     if (html !== this.lastInfo) { this.info.innerHTML = html; this.lastInfo = html; }
-
-    const m = this.mctx, w = this.mini.width, h = this.mini.height, sx = w / WORLD_W, sy = h / WORLD_H;
-    m.drawImage(this.terrain, 0, 0, w, h);
-    for (const u of units) {
-      if (!onMap(u)) continue;
-      m.fillStyle = u.selected ? '#7dff6a' : isControllable(u) ? '#e8e8a0' : u.role === 'citizen' ? 'rgba(200,180,150,.7)' : u.role === 'enemy' ? '#ff5a4a' : '#9fc4ff';
-      m.fillRect(u.x * sx - 1.5, u.y * sy - 1.5, 3, 3);
-    }
-    m.strokeStyle = '#fff'; m.lineWidth = 1;
-    m.strokeRect(view.x * sx + .5, view.y * sy + .5, (view.vw / view.zoom) * sx, (view.vh / view.zoom) * sy);
   }
 }

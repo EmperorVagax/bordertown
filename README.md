@@ -151,8 +151,8 @@ fictional: mostly Korvan Union citizens, some Aldmeri coming home, a few from Ve
 
 **Tap a traveller** to open their info panel on the right: the passport, and under it a separate
 **Carrying** window with a drawing of each item (embassy papers are green). Until the inspector has
-looked at their papers you only see where they are in the crossing; during the check the passport is
-read out line by line, the items last. The inspector applies the rules in `src/sim/inspection.ts`: for now the
+looked at their papers you only see where they are in the crossing; once they reach the booth the whole
+passport and the items show at once, over a darkened map. The debug menu's **Show right call** switch puts the correct Allow or Deny on the page. The inspector applies the rules in `src/sim/inspection.ts`: for now the
 only reason to refuse someone is an **expired passport**. A refused traveller gets a red cross over
 their head and walks back north to their own country. A mismatched photo is shown in red but doesn't decide
 anything yet. Passport fields live in `src/sim/papers.ts`, item kinds in `ITEM_KINDS`, rules in `RULES`.

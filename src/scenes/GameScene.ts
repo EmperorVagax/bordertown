@@ -5,7 +5,7 @@ import { createUnits, orderMove, orderMoveFacing, formationSpots, orderBoard, or
 import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, renderVanSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { forgeries } from '../sim/papers';
-import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, newWatchList, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, newWatchList, rightCall, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { onWatchList } from '../sim/manualChecks';
 import { personHtml, itemsHtml } from '../ui/personPanel';
 import { talkHtml } from '../ui/conversation';
@@ -30,6 +30,7 @@ import { PaperChecks, PAPER } from '../audio/paperSound';
 import { createClimbers, updateClimbers, type Climbers } from '../sim/climbers';
 import { ClimbLayer } from '../climb/ClimbLayer';
 import { DebugMenu } from '../debug/debugMenu';
+import { newDebugFlags } from '../debug/actions';
 import { createPrison, cellDoorLine, cellAt, cellOf, cellRect, inPrison } from '../prison/prison';
 import { buildCell, buildBlocked, CELL_COST } from '../prison/build';
 import { createLife, updateLife } from '../prison/life';
@@ -45,7 +46,8 @@ import { Campaign } from '../campaign/campaign';
 import { ruleRefuses } from '../campaign/ruleCards';
 import { newTrafficOn, vehiclesForDay, TRAFFIC_UNLOCKS, UPGRADES } from '../content';
 import { MetersUi } from '../ui/metersUi';
-import { earlyCloseFine, inOvertime, shiftOvertime, shiftRemaining } from '../campaign/shift';
+import { earlyCloseFine, shiftOvertime, shiftRemaining } from '../campaign/shift';
+import { closeBorder, resetDay, recordHomes, visitorsAbout, DAY_CYCLE, type Home } from '../sim/dayCycle';
 import { createMissionLog, startNextMission, recordMissionEvent, missionLines, type MissionDef } from '../sim/missions';
 import { createTown, lotAt, buildGarage, buyJeep, garageBlocked, jeepBlocked, PRICES_TOWN, type Lot } from '../town/lots';
 import { renderGarage } from '../town/art';
@@ -75,6 +77,7 @@ export class GameScene extends Phaser.Scene {
   barrier: Barrier = createBarrier(false, false); // automatic boom: down, lifts by itself for whatever is let through
   roadGate: RoadGate = createRoadGate(true);      // the player's sliding gate across the road, starts open
   climbers: Climbers = createClimbers();          // wall climbers (debug events only)
+  debugFlags = newDebugFlags();                   // debug menu switches
   private climbLayer!: ClimbLayer;
   traffic: Traffic = createTraffic(this.units, { kinds: vehiclesForDay(1) }); // vehicles at the road checkpoint; which kinds come is set each day
   private searchCarId: number | null = null; private lastSearchCar: number | null = null; // car waiting for / being searched
@@ -88,7 +91,8 @@ export class GameScene extends Phaser.Scene {
   private tutorial = new Tutorial();   // guided first shift, then the road steps on day 6
   private tutMismatch = false;
   private streakMult = 1;              // the streak's pay multiplier, for its toasts         // the tutorial wants the next traveller's photo not to match
-  private overtimeWarned = false;
+  private closingT: number | null = null; // s since the clock ran out and the border shut, null while open
+  private homes = new Map<number, Home>(); // where each resident starts the day (see dayCycle.ts)
   private missions = createMissionLog();
   private radialFor: { id: number; list: CaptiveAction[]; sig: string } | null = null; // who the radial menu is open on
   view = new View();
@@ -167,7 +171,7 @@ export class GameScene extends Phaser.Scene {
     const cy = mine.reduce((a, u) => a + u.y, 0) / mine.length;
     this.view.centerOn(cx, cy - 60);
 
-    this.hud = new Hud(terrain);
+    this.hud = new Hud();
     this.shiftUi = new ShiftUi();
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
@@ -247,7 +251,8 @@ export class GameScene extends Phaser.Scene {
     this.shiftUi.onRestart = () => location.reload(); // the run is over: a fresh page is a fresh campaign
     this.shiftUi.onEnd = () => { const r = this.campaign.endShift(); if (r) { this.tutSignal('shiftEnded'); this.shiftUi.showReport(r); } };
     this.shiftUi.onNext = () => {
-      this.campaign.nextDay(); this.overtimeWarned = false;
+      this.campaign.nextDay(); this.closingT = null;
+      this.startNewDay();
       const fresh = newTrafficOn(this.campaign.day).length ? TRAFFIC_UNLOCKS.find(u => u.day === this.campaign.day)?.note : undefined;
       this.hud.toast(`Day ${this.campaign.day}: the crossing is open.${fresh ? ` New today: ${fresh.toLowerCase()}.` : ''} Tap the clock to end the shift.`);
     };
@@ -270,7 +275,7 @@ export class GameScene extends Phaser.Scene {
       ? 'Tap a ranger, then tap the ground to move or an enemy to attack. Tap a ruin to build a garage. Drag to pan, pinch to zoom.'
       : 'Click/drag to select, right-click to move (on a jeep: get in, on an enemy: attack), E to get out. Click a ruin to build a garage.', 5500);
 
-    new DebugMenu(() => ({ economy: this.economy, checkpoint: this.checkpoint, traffic: this.traffic, units: this.units, climbers: this.climbers }), m => this.hud.toast(m));
+    new DebugMenu(() => ({ economy: this.economy, checkpoint: this.checkpoint, traffic: this.traffic, units: this.units, climbers: this.climbers, flags: this.debugFlags }), m => this.hud.toast(m));
 
     const self = this;
     // handle for automated tests / debugging
@@ -279,6 +284,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Sprites for units that arrived, and none left over for units that left the map for good. */
   private syncSprites() {
+    recordHomes(this.homes, this.units);
     for (const u of this.units) if (!this.sprites.has(u.id))
       this.sprites.set(u.id, this.add.image(u.x, u.y, u.type).setScale(1 / SPRITE_SCALE).setDepth(2));
     if (this.sprites.size > this.units.length) {
@@ -851,16 +857,31 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Run the shift clock and keep the day / clock button in step; flag the start of overtime once. */
+  /**
+   * Run the shift clock and keep the day / clock button in step. When it runs out the border shuts:
+   * the line is turned back, and once they have walked off (or after a short wait) the day's report shows.
+   */
   private tickShift(dt: number) {
     const sh = this.campaign.shift;
     if (!sh || !this.campaign.onShift) return;
-    this.campaign.tick(dt);
+    if (this.closingT === null) this.campaign.tick(dt);
     this.shiftUi.setClock(this.campaign.day, shiftRemaining(sh), shiftOvertime(sh), () => earlyCloseFine(sh));
-    if (inOvertime(sh) && !this.overtimeWarned) {
-      this.overtimeWarned = true;
-      this.hud.toast('Shift over: you are on overtime. Tap the clock to end the day.', 4000);
+    if (this.closingT === null && shiftRemaining(sh) <= 0) {
+      this.closingT = 0;
+      closeBorder(this.checkpoint, this.traffic);
+      this.hud.toast('The border is closed for the night. Everyone heads home.', 4000);
+    } else if (this.closingT !== null) {
+      this.closingT += dt;
+      if (this.closingT >= DAY_CYCLE.windDown || !visitorsAbout(this.units)) { this.closingT = null; this.shiftUi.onEnd(); }
     }
+  }
+
+  /** Morning: yesterday's people are gone, the queue and the road are empty and everyone is back at their post. */
+  private startNewDay() {
+    resetDay({ units: this.units, checkpoint: this.checkpoint, traffic: this.traffic, climbers: this.climbers, combat: this.combat, detention: this.detention, idle: this.idle }, this.homes);
+    this.inspecting = null; this.watchFor = null; this.radial.close();
+    this.searchCarId = this.lastSearchCar = this.awaitingId = null;
+    this.syncSprites();
   }
 
   /** Show the tutorial's next step once its day has come, and plant the photo mismatch it asks for. */
@@ -1078,14 +1099,15 @@ export class GameScene extends Phaser.Scene {
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.08;
-      this.hud.render(this.units, v, this.soldierState());
+      this.hud.render(this.units, this.soldierState());
       const sc = this.traffic.cars.find(c => c.phase === 'search');
       this.hud.showCarSearch(sc && this.inspecting === sc.id ? { title: sc.current ? `Searching the ${spotInfo(sc.current).label.toLowerCase()}…` : 'Search the car: tap a spot (the queue waits)', anyBusy: !!sc.current,
         spots: SEARCH_SPOTS.map(sp => ({ id: sp.id, label: sp.label, done: sc.done.includes(sp.id), busy: sc.current === sp.id, k: sc.current === sp.id ? Math.round(sc.spotT / sp.time * 10) / 10 : 0 })) } : null);
       const live = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
       const car = this.inspecting !== null && (!live || live.role === 'motorist') ? carById(this.traffic, this.inspecting) : undefined;
       const tr = car ? car.driver : this.inspecting !== null ? travellerById(this.checkpoint, this.inspecting) : undefined;
-      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : this.custody(tr.id), car ? 'driver' : 'traveller', this.watchFor === this.inspecting) : null, tr ? itemsHtml(tr) : '', tr ? talkHtml(tr, this.checkpoint.opts.today) : '');
+      const answer = tr && !car && this.debugFlags.showAnswer ? rightCall(this.checkpoint, tr.identity, ruleRefuses(this.campaign.rule, tr.identity)) : undefined;
+      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : this.custody(tr.id), car ? 'driver' : 'traveller', this.watchFor === this.inspecting, answer) : null, tr ? itemsHtml(tr) : '', tr ? talkHtml(tr, this.checkpoint.opts.today) : '');
       this.updateRadial();
     }
   }

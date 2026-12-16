@@ -1,4 +1,4 @@
-import { DEBUG_ACTIONS, DEBUG_SLIDERS, type DebugContext } from './actions';
+import { DEBUG_ACTIONS, DEBUG_SLIDERS, DEBUG_TOGGLES, toggleFlag, type DebugContext } from './actions';
 
 /** The key that opens and closes the debug menu on desktop. */
 export const DEBUG_KEY = '`';
@@ -57,6 +57,23 @@ export class DebugMenu {
       input.addEventListener('input', () => { sl.set(ctx(), Number(input.value)); sync(); });
       wrap.append(name, input);
       row.appendChild(wrap);
+    }
+    for (const tg of DEBUG_TOGGLES) {
+      let row = groups.get(tg.group);
+      if (!row) {
+        const cap = document.createElement('div');
+        cap.className = 'cap'; cap.textContent = tg.group;
+        row = document.createElement('div');
+        row.className = 'row';
+        this.panel.append(cap, row);
+        groups.set(tg.group, row);
+      }
+      const b = document.createElement('button');
+      b.dataset.toggle = tg.id;
+      const sync = () => { const on = ctx().flags[tg.id]; b.textContent = `${tg.label}: ${on ? 'on' : 'off'}`; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); };
+      sync();
+      b.addEventListener('click', () => { toast(toggleFlag(ctx(), tg.id)); sync(); });
+      row.appendChild(b);
     }
     this.tab.addEventListener('click', () => this.toggle());
     window.addEventListener('keydown', e => { if (e.key === DEBUG_KEY) this.toggle(); });

@@ -8,7 +8,7 @@ import { WEAPONS } from '../src/combat/weapons';
 import { PURSUIT, STAGGER, WOUND, woundMul } from '../src/combat/tactics';
 import { areHostile } from '../src/combat/factions';
 import { findPath } from '../src/sim/pathfinding';
-import { DEBUG_ACTIONS } from '../src/debug/actions';
+import { DEBUG_ACTIONS, DEBUG_TOGGLES, newDebugFlags, toggleFlag } from '../src/debug/actions';
 import { createEconomy } from '../src/economy/economy';
 import { createClimbers } from '../src/sim/climbers';
 import { createTraffic } from '../src/sim/traffic';
@@ -130,7 +130,7 @@ describe('debug actions', () => {
   it('add and subtract money through the economy, and spawn both kinds of migrant', () => {
     const { units, cp } = setup();
     const economy = createEconomy();
-    const ctx = { economy, checkpoint: cp, traffic: createTraffic(units), units, climbers: createClimbers() };
+    const ctx = { economy, checkpoint: cp, traffic: createTraffic(units), units, climbers: createClimbers(), flags: newDebugFlags() };
     const before = economy.funds;
     const act = (id: string) => DEBUG_ACTIONS.find(a => a.id === id)!.run(ctx);
     act('money+100'); expect(economy.funds).toBe(before + 100);
@@ -223,5 +223,17 @@ describe('lethal pursuit, gunshot stagger, wounds', () => {
     expect(combat.arms.get(guard.id)!.target).toBe(soldier.id);
     expect(guard.x - gx).toBeGreaterThan(8 * 32);
     expect(Math.hypot(soldier.x - guard.x, soldier.y - guard.y)).toBeLessThan(WEAPONS.pistol.range + 64);
+  });
+});
+
+describe('debug switches', () => {
+  it('"Show right call" starts off and flips on and off', () => {
+    expect(DEBUG_TOGGLES.map(t => t.id)).toContain('showAnswer');
+    const units = createUnits(() => 0.5);
+    const ctx = { economy: createEconomy(), checkpoint: createCheckpoint(units), traffic: createTraffic(units), units, climbers: createClimbers(), flags: newDebugFlags() };
+    expect(ctx.flags.showAnswer).toBe(false);
+    expect(toggleFlag(ctx, 'showAnswer')).toBe('Debug: show right call on');
+    expect(ctx.flags.showAnswer).toBe(true);
+    expect(toggleFlag(ctx, 'showAnswer')).toBe('Debug: show right call off');
   });
 });
