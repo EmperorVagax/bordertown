@@ -5,7 +5,7 @@ export const DAYS: DayDef[] = [
   { day: 3, title: 'Forged papers', fixedEvents: ['first-forgery'], ruleCards: [] },
   { day: 6, title: 'The Road', fixedEvents: ['barrier-opens'], ruleCards: [] },
   { day: 8, title: 'Inspection', fixedEvents: ['ministry-inspection'], ruleCards: [] },
-  { day: 10, title: 'Heavy traffic', fixedEvents: ['first-truck'], ruleCards: [] },
+  { day: 10, title: 'Heavy traffic', fixedEvents: ['first-truck'], ruleCards: ['search-trucks'] },
   { day: 13, title: 'The Pressure', fixedEvents: ['husher-protest'], ruleCards: [] },
   { day: 15, title: 'Refugees', fixedEvents: ['refugee-wave'], ruleCards: [] },
   { day: 18, title: 'The Syndicate', fixedEvents: ['syndicate-boss'], ruleCards: [] },

@@ -14,6 +14,8 @@ export interface GameEvents {
   shiftEnded: { day: number; report: ShiftReport };
   upgradeBought: { id: string };
   eventTriggered: { id: string; day: number; kind: 'fixed' | 'random'; title: string; text: string };
+  ruleCardDrawn: { day: number; id: string; title: string; text: string };
+  ruleJudged: { id: string; verdict: 'kept' | 'broken' };
   metersChanged: { meters: Record<MeterId, number>; change: MeterDelta };
   campaignLost: { day: number; reason: LoseReason };
 }
