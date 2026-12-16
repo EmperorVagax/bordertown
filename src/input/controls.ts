@@ -98,7 +98,6 @@ export class Controls {
     hud.onStop = () => this.stop();
     hud.onExit = () => this.onExit();
     hud.onReady = () => this.onReady();
-    hud.onMinimap = (wx, wy) => this.view.centerOn(wx, wy);
   }
 
   selectAll() { this.units.forEach(u => (u.selected = onMap(u) && isControllable(u) && !u.busy)); }

@@ -27,7 +27,6 @@
   #bar button.active{background:#7dff6a;color:#10200a;border-color:#fff}
   #bar button.busy{background:rgba(40,42,48,.92);border-color:rgba(200,200,210,.45);color:rgba(232,239,224,.75)}
   @media (max-width:400px){ #bar{gap:5px;padding:6px} #bar button{min-width:46px;padding:4px 6px;font-size:12px} }
-  #mini{right:calc(10px + var(--sar));bottom:calc(10px + var(--sab));width:192px;height:120px;touch-action:none;cursor:pointer;background:#000;padding:0}
   /* top-right cluster: the Orders button sits beside the funds counter */
   #corner{position:fixed;right:calc(10px + var(--sar));top:calc(10px + var(--sat));z-index:4}
   #corner-row{display:flex;align-items:stretch;gap:8px}
@@ -104,7 +103,7 @@
   @keyframes crt-flick{0%{opacity:1}50%{opacity:.965}100%{opacity:1}}
   @keyframes crt-blink{50%{opacity:.2}}
   /* current mission objectives, under the funds / pause row */
-  #mission{margin-top:6px;padding:5px 10px;font:600 12px system-ui,sans-serif;color:#e8efe0;text-align:right;max-width:230px;margin-left:auto}
+  #mission{position:static;margin-top:6px;padding:5px 10px;font:600 12px system-ui,sans-serif;color:#e8efe0;text-align:right;max-width:230px;margin-left:auto}
   #mission[hidden]{display:none}
   #mission .lbl{display:block;font:600 10px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.65)}
   #mission .done{color:#7dff6a}
@@ -136,7 +135,7 @@
   #soldier-tools button{white-space:nowrap}
   @media (max-width:480px){ #soldier-tools{gap:6px} #soldier-tools .col.sep{padding-left:6px} #soldier-tools button{padding:4px 7px;font-size:12px;min-width:48px} }
   #btn-force.nonlethal{background:#4aa3ff;color:#06203a;border-color:#fff}
-  /* traveller info panel: right side, under the funds counter, clear of the minimap */
+  /* traveller info panel: right side, under the funds counter */
   #person-col{position:fixed;right:calc(10px + var(--sar));top:calc(58px + var(--sat));width:min(270px,62vw);
     max-height:calc(100% - 208px - var(--sat) - var(--sab));display:flex;flex-direction:column;gap:8px;overflow:auto}
   #person-col[hidden]{display:none}
@@ -199,10 +198,8 @@
     border-top:1px solid rgba(180,210,150,.2);padding-top:6px}
   @media (max-width:480px){ #person-col{max-height:calc(100% - 200px - var(--sat) - var(--sab))} }
   @media (pointer:coarse){ #soldier-tools .cap .key{display:none} }
-  @media (max-height:480px){ #mini{width:150px;height:94px} }
-  @media (max-width:560px){ #mini{width:140px;height:88px} #bar button, #ctxbar button{min-width:52px;min-height:52px;padding:4px 8px} #ctxbar{bottom:calc(88px + var(--sab))} }
-  /* portrait phones: the button bar needs the full width, so the minimap sits above it on the right */
-  @media (max-width:480px){ #mini{bottom:calc(88px + var(--sab))} #ctxbar{bottom:calc(186px + var(--sab))} #toast{top:calc(78px + var(--sat));max-width:calc(100vw - 20px)} }
+  @media (max-width:560px){ #bar button, #ctxbar button{min-width:52px;min-height:52px;padding:4px 8px} #ctxbar{bottom:calc(88px + var(--sab))} }
+  @media (max-width:480px){ #toast{top:calc(78px + var(--sat));max-width:calc(100vw - 20px)} }
   /* debug menu: a small tab on the left edge, kept apart from the game HUD */
   #debug-tab{position:fixed;left:var(--sal);top:50%;transform:translateY(-50%);width:26px;height:56px;padding:0;border:1px solid rgba(255,140,200,.45);border-left:0;
     border-radius:0 8px 8px 0;background:rgba(40,14,32,.55);color:rgba(255,190,230,.8);font:700 9px system-ui,sans-serif;writing-mode:vertical-rl;letter-spacing:.1em;touch-action:manipulation;z-index:6}
@@ -289,7 +286,7 @@
   #shift-overlay button{min-height:48px;border-radius:8px;border:1px solid rgba(180,210,150,.55);background:rgba(60,90,40,.95);color:#e8efe0;font:700 16px system-ui,sans-serif;touch-action:manipulation}
   #shift-overlay button.danger{background:rgba(120,30,25,.92);border-color:#ff8a7a}
   /* Security / Trade / Trust: three thin bars under the funds row */
-  #meters{display:flex;gap:8px;margin-top:6px;padding:4px 8px;margin-left:auto;width:max-content;pointer-events:none}
+  #meters{position:static;display:flex;gap:8px;margin-top:6px;padding:4px 8px;margin-left:auto;width:max-content;pointer-events:none}
   #meters[hidden]{display:none}
   #meters .m{display:flex;flex-direction:column;gap:2px;width:52px}
   #meters .lbl{font:600 9px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:rgba(232,239,224,.7)}
@@ -342,7 +339,6 @@
   <div class="panel" id="person"><button id="person-close" aria-label="Close">✕</button><div id="person-body"></div></div>
   <div class="panel" id="person-items"></div>
 </div>
-<canvas class="panel" id="mini" width="192" height="120"></canvas>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

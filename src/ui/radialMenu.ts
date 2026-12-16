@@ -76,7 +76,7 @@ export class RadialMenu {
   place(x: number, y: number) {
     const h = this.size / 2, m = 6;
     // phones in portrait: the info panel takes the right side, so the ring docks lower down, centred,
-    // above the minimap and button bar, and the panel is kept short (body.radial-docked)
+    // above the button bar, and the panel is kept short (body.radial-docked)
     const docked = window.innerWidth <= RADIAL.dockBelowWidth;
     document.body.classList.toggle('radial-docked', docked);
     this.root.classList.toggle('docked', docked);
