@@ -11,8 +11,8 @@ import { CHECKS, flagged, onWatchList, type Automation, type WatchEntry } from '
 
 export interface Row { label: string; value: string; hidden: boolean; flag?: 'bad' | 'good' }
 
-/** Passport lines in the order the inspector reads them; each is revealed as the check gets to it. */
 /**
+ * Passport lines, all shown at once as soon as the papers are handed over.
  * Photo and dates are the player's to judge (see manualChecks.ts): their rows carry a flag only once
  * that check is automated. The seal is never flagged: the player compares it with the terminal's registry.
  */
@@ -31,9 +31,9 @@ const FIELDS: { label: string; value: (id: Identity, today: GameDate, auto: Auto
 ];
 
 const STEPS = FIELDS.length + 1; // the passport lines, then the items last
-const shownSteps = (tr: Traveller) => (tr.seen >= 1 ? STEPS : Math.floor(tr.seen * STEPS));
+const shownSteps = (tr: Traveller) => (tr.seen > 0 ? STEPS : 0); // no slow reveal: everything at once
 
-/** Passport rows, with everything past what the inspector has read hidden. */
+/** Passport rows: all hidden until the papers are handed over, then all shown. */
 export function panelRows(tr: Traveller, today: GameDate, auto: Automation = new Set()): Row[] {
   const shown = shownSteps(tr);
   return FIELDS.map((f, i) => ({ label: f.label, ...f.value(tr.identity, today, auto), hidden: i >= shown }));
@@ -115,7 +115,13 @@ export function watchListHtml(list: WatchEntry[], auto: Automation, holder?: str
 }
 
 /** `status` replaces the foot-crossing line (drivers at the road checkpoint have their own). */
-export function personHtml(cp: Checkpoint, tr: Traveller, status?: { text: string; tone: '' | 'good' | 'bad' }, who = 'traveller', watchOpen = false): string {
+/** The debug answer badge: the right call on these papers (see rightCall in checkpoint.ts). */
+export const answerHtml = (a: { admit: boolean; why: string[] }) =>
+  `<div class="dbg-answer ${a.admit ? 'good' : 'bad'}">Debug: ${a.admit ? 'ALLOW' : 'DENY'}${a.why.length ? ` · ${a.why.map(esc).join('; ')}` : ''}</div>`;
+
+/** `answer`, when given (debug toggle), shows the right call at the top of the page. */
+export function personHtml(cp: Checkpoint, tr: Traveller, status?: { text: string; tone: '' | 'good' | 'bad' }, who = 'traveller', watchOpen = false,
+  answer?: { admit: boolean; why: string[] }): string {
   const today = cp.opts.today, auto: Automation = cp.automated ?? new Set(), list = cp.watchList ?? [];
   const checked = tr.seen >= 1;
   const known = tr.seen > 0;
@@ -138,7 +144,7 @@ export function personHtml(cp: Checkpoint, tr: Traveller, status?: { text: strin
   const verdict = tr.reasons.length ? `<div class="verdict bad">${tr.reasons.map(esc).join('<br>')}</div>` : '';
   return `<div class="pp" style="--cover:${coverColor(pp.country)}">
     <div class="cover"><span class="crest">★</span><span class="cn">${known ? esc(countryName) : 'Passport'}</span><span class="pt">PASSPORT</span></div>
-    <div class="page">
+    <div class="page">${answer && known ? answerHtml(answer) : ''}
       <div class="top">
         <div class="photo${photo.hidden ? ' hid' : ''}">${photo.hidden ? '' : portrait(photoLook(tr.identity), pp.sex)}</div>${photo.hidden ? '' : face}
         <div class="id"><div class="ttl">${title}</div><div class="st ${st.tone}">${st.text}</div>

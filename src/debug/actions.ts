@@ -14,6 +14,26 @@ export interface DebugContext {
   traffic: Traffic;
   units: Unit[];
   climbers: Climbers;
+  flags: DebugFlags;
+}
+
+/** On/off debug switches the game reads each frame. */
+export interface DebugFlags {
+  /** Show the right call (allow or deny) on an open passport. */
+  showAnswer: boolean;
+}
+export const newDebugFlags = (): DebugFlags => ({ showAnswer: false });
+
+/** A switch in the debug menu, flipping one of the DebugFlags. */
+export interface DebugToggle { id: keyof DebugFlags; label: string; group: string }
+export const DEBUG_TOGGLES: DebugToggle[] = [
+  { id: 'showAnswer', label: 'Show right call', group: 'Passport' },
+];
+/** Flip a debug switch; returns the toast line. */
+export function toggleFlag(c: DebugContext, id: keyof DebugFlags): string {
+  c.flags[id] = !c.flags[id];
+  const t = DEBUG_TOGGLES.find(x => x.id === id);
+  return `Debug: ${(t?.label ?? id).toLowerCase()} ${c.flags[id] ? 'on' : 'off'}`;
 }
 
 /** One button in the debug menu. `run` returns a short line to show as a toast. */

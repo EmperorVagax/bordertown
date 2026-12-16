@@ -31,6 +31,7 @@ export class Hud {
   private carSearch = $('carsearch');
   private lastSearch = '';
   private person = $('person-col');
+  private personDim = $('person-dim');
   private personItems = $('person-items');
   private lastItems = '';
   private personBody = $('person-body');
@@ -157,7 +158,7 @@ export class Hud {
 
   /** The traveller info panel on the right (passport, then an items window under it); null hides it. */
   showPerson(html: string | null, items = '') {
-    if (this.person.hidden !== (html === null)) this.person.hidden = html === null;
+    if (this.person.hidden !== (html === null)) this.person.hidden = this.personDim.hidden = html === null; // the world darkens behind an open passport
     if (html !== null && html !== this.lastPerson) { this.personBody.innerHTML = html; this.lastPerson = html; }
     if (html !== null && items !== this.lastItems) { this.personItems.innerHTML = items; this.lastItems = items; }
   }

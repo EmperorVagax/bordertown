@@ -5,7 +5,7 @@ import { createUnits, orderMove, orderMoveFacing, formationSpots, orderBoard, or
 import { renderTerrain, renderPersonSprite, renderPersonLyingSprite, renderVehicleSprite, renderCarSprite, renderVanSprite, EXHAUST } from '../world/terrain';
 import { TYPES } from '../sim/templates';
 import { forgeries } from '../sim/papers';
-import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, newWatchList, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
+import { createCheckpoint, updateCheckpoint, decide, awaitingDecision, checkProgress, toggleCheckpoint, hitBooth, travellerById, sendHome, newWatchList, rightCall, FOOT_GATE, type Checkpoint } from '../sim/checkpoint';
 import { onWatchList } from '../sim/manualChecks';
 import { personHtml, itemsHtml } from '../ui/personPanel';
 import { createTraffic, updateTraffic, carById, carStatus, searchSpot, finishSearch, SEARCH_SPOTS, spotInfo, STOP_ZONE, type SpotId, type Traffic } from '../sim/traffic';
@@ -29,6 +29,7 @@ import { PaperChecks, PAPER } from '../audio/paperSound';
 import { createClimbers, updateClimbers, type Climbers } from '../sim/climbers';
 import { ClimbLayer } from '../climb/ClimbLayer';
 import { DebugMenu } from '../debug/debugMenu';
+import { newDebugFlags } from '../debug/actions';
 import { createPrison, cellDoorLine, cellAt, cellOf, cellRect, inPrison } from '../prison/prison';
 import { buildCell, buildBlocked, CELL_COST } from '../prison/build';
 import { createLife, updateLife } from '../prison/life';
@@ -75,6 +76,7 @@ export class GameScene extends Phaser.Scene {
   barrier: Barrier = createBarrier(false, false); // automatic boom: down, lifts by itself for whatever is let through
   roadGate: RoadGate = createRoadGate(true);      // the player's sliding gate across the road, starts open
   climbers: Climbers = createClimbers();          // wall climbers (debug events only)
+  debugFlags = newDebugFlags();                   // debug menu switches
   private climbLayer!: ClimbLayer;
   traffic: Traffic = createTraffic(this.units, { kinds: vehiclesForDay(1) }); // vehicles at the road checkpoint; which kinds come is set each day
   private searchCarId: number | null = null; private lastSearchCar: number | null = null; // car waiting for / being searched
@@ -272,7 +274,7 @@ export class GameScene extends Phaser.Scene {
       ? 'Tap a ranger, then tap the ground to move or an enemy to attack. Tap a ruin to build a garage. Drag to pan, pinch to zoom.'
       : 'Click/drag to select, right-click to move (on a jeep: get in, on an enemy: attack), E to get out. Click a ruin to build a garage.', 5500);
 
-    new DebugMenu(() => ({ economy: this.economy, checkpoint: this.checkpoint, traffic: this.traffic, units: this.units, climbers: this.climbers }), m => this.hud.toast(m));
+    new DebugMenu(() => ({ economy: this.economy, checkpoint: this.checkpoint, traffic: this.traffic, units: this.units, climbers: this.climbers, flags: this.debugFlags }), m => this.hud.toast(m));
 
     const self = this;
     // handle for automated tests / debugging
@@ -1103,7 +1105,8 @@ export class GameScene extends Phaser.Scene {
       const live = this.inspecting !== null ? this.units.find(u => u.id === this.inspecting) : undefined;
       const car = this.inspecting !== null && (!live || live.role === 'motorist') ? carById(this.traffic, this.inspecting) : undefined;
       const tr = car ? car.driver : this.inspecting !== null ? travellerById(this.checkpoint, this.inspecting) : undefined;
-      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : this.custody(tr.id), car ? 'driver' : 'traveller', this.watchFor === this.inspecting) : null, tr ? itemsHtml(tr) : '');
+      const answer = tr && !car && this.debugFlags.showAnswer ? rightCall(this.checkpoint, tr.identity, ruleRefuses(this.campaign.rule, tr.identity)) : undefined;
+      this.hud.showPerson(tr ? personHtml(this.checkpoint, tr, car ? carStatus(car) : this.custody(tr.id), car ? 'driver' : 'traveller', this.watchFor === this.inspecting, answer) : null, tr ? itemsHtml(tr) : '');
       this.updateRadial();
     }
   }
