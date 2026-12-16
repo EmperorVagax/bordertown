@@ -37,6 +37,7 @@ import { RadialMenu } from '../ui/radialMenu';
 import { PauseMenu } from '../ui/pauseMenu';
 import { MainMenu } from '../ui/mainMenu';
 import { ShiftUi } from '../ui/shiftUi';
+import { pageLines } from '../campaign/newspaper';
 import { OPENING_STORY, Tutorial, type TutorialSignal } from '../campaign/tutorial';
 import { automationFrom } from '../campaign/upgrades';
 import { Campaign } from '../campaign/campaign';
@@ -218,6 +219,7 @@ export class GameScene extends Phaser.Scene {
     metersUi.set(this.campaign.meters);
     this.campaign.bus.on('metersChanged', e => metersUi.set(e.meters, e.change));
     this.campaign.bus.on('eventTriggered', e => this.hud.toast(`${e.title}: ${e.text}`, 6000));
+    this.campaign.bus.on('newspaper', p => this.hud.popup.show({ id: `paper:${p.day}`, lines: pageLines(p), tone: 'amber' }));
     this.campaign.bus.on('ruleCardDrawn', e => this.hud.popup.show({ id: `rule:${e.day}`, lines: [`DAY ${e.day}: TODAY'S RULE`, e.title, e.text], tone: 'amber' }));
     this.shiftUi.getShop = () => this.campaign.shop();
     this.shiftUi.onBuy = id => {

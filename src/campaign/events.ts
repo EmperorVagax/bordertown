@@ -25,6 +25,8 @@ export interface GameEvents {
   /** A correct call or a mistake moved the streak; `mult` is the pay multiplier now. */
   streakChanged: { count: number; mult: number; broken: boolean };
   perfectShift: { day: number; bonus: number };
+  /** The morning paper's front page for the day that just started. */
+  newspaper: { day: number; headline: string; stories: string[] };
   bribeOffered: { day: number; amount: number };
   bribeAnswered: { taken: boolean; amount: number; integrity: number };
 }
