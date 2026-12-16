@@ -53,6 +53,12 @@ export class ShiftUi {
     this.btn.setAttribute('aria-label', `Day ${day}, ${ot ? 'overtime ' + formatClock(overtime) : formatClock(remaining) + ' left'}. End shift`);
   }
 
+  /** A choice box that holds the sim until answered (a bribe on the counter, for one). */
+  ask(title: string, lines: string[], buttons: [string, () => void, boolean?][]) {
+    if (this.open) return;
+    this.show(title, lines, buttons.map(([l, fn, d]) => [l, () => { this.close(); fn(); }, d] as [string, () => void, boolean?]));
+  }
+
   /** "End shift?" with the cost of closing early, if any. */
   confirm() {
     if (this.open) return;

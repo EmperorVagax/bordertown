@@ -21,7 +21,7 @@ export const FIXED_EVENTS: EventDef[] = [
 export const EVENT_POOL: EventDef[] = [
   { id: 'runner', title: 'A runner', text: 'Someone bolts from the queue and runs for the line.', effect: { security: -2 }, weight: 2 },
   { id: 'collapse', title: 'Traveller collapses', text: 'A traveller collapses in the queue. A doctor is called; the line waits.', effect: { trade: -1, trust: 1 } },
-  { id: 'bribe-offer', title: 'A bribe', text: 'A traveller slips an envelope across the counter. You hand it back, and note it in the report.', effect: { trust: 1 }, minDay: 3 },
+  { id: 'bribe-offer', title: 'A bribe', text: 'A traveller slips an envelope across the counter.', minDay: 3 },
   { id: 'power-cut', title: 'Power cut', text: 'The power is out. Machines are dead; check everything by hand until it comes back.', effect: { trade: -2 }, minDay: 6 },
   { id: 'protest', title: 'Protest at the gate', text: 'A crowd gathers at the gate with banners and whistles.', effect: { security: -2, trust: -1 }, minDay: 8 },
   { id: 'broken-truck', title: 'Broken-down truck', text: 'A truck breaks down in the lane. Towing it costs money and time.', effect: { trade: -2 }, funds: -20, requires: ['traffic:truck'] },

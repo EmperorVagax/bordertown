@@ -9,7 +9,7 @@ import type { Pt } from '../sim/pathfinding';
  * Why money moved. Add new reasons here as features arrive (purchases, wages, upkeep, fines...);
  * `REASONS` gives each a label for ledgers and tooltips.
  */
-export type Reason = 'admission' | 'construction' | 'hire' | 'purchase' | 'adjustment' | 'seizure' | 'smuggling' | 'bounty' | 'fine' | 'earlyClose' | 'event' | 'bonus';
+export type Reason = 'admission' | 'construction' | 'hire' | 'purchase' | 'adjustment' | 'seizure' | 'smuggling' | 'bounty' | 'fine' | 'earlyClose' | 'event' | 'bonus' | 'bribe';
 
 export const REASONS: Record<Reason, { label: string }> = {
   admission: { label: 'Entry fee' },
@@ -24,6 +24,7 @@ export const REASONS: Record<Reason, { label: string }> = {
   earlyClose: { label: 'Closed early' },
   event: { label: 'Incident' },
   bonus: { label: 'Bonus' },
+  bribe: { label: 'Bribe' },
 };
 
 export interface Transaction {

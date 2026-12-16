@@ -9,6 +9,7 @@ import { dueEvents, planDay, type PlannedEvent } from './dailyEvents';
 import { applyDelta, checkLose, DENY_EFFECT, effectFor, initMeters, recordFundsAtClose, snapshot, type LoseReason, type MeterDelta, type MeterId } from './meters';
 import { EventBus } from './events';
 import { createStreak, isPerfect, multiplier, recordCall, STREAK, type Streak } from './streak';
+import { BRIBES, bribeAmount, crooked, integrity, takeBribe } from './bribes';
 import { CAMPAIGN, isFinale, pickEnding, type EndingId } from './endings';
 import { trafficForDay, UPGRADES, type AutomatedCheck, type RuleCardDef } from '../content';
 import { drawRuleCard, judgeRule, RULES, type RuleSubject } from './ruleCards';
@@ -32,6 +33,8 @@ export class Campaign {
   outage = false;
   /** Correct calls in a row this shift (resets with each shift). */
   streak: Streak = createStreak();
+  /** A bribe on the counter waiting for the player's answer ($), null when none. */
+  bribe: number | null = null;
   private meterStart: Record<MeterId, number>;
   private stop: (() => void)[] = [];
 
@@ -74,6 +77,7 @@ export class Campaign {
     if (def.effect) this.moveMeters(def.effect);
     if (kind === 'fixed') unlock(this.state, `event:${def.id}`);
     this.bus.emit('eventTriggered', { id: def.id, day: this.state.day, kind, title: def.title, text: def.text });
+    if (def.id === BRIBES.eventId) { this.bribe = bribeAmount(this.state.day); this.bus.emit('bribeOffered', { day: this.state.day, amount: this.bribe }); }
     if (OUTAGE_EVENTS.includes(def.id) && !this.outage) { this.outage = true; this.announceAutomation(); }
   }
 
@@ -107,12 +111,12 @@ export class Campaign {
       transact(this.eco, STREAK.perfectBonus, 'bonus', { note: 'perfect shift' });
       Object.assign(r, { earned: r.earned + STREAK.perfectBonus, net: r.net + STREAK.perfectBonus, funds: this.eco.funds });
     }
-    Object.assign(r, { bestStreak: this.streak.best, perfect, perfectBonus: perfect ? STREAK.perfectBonus : 0 });
+    Object.assign(r, { integrity: integrity(this.state), bestStreak: this.streak.best, perfect, perfectBonus: perfect ? STREAK.perfectBonus : 0 });
     this.state.funds = this.eco.funds;
     if (r.closedEarly) this.moveMeters(effectFor('earlyClose')!); // the shift is closed by now, so the listener skips it
     recordFundsAtClose(this.state, this.eco.funds);
     const lost = this.state.lost = checkLose(this.state);
-    const ending = !lost && isFinale(r.day) ? (this.state.ending = pickEnding(snapshot(this.state))) : null;
+    const ending = !lost && isFinale(r.day) ? (this.state.ending = pickEnding(snapshot(this.state), crooked(this.state))) : null;
     const meters = snapshot(this.state);
     const meterChange: MeterDelta = {};
     for (const id of Object.keys(meters) as MeterId[]) if (meters[id] !== this.meterStart[id]) meterChange[id] = meters[id] - this.meterStart[id];
@@ -162,6 +166,17 @@ export class Campaign {
     return bonus;
   }
 
+  /** Take or refuse the bribe on the counter. Taking pays and costs Integrity; refusing earns a little Trust. */
+  answerBribe(take: boolean): boolean {
+    const amount = this.bribe;
+    if (amount === null) return false;
+    this.bribe = null;
+    if (take) { transact(this.eco, amount, 'bribe', { note: 'envelope under the counter' }); takeBribe(this.state); }
+    else this.moveMeters({ trust: BRIBES.refuseTrust });
+    this.bus.emit('bribeAnswered', { taken: take, amount, integrity: integrity(this.state) });
+    return true;
+  }
+
   /** Shift the meters by `d` (clamped) and announce what moved. */
   moveMeters(d: MeterDelta): MeterDelta {
     if (isFinale(this.state.day) && this.onShift) d = Object.fromEntries(Object.entries(d).map(([k, v]) => [k, (v ?? 0) * CAMPAIGN.finaleScale]));
@@ -187,6 +202,7 @@ export class Campaign {
     this.rule = drawRuleCard(this.state.day, this.rng, [...this.state.unlocks, ...this.state.upgrades], this.rule?.id ?? null);
     this.ruleTally = { kept: 0, broken: 0 };
     this.streak = createStreak();
+    this.bribe = null; // an unanswered envelope does not wait overnight
     const wasDown = this.outage; this.outage = false; // the power is back by morning
     if (wasDown) this.announceAutomation();
     if (this.rule) this.bus.emit('ruleCardDrawn', { day: this.state.day, id: this.rule.id, title: this.rule.title, text: this.rule.text });

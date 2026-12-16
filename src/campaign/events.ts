@@ -25,6 +25,8 @@ export interface GameEvents {
   /** A correct call or a mistake moved the streak; `mult` is the pay multiplier now. */
   streakChanged: { count: number; mult: number; broken: boolean };
   perfectShift: { day: number; bonus: number };
+  bribeOffered: { day: number; amount: number };
+  bribeAnswered: { taken: boolean; amount: number; integrity: number };
 }
 export type DayPhase = 'morning' | 'shift' | 'report';
 export type EventName = keyof GameEvents;
