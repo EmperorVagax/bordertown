@@ -209,6 +209,7 @@ export class GameScene extends Phaser.Scene {
     const metersUi = new MetersUi();
     metersUi.set(this.campaign.meters);
     this.campaign.bus.on('metersChanged', e => metersUi.set(e.meters, e.change));
+    this.campaign.bus.on('eventTriggered', e => this.hud.toast(`${e.title}: ${e.text}`, 6000));
     this.shiftUi.onRestart = () => location.reload(); // the run is over: a fresh page is a fresh campaign
     this.shiftUi.onEnd = () => { const r = this.campaign.endShift(); if (r) this.shiftUi.showReport(r); };
     this.shiftUi.onNext = () => {

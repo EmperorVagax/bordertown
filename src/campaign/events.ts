@@ -13,7 +13,7 @@ export interface GameEvents {
   shiftStarted: { day: number; length: number };
   shiftEnded: { day: number; report: ShiftReport };
   upgradeBought: { id: string };
-  eventTriggered: { id: string };
+  eventTriggered: { id: string; day: number; kind: 'fixed' | 'random'; title: string; text: string };
   metersChanged: { meters: Record<MeterId, number>; change: MeterDelta };
   campaignLost: { day: number; reason: LoseReason };
 }
