@@ -22,7 +22,7 @@ import { weaponOf } from '../combat/weapons';
 import { CombatLayer } from './CombatLayer';
 import { registerCover } from '../combat/lineOfFire';
 import { createEconomy, onTransaction, tickEconomy, transact, formatMoney } from '../economy/economy';
-import { travellerAdmitted, carAdmitted, contrabandSeized, smugglerThrough, forgerCaught, forgerMissed, wrongDeport, wrongDeny } from '../economy/income';
+import { PRICES, travellerAdmitted, carAdmitted, contrabandSeized, smugglerThrough, forgerCaught, forgerMissed, wrongDeport, wrongDeny } from '../economy/income';
 import { Music } from '../audio/music';
 import { Sfx } from '../audio/sfx';
 import { PaperChecks, PAPER } from '../audio/paperSound';
@@ -84,7 +84,8 @@ export class GameScene extends Phaser.Scene {
   campaign!: Campaign;            // day counter, shift clock and end-of-shift report
   private shiftUi!: ShiftUi;
   private tutorial = new Tutorial();   // guided first shift, then the road steps on day 6
-  private tutMismatch = false;         // the tutorial wants the next traveller's photo not to match
+  private tutMismatch = false;
+  private streakMult = 1;              // the streak's pay multiplier, for its toasts         // the tutorial wants the next traveller's photo not to match
   private overtimeWarned = false;
   private missions = createMissionLog();
   private radialFor: { id: number; list: CaptiveAction[]; sig: string } | null = null; // who the radial menu is open on
@@ -224,6 +225,12 @@ export class GameScene extends Phaser.Scene {
       if (why === null) this.hud.toast(`${UPGRADES.find(u => u.id === id)?.title ?? 'Upgrade'} installed.`);
       return why === null;
     };
+    this.campaign.bus.on('streakChanged', e => {
+      if (e.broken && e.count === 0 && this.streakMult > 1) this.hud.toast('Streak lost: the pay multiplier is back to x1.', 2500);
+      else if (e.mult > this.streakMult) this.hud.toast(`${e.count} correct in a row: pay x${e.mult}.`, 2500);
+      this.streakMult = e.mult;
+    });
+    this.campaign.bus.on('shiftStarted', () => { this.streakMult = 1; });
     this.campaign.bus.on('automationChanged', e => {
       this.checkpoint.automated = new Set(e.checks);
       if (e.down && automationFrom(this.campaign.state.upgrades).size) this.hud.toast('The machines are down: check photos, dates and the watch list by hand.', 5000);
@@ -869,6 +876,9 @@ export class GameScene extends Phaser.Scene {
     const ruled = !!identity && ruleRefuses(this.campaign.rule, identity); // today's card says turn them away
     if (identity) this.campaign.checkRule({ on: 'foot', identity, admitted: r.admit });
     this.inspecting = null; // decided: close the passport
+    const correct = ruled ? !r.admit : r.admit === r.legit; // the card wins; otherwise in only with papers in order
+    const insp = this.units.find(x => x.id === this.checkpoint.inspectorId);
+    this.campaign.recordCall(correct, r.admit ? PRICES.admission : 0, insp ? { x: insp.x, y: insp.y - insp.r - 14 } : null);
     if (r.admit) { this.travellerAdmitted(r.id); if (r.forged || r.wanted) this.forgery('missed'); return; }
     this.campaign.bus.emit('travellerDenied', { id: r.id });
     if (r.forged || r.wanted) this.forgery('caught'); else if (r.legit && !ruled) this.wrongDenial(r.id); // no fine for obeying the card
@@ -913,11 +923,13 @@ export class GameScene extends Phaser.Scene {
       const at = car ? { x: car.x, y: car.y - car.r - 6 } : null;
       if (e.kind === 'papersChecked') this.tutSignal('carPapers');
       if (e.kind === 'searched') this.tutSignal('carSearched');
-      if (e.kind === 'seized') { contrabandSeized(this.economy, at); continue; }   // "+$15" over the car
-      if (e.kind === 'smuggled') { smugglerThrough(this.economy, at); continue; }  // "-$20" over the car
+      if (e.kind === 'seized') { contrabandSeized(this.economy, at); this.campaign.recordCall(true); continue; }   // "+$15" over the car
+      if (e.kind === 'smuggled') { smugglerThrough(this.economy, at); this.campaign.recordCall(false); continue; } // "-$20" over the car
       if (e.kind !== 'passed') continue;
       const c = this.traffic.cars.find(x => x.id === e.carId);
-      if (c) this.campaign.checkRule({ on: 'road', vehicle: c.kind, searched: c.done.length > 0 || c.seized });
+      const rule = c ? this.campaign.checkRule({ on: 'road', vehicle: c.kind, searched: c.done.length > 0 || c.seized }) : null;
+      if (rule === 'broken') this.campaign.recordCall(false);
+      else if (!c?.contraband) this.campaign.recordCall(true, PRICES.carAdmission, at); // a smuggler's pass is counted by 'smuggled'
       this.countAdmitted(e.carId);                                                  // cleared: entry fee, "+$4" over the car
       carAdmitted(this.economy, at);
     }
