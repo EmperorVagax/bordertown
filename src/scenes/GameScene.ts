@@ -166,7 +166,7 @@ export class GameScene extends Phaser.Scene {
     const cy = mine.reduce((a, u) => a + u.y, 0) / mine.length;
     this.view.centerOn(cx, cy - 60);
 
-    this.hud = new Hud(terrain);
+    this.hud = new Hud();
     this.shiftUi = new ShiftUi();
     this.controls = new Controls(this, this.view, this.units, this.hud, (x, y) => this.command(x, y), DPR,
       v => this.board(v), () => this.exitVehicles(), this.combat, t => this.attack(t), () => cancelAttack(this.combat, this.units.filter(u => u.selected)),
@@ -1077,7 +1077,7 @@ export class GameScene extends Phaser.Scene {
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.08;
-      this.hud.render(this.units, v, this.soldierState());
+      this.hud.render(this.units, this.soldierState());
       const sc = this.traffic.cars.find(c => c.phase === 'search');
       this.hud.showCarSearch(sc && this.inspecting === sc.id ? { title: sc.current ? `Searching the ${spotInfo(sc.current).label.toLowerCase()}…` : 'Search the car: tap a spot (the queue waits)', anyBusy: !!sc.current,
         spots: SEARCH_SPOTS.map(sp => ({ id: sp.id, label: sp.label, done: sc.done.includes(sp.id), busy: sc.current === sp.id, k: sc.current === sp.id ? Math.round(sc.spotT / sp.time * 10) / 10 : 0 })) } : null);

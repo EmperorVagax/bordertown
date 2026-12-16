@@ -8,7 +8,7 @@ export interface Slice { index: number; start: number; end: number; mid: number 
 export const RADIAL = {
   inner: 30, outer: 92, labelAt: 0.58, gap: 0.035, // css px; gap in rad between slices
   dockBelowWidth: 560,  // css px: narrower screens dock the ring low and centred, clear of the info panel
-  dockFromBottom: 196,  // css px from the bottom edge to the ring's lowest point when docked (bar + minimap)
+  dockFromBottom: 196,  // css px from the bottom edge to the ring's lowest point when docked (bar + context bar)
 };
 
 export function radialSlices(n: number): Slice[] {
