@@ -6,7 +6,7 @@ import { GAME_DATE, type Identity } from '../src/sim/papers';
 
 const seeded = (s = 7) => () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
 const papers = (over: Partial<Identity['passport']> = {}): Identity => ({
-  passport: { name: 'Irina Volkar', sex: 'F', heightCm: 168, photoMatches: true, country: 'korvan', expires: '1990-01-01', issued: '1985-01-01', seal: 'korvan', ...over }, items: [],
+  passport: { name: 'Irina Volkar', sex: 'F', heightCm: 168, photoMatches: true, country: 'aldermoor', expires: '1990-01-01', issued: '1985-01-01', seal: 'aldermoor', ...over }, items: [],
 });
 
 describe('manual checks', () => {
@@ -18,7 +18,7 @@ describe('manual checks', () => {
   });
 
   it('each check finds its own problem', () => {
-    const list = [{ name: 'Irina Volkar', country: 'korvan', sex: 'F' as const, reason: 'Forger' }];
+    const list = [{ name: 'Irina Volkar', country: 'aldermoor', sex: 'F' as const, reason: 'Forger' }];
     expect(CHECK_IDS.map(c => finding(c, papers(), GAME_DATE, []))).toEqual([null, null, null]);
     expect(finding('photo', papers({ photoMatches: false }), GAME_DATE, [])).toMatch(/Photo/);
     expect(finding('dates', papers({ expires: '1988-03-11' }), GAME_DATE, [])).toMatch(/Expired on 11 Mar 1988/);
@@ -53,9 +53,9 @@ describe('watch list', () => {
   });
 
   it('a wanted traveller carries a listed name and country', () => {
-    const e = { name: 'Oleg Malek', country: 'aldmere', sex: 'M' as const, reason: 'Forger' };
+    const e = { name: 'Oleg Malek', country: 'rhosenburg', sex: 'M' as const, reason: 'Forger' };
     const id = makeWanted(papers(), e);
-    expect(id.passport).toMatchObject({ name: 'Oleg Malek', sex: 'M', country: 'aldmere', seal: 'aldmere' });
+    expect(id.passport).toMatchObject({ name: 'Oleg Malek', sex: 'M', country: 'rhosenburg', seal: 'rhosenburg' });
     expect(onWatchList([e], id.passport)).toBe(e);
     expect(makeWanted(papers({ seal: 'tarsia' }), e).passport.seal).toBe('tarsia'); // a forged seal stays forged
   });

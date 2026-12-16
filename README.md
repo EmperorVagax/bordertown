@@ -1,22 +1,27 @@
 # Bordertown
 
-Browser-based top-down RTS: you are the Warden of a border town, commanding rangers and vehicles
+Browser-based top-down RTS: you are the commander of a border post, commanding rangers and vehicles
 while handling both the town and people trying to cross the border. **Mobile first, desktop second.**
 
 ## Backstory
-For forty years the Republic of Aldmere and the Korvan Union have shared a border and nothing else.
-Aldmere is loud, quarrelsome and free; the Union is a one-party state that calls its order "the
-Common Path" and treats every crossing as a defection or an infiltration. Treaties have been signed
-and torn up, embassies closed, and the old rail bridge between the two has been rubble since the
-last war scare.
+The lore lives on the Lore page of the game design document; this is the short version.
 
-Halvik sits on the Aldmeri side of that line: a dusty market town, one paved road, and the only
-official checkpoint for two hundred kilometres. Traders, refugees, smugglers and spies all funnel
-through it, and both capitals watch it closely. One incident here could start the next war.
+It is the 1980s in a fictional Europe. **Rhosenburg**, once a mighty seafaring trading empire, has
+been a one-party state for two hundred years: the Hushers overthrew the last of its mad kings and
+promised a temporary government, and their heirs, the **Custodians**, never handed power back.
+Across the line lies **Aldermoor**, a fragile young highland republic that lived for centuries under
+Rhosenburg's rule or shadow and sits on the coal, timber and ore Rhosenburg lacks. When Aldermoor
+sold those resources exclusively to a rich foreign power, the **Bramble War** broke out, with richer
+nations backing each side.
 
-You are the **Warden of Halvik**. The town, the checkpoint and its company of border rangers answer
-to you, and the Ministry has given you a single standing order: hold the border, by any means
-necessary. How you use that authority, and what it costs the people on both sides, is up to you.
+A ceasefire has left both countries exhausted and **Bordertown** as the only open crossing. Kestrel's
+Ford, Aldermoor's half of the old town, is visible from the booth; between the two posts lies the
+Bramble, the scarred forest where the heaviest fighting happened. A treaty round is days away, and
+someone is trying to wreck it.
+
+You are a **Ministry of Peace** officer, acting commander of Bordertown. The checkpoint and its
+company of border rangers answer to you, and every order you receive has the Custodians behind it.
+How you use that authority, and what it costs the people on both sides, is up to you.
 
 ## Stack
 TypeScript, Phaser 3.90, Vite. Rendered at device-pixel resolution for crisp phone screens.
@@ -82,7 +87,7 @@ enemy of rangers and guards, so aggressive units chase them. Knocked down, they 
 reach the south edge they *escaped*.
 
 ## Combat
-First test: a Union soldier stands still across the border, north of the wall. Select rangers and
+First test: a Aldermoor soldier stands still across the border, north of the wall. Select rangers and
 tap (right-click) him: each ranger walks the short way until he is in range, unslings the rifle
 from his back and raises it, then aims. The aim cone in front of the muzzle narrows, and when it
 has closed the shot goes off (60% to hit). A hit takes health (bar over the target, floating
@@ -147,7 +152,8 @@ For now the target does not fire back, and people do not block shots.
 The game date is **12 March 1988**. Every traveller carries a **passport** (name, sex, height, whether
 the photo matches them, country of origin, expiry date) and may carry **items** (for now only
 embassy papers). They are generated from the name and country lists in `src/data/people.ts`, which are
-fictional: mostly Korvan Union citizens, some Aldmeri coming home, a few from Velmark and Tarsia.
+fictional: mostly Aldermoor citizens, some Rhosenburgers coming home, and a few from Velmark and
+Tarsia, the foreign powers backing each side.
 
 **Tap a traveller** to open their info panel on the right: the passport, and under it a separate
 **Carrying** window with a drawing of each item (embassy papers are green). Until the inspector has
@@ -212,7 +218,7 @@ One of the town houses is now the **prison**, drawn without a roof like the boot
 the north side, entered through a doorway in the north wall, and **four one-person cells** with
 barred doors that slide open and shut.
 
-When a ranger or guard knocks out an enemy (a Union soldier or a fugitive) with non-lethal force,
+When a ranger or guard knocks out an enemy (a Aldermoor soldier or a fugitive) with non-lethal force,
 the one who knocked them out (or the nearest free ranger or guard) walks over, **cuffs** them, leads
 them to the prison, through the corridor and into a free cell. The door slides shut and the prisoner
 stays there. The escort then walks back out and takes orders again; while escorting, they can't
@@ -243,7 +249,7 @@ greyed-out options say why when tapped. On phones in portrait it docks low and c
 info panel. The geometry (`src/ui/radial.ts`) is pure and tested.
 
 ## Cleanup crew
-`src/cleanup/` is a service the Warden calls in to clear away the dead and the blood. Press **Cleanup** in
+`src/cleanup/` is a service the commander calls in to clear away the dead and the blood. Press **Cleanup** in
 the bottom bar, then tap (or click) a spot on the map; on desktop a dashed ring follows the pointer and
 shows what the crew sees from there at first. A charcoal box van drives in from the west edge of town and
 stops near the spot. Two people in black get out and the rear doors swing open.

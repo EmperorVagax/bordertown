@@ -6,7 +6,7 @@ import { GAME_DATE } from '../src/sim/papers';
 
 const traveller = (seen: number, over: Partial<Traveller> = {}): Traveller => ({
   id: 7, stage: 'checking', checkTime: 4, checkT: 4 * seen, target: null, retry: 0, tries: 0, seen, outcome: null, reasons: [], behavior: 'normal', impatience: 0, patience: 120,
-  identity: { passport: { name: 'Irina Volkar', sex: 'F', heightCm: 168, photoMatches: false, country: 'korvan', expires: '1987-11-02', issued: '1990-01-01', seal: 'tarsia' },
+  identity: { passport: { name: 'Irina Volkar', sex: 'F', heightCm: 168, photoMatches: false, country: 'aldermoor', expires: '1987-11-02', issued: '1990-01-01', seal: 'tarsia' },
     items: [{ kind: 'embassyPapers' }] },
   ...over,
 });
@@ -25,7 +25,7 @@ describe('traveller info panel', () => {
     expect(revealedItems(traveller(0.05))!.map(i => i.name)).toEqual(['Embassy papers']);
     const done = panelRows(traveller(1), GAME_DATE);
     expect(done.every(r => !r.hidden)).toBe(true);
-    expect(done.find(r => r.label === 'Country')!.value).toBe('Korvan Union');
+    expect(done.find(r => r.label === 'Country')!.value).toBe('Republic of Aldermoor');
     // photo and dates are the player's to judge: no flags until those checks are automated; the seal is never flagged
     expect(done.find(r => r.label === 'Expires')).toEqual({ label: 'Expires', value: '2 Nov 1987', hidden: false });
     expect(done.find(r => r.label === 'Photo')!.flag).toBeUndefined();
@@ -47,7 +47,7 @@ describe('traveller info panel', () => {
     const cp = { line: [3, 7], closed: false } as unknown as Checkpoint;
     expect(statusText(cp, traveller(0, { stage: 'queue' })).text).toBe('Waiting in line, 2nd');
     expect(statusText(cp, traveller(1, { stage: 'turnedBack', outcome: 'denied' }))).toEqual({ text: 'Denied entry: walking back north', tone: 'bad' });
-    expect(statusText(cp, traveller(1, { stage: 'gone', outcome: 'admitted' })).text).toBe('Entered Halvik');
+    expect(statusText(cp, traveller(1, { stage: 'gone', outcome: 'admitted' })).text).toBe('Entered Rhosenburg');
   });
 });
 
@@ -56,7 +56,7 @@ describe('graphical passport', () => {
   it('draws a portrait and the stamped seal once read, without saying whether the seal is right', () => {
     const html = personHtml(cp, traveller(1));
     expect(html).toContain('<svg');
-    expect(html).toContain(coverColor('korvan'));
+    expect(html).toContain(coverColor('aldermoor'));
     expect(html).toContain(sealSvg('tarsia')); // the forged seal, drawn as stamped
     expect(html).not.toMatch(/wrong|forged/i);
   });
@@ -71,7 +71,7 @@ describe('graphical passport', () => {
     expect(personHtml(cp, traveller(0))).not.toContain('<svg');
   });
 
-  const list = [{ name: 'Irina Volkar', country: 'korvan', sex: 'F' as const, reason: 'Known agitator' }, { name: 'Oleg Malek', country: 'korvan', sex: 'M' as const, reason: 'Forger' }];
+  const list = [{ name: 'Irina Volkar', country: 'aldermoor', sex: 'F' as const, reason: 'Known agitator' }, { name: 'Oleg Malek', country: 'aldermoor', sex: 'M' as const, reason: 'Forger' }];
   const cpWith = (automated: string[]) => ({ ...cp, watchList: list, automated: new Set(automated) }) as unknown as Checkpoint;
 
   it('shows the holder\'s face beside the photo and today\'s date for the player to compare', () => {

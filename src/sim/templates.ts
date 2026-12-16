@@ -130,9 +130,9 @@ export const TYPES = {
     palette: { outline: '#08080a', jacket: '#1c1d21', hat: '#0f0f12', skin: '#c99a76', gear: null },
   }),
   cleanupVan: vehicleTemplate({ name: 'Cleanup van', look: 'van', r: 15, speed: 125, accel: 55, brake: 105, controllable: false }),
-  // Union soldier across the border: for now a static target for the first combat test (no AI, unarmed)
+  // Aldermoor soldier across the border: for now a static target for the first combat test (no AI, unarmed)
   soldier: personTemplate({
-    name: 'Union soldier', controllable: false,
+    name: 'Aldermoor soldier', controllable: false,
     palette: { outline: '#33373d', jacket: '#646b73', hat: '#3f463a', skin: '#d0a582', gear: null },
   }),
 } satisfies Record<string, MoverTemplate>;

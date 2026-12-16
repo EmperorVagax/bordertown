@@ -219,7 +219,7 @@ describe('deport and the radial actions', () => {
 
   it('Deport: a guard drags them north of the wall and lets go; they walk home and the guard goes back', () => {
     const { units, cp, combat, det, u, tr } = downedMigrant();
-    units.splice(units.findIndex(x => x.type === 'soldier'), 1); // the Union soldier just north of the wall would start a fight
+    units.splice(units.findIndex(x => x.type === 'soldier'), 1); // the Aldermoor soldier just north of the wall would start a fight
     const r = DOWNED_ACTIONS[0].run({ det, combat, units }, u);
     expect(r).toMatch(/north of the wall/);
     const escort = units.find(x => x.id === jobFor(det, u.id)!.escort)!;

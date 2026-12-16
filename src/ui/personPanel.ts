@@ -58,12 +58,12 @@ export function statusText(cp: Checkpoint, tr: Traveller): { text: string; tone:
     case 'called': return { text: 'Called forward to the booth', tone: '' };
     case 'checking': if (tr.awaiting) return { text: 'Waiting for your decision', tone: '' };
       return { text: `Papers being checked: ${Math.round(tr.seen * 100)}%`, tone: '' };
-    case 'leaving': return { text: 'Admitted: walking into Halvik', tone: 'good' };
+    case 'leaving': return { text: 'Admitted: walking into Rhosenburg', tone: 'good' };
     case 'turnedBack': return tr.outcome === 'deported' ? { text: 'Deported: walking back north', tone: 'bad' } : denied ? { text: 'Denied entry: walking back north', tone: 'bad' } : { text: 'Sent back: the booth closed on them', tone: 'bad' };
     case 'climbing': return { text: 'Going over the border wall!', tone: 'bad' };
     case 'fleeing': if (tr.outcome === null) return { text: 'Climbed the wall: running for the border!', tone: 'bad' }; return { text: 'Denied entry: running for the border!', tone: 'bad' };
     case 'caught': return { text: 'Denied entry, ran, and was stopped', tone: 'bad' };
-    case 'gone': return tr.outcome === 'admitted' ? { text: 'Entered Halvik', tone: 'good' }
+    case 'gone': return tr.outcome === 'admitted' ? { text: 'Entered Rhosenburg', tone: 'good' }
       : tr.outcome === 'escaped' ? { text: 'Ran across the border and got away', tone: 'bad' }
       : tr.outcome === 'deported' ? { text: 'Deported to their own country', tone: 'bad' } : { text: 'Returned to their own country', tone: 'bad' };
   }
@@ -82,7 +82,7 @@ export function itemsHtml(tr: Traveller): string {
 }
 
 /** Cover colour of a country's passport (stable per country). */
-export const COVER_COLORS: Record<string, string> = { korvan: '#1f4d8f', aldmere: '#7a1f2b', velmark: '#1f6b4a', tarsia: '#6b4a1f' };
+export const COVER_COLORS: Record<string, string> = { aldermoor: '#2f5e3c', rhosenburg: '#1b2a4a', velmark: '#4a2f6b', tarsia: '#6b4a1f' };
 export const coverColor = (country: string) => COVER_COLORS[country] ?? '#3a3f4a';
 
 /** Looks for a drawn face, picked from a name so the same person always looks the same. */

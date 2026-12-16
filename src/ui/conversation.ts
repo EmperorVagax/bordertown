@@ -22,10 +22,10 @@ function stream(seed: string) {
 const pick = <T>(r: () => number, a: readonly T[]): T => a[Math.floor(r() * a.length) % a.length];
 
 const PURPOSE: Record<string, readonly string[]> = {
-  korvan: ['VISITING MY SISTER IN HALVIK', 'WORK AT THE MARKET. SEASONAL', 'MY FATHER IS BURIED HERE. I VISIT', 'TRADE. I SELL WOOL', 'I HAVE AN AUNT ON THE COAST ROAD', 'A JOB AT THE QUARRY. I HAVE A LETTER'],
-  aldmere: ['I LIVE HERE. COMING HOME', 'RETURNING FROM FAMILY IN THE NORTH', 'BUSINESS IN THE UNION. NOW HOME', 'HOME. FINALLY'],
-  velmark: ['TRAVEL. I AM A PHOTOGRAPHER', 'TRANSIT TO THE PORT', 'ACADEMIC. A CONFERENCE IN THE CAPITAL'],
-  tarsia: ['TRADE. TEXTILES', 'TRANSIT. I GO SOUTH TO THE SEA', 'VISITING A FRIEND FROM UNIVERSITY'],
+  aldermoor: ['VISITING MY SISTER. THE LINE CUT OUR FAMILY IN TWO', 'WORK AT THE DOCKS. SEASONAL', 'MY SON NEEDS YOUR HOSPITAL', 'TRADE. I SELL TIMBER', 'I HAVE AN AUNT ON THE COAST ROAD', 'A JOB AT THE FACTORY. I HAVE A LETTER'],
+  rhosenburg: ['I LIVE HERE. COMING HOME', 'RETURNING FROM FAMILY IN KESTREL\'S FORD', 'BUSINESS IN GRAUHOLM. NOW HOME', 'HOME. FINALLY'],
+  velmark: ['BUSINESS. I BUY COAL', 'TRANSIT TO THE PORT', 'ADVISER. THE TREATY TALKS'],
+  tarsia: ['TRADE. TEXTILES', 'JOURNALIST. MY PAPER SENT ME', 'VISITING A FRIEND FROM UNIVERSITY'],
 };
 const STAY = ['THREE DAYS', 'ONE WEEK', 'TWO WEEKS', 'UNTIL THE HARVEST IS IN', 'A MONTH, NO MORE', 'JUST THE WEEKEND'];
 const DECLARE = ['NOTHING. CLOTHES ONLY', 'BREAD AND A LITTLE SAUSAGE', 'NOTHING TO DECLARE', 'A RADIO. FOR MY BROTHER', 'BOOKS. NOT POLITICAL'];
@@ -40,7 +40,7 @@ export function conversation(tr: Traveller, today: GameDate): TalkLine[] {
   const forged = !p.photoMatches || p.seal !== p.country || p.issued > today;
   const expired = p.expires < today;
   const fleeing = tr.behavior === 'fleeing';
-  const home = p.country === 'aldmere';
+  const home = p.country === 'rhosenburg';
   const lines: TalkLine[] = [];
   const q = (text: string) => lines.push({ who: 'insp', text });
   const a = (text: string) => lines.push({ who: 'subj', text });
@@ -48,7 +48,7 @@ export function conversation(tr: Traveller, today: GameDate): TalkLine[] {
   q('PAPERS. STATE YOUR NAME');
   a(p.name.toUpperCase());
   q('PURPOSE OF VISIT');
-  a(fleeing ? pick(r, FLEEING) : pick(r, PURPOSE[p.country] ?? PURPOSE.korvan));
+  a(fleeing ? pick(r, FLEEING) : pick(r, PURPOSE[p.country] ?? PURPOSE.aldermoor));
   if (!home) { q('DURATION OF STAY'); a(fleeing ? 'AS LONG AS YOU WILL LET ME' : pick(r, STAY)); }
   q('WHERE WAS THIS PASSPORT ISSUED');
   const honest = `${(countryById(p.country)?.name ?? p.country).toUpperCase()}. ${formatDate(p.issued).toUpperCase()}`;
@@ -65,7 +65,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 /** The telex print-out; before the traveller reaches the booth it carries only the header. */
 export function talkHtml(tr: Traveller, today: GameDate): string {
   const ref = String(tr.id).padStart(4, '0');
-  const head = `<div class="tx-h"><span>TELEX</span><span>HALVIK BORDER POST</span><span>${esc(formatDate(today).toUpperCase())}</span><span>REF ${ref}</span></div>`;
+  const head = `<div class="tx-h"><span>TELEX</span><span>BORDERTOWN BORDER POST</span><span>${esc(formatDate(today).toUpperCase())}</span><span>REF ${ref}</span></div>`;
   const atBooth = tr.seen > 0 || tr.stage === 'checking';
   const body = atBooth
     ? conversation(tr, today).map(l => `<div class="tx-l ${l.who}"><span class="tx-w">${l.who === 'insp' ? 'INSP' : 'SUBJ'}&gt;</span> ${esc(l.text)} STOP</div>`).join('') + '<div class="tx-end">+++ END MSG +++</div>'

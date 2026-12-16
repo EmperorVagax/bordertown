@@ -49,15 +49,15 @@ describe('judging against the card', () => {
     const c = card('no-tarsians');
     expect(judgeRule(c, { on: 'foot', identity: person('tarsia'), admitted: false })).toBe('kept');
     expect(judgeRule(c, { on: 'foot', identity: person('tarsia'), admitted: true })).toBe('broken');
-    expect(judgeRule(c, { on: 'foot', identity: person('korvan'), admitted: true })).toBeNull();
+    expect(judgeRule(c, { on: 'foot', identity: person('aldermoor'), admitted: true })).toBeNull();
     expect(judgeRule(c, { on: 'road', vehicle: 'car', searched: false })).toBeNull();
   });
   it('embassy cards refuse only those without the papers', () => {
-    const c = card('aldmeri-embassy');
-    expect(ruleRefuses(c, person('aldmere'))).toBe(true);
-    expect(ruleRefuses(c, person('aldmere', true))).toBe(false);
-    expect(ruleRefuses(c, person('korvan'))).toBe(false);
-    expect(ruleRefuses(null, person('aldmere'))).toBe(false);
+    const c = card('tarsian-embassy');
+    expect(ruleRefuses(c, person('tarsia'))).toBe(true);
+    expect(ruleRefuses(c, person('tarsia', true))).toBe(false);
+    expect(ruleRefuses(c, person('aldermoor'))).toBe(false);
+    expect(ruleRefuses(null, person('tarsia'))).toBe(false);
   });
   it('search cards want their vehicles searched', () => {
     const c = card('search-trucks');
@@ -78,7 +78,7 @@ describe('rule cards in the campaign', () => {
     c.rule = card('no-tarsians');
     expect(c.checkRule({ on: 'foot', identity: person('tarsia'), admitted: false })).toBe('kept');
     expect(c.checkRule({ on: 'foot', identity: person('tarsia'), admitted: true })).toBe('broken');
-    expect(c.checkRule({ on: 'foot', identity: person('korvan'), admitted: true })).toBeNull();
+    expect(c.checkRule({ on: 'foot', identity: person('aldermoor'), admitted: true })).toBeNull();
     expect(c.meters.trust).toBe(50 + (RULES.follow.trust ?? 0) + (RULES.break.trust ?? 0));
     const r = c.endShift()!;
     expect(r.rule).toEqual({ title: 'No Tarsians', kept: 1, broken: 1 });

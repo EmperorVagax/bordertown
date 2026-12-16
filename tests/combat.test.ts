@@ -68,7 +68,7 @@ describe('health', () => {
 });
 
 describe('factions', () => {
-  it('rangers and Union soldiers are enemies; townsfolk are nobody\'s target', () => {
+  it('rangers and Aldermoor soldiers are enemies; townsfolk are nobody\'s target', () => {
     expect(factionOf('ranger')).toBe('warden'); expect(factionOf('soldier')).toBe('union'); expect(factionOf('citizen')).toBe('town');
     expect(areHostile('ranger', 'soldier')).toBe(true);
     expect(areHostile('ranger', 'citizen')).toBe(false);

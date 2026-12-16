@@ -391,6 +391,6 @@ export function carStatus(c: Car): { text: string; tone: '' | 'good' | 'bad' } {
     case 'papers': return { text: c.driver.checkT > 0 ? `Driver's papers being checked: ${Math.round(c.driver.seen * 100)}%` : 'Officer walking to the driver\'s window', tone: '' };
     case 'search': return { text: c.current ? `Searching the ${spotInfo(c.current).label.toLowerCase()}…` : `Car search: ${c.done.length} of ${SEARCH_SPOTS.length} spots checked`, tone: '' };
     case 'release': return c.held ? { text: 'Cleared: waiting for the gate to open', tone: '' } : { text: 'Cleared: the barrier is going up', tone: 'good' };
-    case 'leaving': return c.driver.stage === 'gone' ? { text: 'Drove into Halvik', tone: 'good' } : { text: 'Cleared: driving into Halvik', tone: 'good' };
+    case 'leaving': return c.driver.stage === 'gone' ? { text: 'Drove into Rhosenburg', tone: 'good' } : { text: 'Cleared: driving into Rhosenburg', tone: 'good' };
   }
 }

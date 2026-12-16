@@ -211,7 +211,7 @@ describe('cars at the checkpoint', () => {
     expect(units.find(u => u.id === c.id || u.id === c.driverId)).toBeUndefined();
     expect(t.passed).toBe(1);
     expect(carById(t, c.id)!.driver.outcome).toBe('admitted');
-    expect(carStatus(carById(t, c.id)!).text).toMatch(/Halvik/);
+    expect(carStatus(carById(t, c.id)!).text).toMatch(/Rhosenburg/);
   });
 
   it('the boom is down by default, lifts by itself for the cleared car, and drops again behind it', () => {
