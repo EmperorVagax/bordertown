@@ -11,6 +11,7 @@ import { EventBus } from './events';
 import { createStreak, isPerfect, multiplier, recordCall, STREAK, type Streak } from './streak';
 import { BRIBES, bribeAmount, crooked, integrity, takeBribe } from './bribes';
 import { frontPage } from './newspaper';
+import { MEDALS, medalsOf, trackMedals } from './medals';
 import { CAMPAIGN, isFinale, pickEnding, type EndingId } from './endings';
 import { trafficForDay, UPGRADES, type AutomatedCheck, type RuleCardDef } from '../content';
 import { drawRuleCard, judgeRule, RULES, type RuleSubject } from './ruleCards';
@@ -49,9 +50,11 @@ export class Campaign {
       onTransaction(eco, tx => {
         if (!this.onShift) return;
         recordTransaction(this.shift!, tx);
+        if (tx.reason === 'seizure') bus.emit('contrabandSeized', { day: state.day });
         const d = effectFor(tx.reason); if (d) this.moveMeters(d);
       }),
       bus.on('dayStarted', e => this.unlockTraffic(e.day)),
+      trackMedals(state, bus),
       bus.on('travellerAdmitted', () => { if (this.shift) recordProcessed(this.shift, 'admitted'); }),
       bus.on('travellerDenied', () => { if (this.shift) recordProcessed(this.shift, 'denied'); if (this.onShift) this.moveMeters(DENY_EFFECT); }),
     );
@@ -131,6 +134,7 @@ export class Campaign {
     if (lost) this.bus.emit('campaignLost', { day: r.day, reason: lost });
     if (ending) this.bus.emit('campaignWon', { day: r.day, ending });
     if (perfect) this.bus.emit('perfectShift', { day: r.day, bonus: STREAK.perfectBonus });
+    r.medals = medalsOf(this.state).map(id => MEDALS[id].title); // after the emits above, which may award some
     return r;
   }
 
@@ -170,6 +174,9 @@ export class Campaign {
     this.bus.emit('streakChanged', { count: this.streak.count, mult: multiplier(this.streak.count), broken: !correct && had > 0 });
     return bonus;
   }
+
+  /** Someone was killed at the crossing (counts against the Zero Casualties medal). */
+  recordKill() { this.state.meters.kills = (this.state.meters.kills ?? 0) + 1; }
 
   /** Take or refuse the bribe on the counter. Taking pays and costs Integrity; refusing earns a little Trust. */
   answerBribe(take: boolean): boolean {

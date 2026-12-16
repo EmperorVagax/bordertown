@@ -39,6 +39,7 @@ export interface ShiftReport extends ShiftStats {
   ending?: EndingId | null;         // the ending earned when this was Treaty Day's shift
   events?: string[];                // titles of the day's events that fired during the shift
   rule?: { title: string; kept: number; broken: number }; // the day's rule card and how it went
+  medals?: string[];                // titles of medals earned so far this campaign
   bribes?: { taken: number; refused: number }; // bribes answered during the shift
   integrity?: number;               // Integrity after the shift, shown once bribes have cost some
   bestStreak?: number;              // longest run of correct calls in the shift
@@ -106,6 +107,7 @@ export function reportRows(r: ShiftReport): ReportRow[] {
   if (r.bestStreak) rows.push({ label: 'Best streak', value: `${r.bestStreak} in a row` });
   if (r.perfect) rows.push({ label: 'Perfect shift', value: money(r.perfectBonus ?? 0), tone: 'good' });
   if (r.meters) for (const id of METER_IDS) rows.push(meterRow(id, r.meters[id], r.meterChange?.[id] ?? 0));
+  if (r.medals?.length) rows.push({ label: 'Medals', value: r.medals.join(', '), tone: 'good' });
   rows.push({ label: 'Net for the day', value: money(r.net), tone: r.net > 0 ? 'good' : r.net < 0 ? 'bad' : undefined });
   return rows;
 }
